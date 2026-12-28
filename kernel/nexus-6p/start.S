@@ -4,6 +4,7 @@
 //
 // x19 start of our code   x20 the clock's speed   x21 the watchdog   x22 device tree
 // x23 when we started     x24 seconds awake       x25 the screen's memory
+// x18 1 after a fault
 
         .equ    LOG,       0x1fe70000           // survives a restart
         .equ    LOG_ROOM,  0x100000 - 12
@@ -15,6 +16,11 @@
         .equ    LINE,      1440 * 3
         .equ    LINES,     2560
         .equ    SECONDS,   20                   // then the watchdog may bite
+        .equ    TABLES,    4 * 4096             // the map of the memory, right behind our code
+        .equ    ONLY_DATA, 3 << 53              // nothing in there is ever run
+        .equ    PLAIN,     ONLY_DATA | 0x705    // others look at it as well, so no cache
+        .equ    DEVICE,    ONLY_DATA | 0x409
+        .equ    CODE,      1 << 54 | 0x783      // read and run, never write
 
         .macro  li reg, value
         movz    \reg, #((\value) & 0xffff)
@@ -37,7 +43,7 @@
         .globl  _start
 _start: b       begin                           // 64 bytes that the start program looks at
         .long   0
-        .quad   0, _end - _start, 0, 0, 0, 0
+        .quad   0, _end - _start + TABLES, 0, 0, 0, 0
         .ascii  "ARM\x64"
         .long   0
 
@@ -46,6 +52,12 @@ begin:  msr     daifset, #15                    // nobody interrupts us
         adr     x19, _start
         mrs     x23, cntpct_el0
         mrs     x20, cntfrq_el0
+        mov     x18, #0
+        adr     x0, vectors                     // from here on a fault ends in a report
+        msr     vbar_el1, x0
+        mov     x0, #0xfc                       // wake a waiting processor every few milliseconds
+        msr     cntkctl_el1, x0
+        isb
         li      x21, WATCHDOG
         str     wzr, [x21, #8]                  // off, new times, on: 6 seconds from here
         li      x1, (32765 * 6)
@@ -68,6 +80,8 @@ begin:  msr     daifset, #15                    // nobody interrupts us
         bl      line
         show    "level        ", CurrentEL
         show    "processor    ", midr_el1
+        bl      memory
+        show    "memory at    ", cntpct_el0
 
         li      x25, SCREEN                     // black
         mov     x0, x25
@@ -93,13 +107,124 @@ begin:  msr     daifset, #15                    // nobody interrupts us
         b.hs    4f
         mul     x26, x24, x20
         add     x26, x26, x23
-3:      mrs     x0, cntpct_el0
+#if FAULT == 1                                   // for tests: each of these must end in a report
+        mov     x1, #0
+        ldr     x0, [x1]
+#elif FAULT == 2
+        adr     x1, _start
+        str     x0, [x1]
+#elif FAULT == 3
+        br      x25
+#endif
+3:      wfe
+        mrs     x0, cntpct_el0
         cmp     x0, x26
         b.lo    3b
         b       2b
 4:      show    "end at       ", cntpct_el0
 5:      wfe
         b       5b
+
+// memory: only what we need is there at all, and each part only for its purpose.
+// The map itself is on no page of it, so nobody can change it later.
+memory: adrp    x0, _end
+        add     x0, x0, :lo12:_end              // +0 the four GB, +1 the first, +2 the last, +3 our first 2 MB
+        mov     x1, x0
+        mov     x2, #TABLES
+1:      stp     xzr, xzr, [x1], #16
+        subs    x2, x2, #16
+        b.ne    1b
+        add     x1, x0, #0x1000
+        add     x2, x0, #0x2000
+        add     x3, x0, #0x3000
+        orr     x4, x1, #3
+        str     x4, [x0]
+        orr     x4, x2, #3
+        str     x4, [x0, #(3 * 8)]
+        orr     x4, x3, #3
+        str     x4, [x1]
+        adr     x4, _start                      // our code, page by page
+        adrp    x5, _end
+        ldr     x6, =CODE
+1:      orr     x7, x4, x6
+        lsr     x8, x4, #12
+        str     x7, [x3, x8, lsl #3]
+        add     x4, x4, #0x1000
+        cmp     x4, x5
+        b.lo    1b
+        ldr     x6, =(SCREEN | PLAIN)
+        mov     x7, #((LINE * LINES + 0x1fffff) >> 21)
+        add     x8, x1, #((SCREEN >> 21) * 8)
+1:      str     x6, [x8], #8
+        add     x6, x6, #0x200000
+        subs    x7, x7, #1
+        b.ne    1b
+        ldr     x6, =((LOG & 0xffe00000) | PLAIN)
+        str     x6, [x1, #((LOG >> 21) * 8)]
+        ldr     x6, =((WATCHDOG & 0xffe00000) | DEVICE)
+        str     x6, [x2, #(((WATCHDOG >> 21) & 511) * 8)]
+        ldr     x6, =((DISPLAY & 0xffe00000) | DEVICE)
+        str     x6, [x2, #(((DISPLAY >> 21) & 511) * 8)]
+
+        dsb     sy                              // a cache may still remember what was there before
+        mov     x1, x0
+        mov     x2, #TABLES
+1:      dc      ivac, x1
+        add     x1, x1, #64
+        subs    x2, x2, #64
+        b.ne    1b
+        dsb     sy
+        ldr     x1, =0x0444ff                   // cached, plain, device
+        msr     mair_el1, x1
+        ldr     x1, =0x803520                   // 4 GB, pages of 4 KB, one map
+        msr     tcr_el1, x1
+        msr     ttbr0_el1, x0
+        isb
+        tlbi    vmalle1
+        ic      iallu
+        dsb     sy
+        isb
+        mrs     x1, sctlr_el1
+        ldr     x2, =0x8100d                    // the map, both caches, a straight stack, and
+        orr     x1, x1, x2                      // what can be written can never be run
+        msr     sctlr_el1, x1
+        isb
+        ret
+
+// fault: the processor stopped at something that must not be
+fault:  cbnz    x18, 9f                         // a fault in the report about a fault
+        mov     x18, #1
+        say     "FAULT: it "
+        mrs     x26, esr_el1
+        lsr     x0, x26, #26
+        cmp     x0, #0x21
+        b.eq    2f
+        cmp     x0, #0x25
+        b.ne    5f
+        tbnz    x26, #6, 1f
+        say     "read from "
+        b       3f
+1:      say     "wrote to "
+        b       3f
+2:      say     "jumped to "
+3:      mrs     x0, far_el1
+        bl      hex
+        ubfx    x0, x26, #2, #4
+        cmp     x0, #1
+        b.eq    4f
+        cmp     x0, #3
+        b.ne    6f
+        say     ", which it may not"
+        b       6f
+4:      say     ", where nothing is"
+        b       6f
+5:      say     "did something else"
+6:      say     "\n"
+        show    "in the code at   ", elr_el1
+        show    "processor's word ", esr_el1
+        show    "kind of entry    ", contextidr_el1
+9:      wfe                                     // the watchdog brings the phone back
+        b       9b
 
 push:   li      x0, WAY                         // hand the memory over to the screen once
         li      x1, DISPLAY
@@ -186,6 +311,17 @@ put:    li      x15, LOG                        // one letter, and the new lengt
         str     w16, [x15, #8]
         dsb     sy
 1:      ret
+
+        .balign 2048
+vectors:
+        .irp    n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+        .balign 128
+        mov     x27, #\n
+        msr     contextidr_el1, x27
+        b       fault
+        .endr
+        .balign 128
+        .ltorg
 
         .balign 8
 logo:   .incbin "out/logo.bin"
