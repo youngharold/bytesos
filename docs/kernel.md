@@ -48,7 +48,7 @@ A program that one agent has written can be useful in a thousand other homes. So
 | K4 | Time and sleep | the power it needs while it waits is measured and lower than with the scaffolding | cores went off and came back on the phone, power not measured. The current code has run on a virtual phone only |
 | K5 | Touch and buttons | a finger moves something on the screen | the touch chip answered on the phone, no finger yet |
 | K6 | Checked programs | a harmful program is refused, a good one runs at the speed of machine code | on an ordinary computer (virtual) and a virtual phone, not on the real one yet |
-| K7 | The same kernel on a computer | a virtual one first, then a real old one | the virtual one done, December 28, 2026: [25 checks](../kernel/computer/README.md). A real one is next |
+| K7 | The same kernel on a computer | a virtual one first, then a real old one | virtual ones done, December 28, 2026, started by UEFI and by an old BIOS, with keyboard and mouse: [90 checks](../kernel/computer/README.md). A real one is next |
 | K8 | The cable | the phone is a drive, a keyboard and a network card with this kernel, see [the plug](plug.md) | |
 | K9 | Storage and network | it keeps something, and answers over Wi-Fi | |
 | K10 | A model on the kernel | it answers, with its energy measured | |

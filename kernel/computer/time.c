@@ -4,6 +4,7 @@
 #include "pc.h"
 
 static u64 began, in_us, alarm_speed;           // in_us: microseconds for a tick, times 2^64
+static u32 other;                               // the clock of the firmware (ACPI), when the processor's own is not even
 static u32 with_msr;                            // how to reach the alarm chip of the processor
 static u8 *chip;
 static u32 in_time;
@@ -25,14 +26,80 @@ static u64 divide(u64 high, u64 by)             // high * 2^64 / by. high must b
         return low;
 }
 
-u64 now_us(void) { return (unsigned __int128)(now() - began) * in_us >> 64; }
+static u32 other_now(void)                      // some old ones give nonsense while they change: ask twice
+{
+        u32 a, b = in_long(other);
+        for (u32 i = 0; i < 10; i++) {
+                a = b;
+                b = in_long(other);
+                if (((b - a) & computer.clock_mask) < 100)
+                        break;
+        }
+        return b;
+}
 
-void time_on(u64 ticks)                         // so many the firmware counted in 50 ms
+u64 now_us(void)
+{
+        static u64 all;
+        static u32 before;
+        if (!other)
+                return (unsigned __int128)(now() - began) * in_us >> 64;
+        u32 t = other_now();                    // it begins again after 4.6 seconds, we look more often
+        if (all | before)
+                all += (t - before) & computer.clock_mask;
+        before = t;
+        return (unsigned __int128)all * in_us >> 64;
+}
+
+static u32 other_runs(void)                     // is it there, and does it count?
+{
+        u32 a = in_long(computer.clock), i = 0;
+        while (i < 1000 && in_long(computer.clock) == a)
+                i++;
+        return i < 1000;
+}
+
+// Some AMD processors of 2006 to 2010 stop their alarm when all of them halt, if the BIOS
+// asked for it. "BIOS and Kernel Developer's Guide" for family 0Fh and 10h, MSRC001_0055
+static void stay_awake(void)
+{
+        u32 a = cpuid(1).a, family = (a >> 8 & 15) + (a >> 20 & 255), model = (a >> 4 & 15) | (a >> 12 & 0xf0);
+        if (cpuid(0).c == 0x444d4163 && ((family == 15 && model >= 0x40) || family == 16 || family == 17) && msr(0xc0010055) >> 27 & 3) {
+                set_msr(0xc0010055, msr(0xc0010055) & ~(3UL << 27));
+                print("the deep halt of this processor is off now\n");
+        }
+}
+
+// line_on: this line calls us with this number. The chip with the lines has a pair of
+// registers to choose and to read or write (Intel 82093AA)
+void line_on(struct call c, u8 number)
+{
+        volatile u32 *lines = (volatile u32 *)(u64)computer.lines;
+        lines[0] = 1;
+        if (c.line > (lines[4] >> 16 & 255))
+                return;
+        lines[0] = 0x11 + 2 * c.line;
+        lines[4] = with_msr ? look(0x20) << 24 : look(0x20) & 0xff000000;       // to this processor
+        lines[0] = 0x10 + 2 * c.line;
+        lines[4] = number | ((c.how & 3) == 3) << 13 | ((c.how >> 2 & 3) == 3) << 15;
+}
+
+void time_on(u64 ticks)                         // so many of our clock in 50 ms, or 0
 {
         out(0x21, 0xff);                        // the old interrupt chip stays silent
         out(0xa1, 0xff);
-        began = now();
-        in_us = divide(50000, ticks);
+        stay_awake();
+        u32 even = cpuid(0x80000000).a >= 0x80000007 && cpuid(0x80000007).d >> 8 & 1;
+        if ((!even || !ticks) && computer.clock && other_runs()) {
+                other = computer.clock;
+                in_us = divide(1000000, 3579545);       // it counts so many times in a second, on every computer
+        } else if (ticks > 50000) {
+                began = now();
+                in_us = divide(50000, ticks);
+        } else {
+                print("NO CLOCK\n");
+                restart();
+        }
         set_msr(0x1b, msr(0x1b) | 1 << 11);     // the alarm chip is on
         with_msr = msr(0x1b) >> 10 & 1;
         chip = (u8 *)(msr(0x1b) & 0xffffffffff000);
@@ -53,9 +120,9 @@ void time_on(u64 ticks)                         // so many the firmware counted 
                 print("NO ALARM IN THIS PROCESSOR\n");
                 restart();
         }
-        print("clock        "); decimal(ticks / 50000); print(" MHz, alarm "); decimal(alarm_speed / 1024); print(" MHz\n");
-        print("clock steady "); decimal(cpuid(0x80000000).a >= 0x80000007 && cpuid(0x80000007).d >> 8 & 1);
-        print(", alarm steady "); decimal(cpuid(0).a >= 6 && cpuid(6).a >> 2 & 1); line();
+        print("clock        "); decimal(ticks / 50000); print(" MHz, "); print(even ? "even" : "NOT EVEN");
+        print(other ? ", we use the one of the firmware\n" : ", we use it\n");
+        print("alarm        "); decimal(alarm_speed / 1024); print(" MHz, steady "); decimal(cpuid(0).a >= 6 && cpuid(6).a >> 2 & 1); line();
 }
 
 void alarm(u64 at)
@@ -71,6 +138,8 @@ void interrupt(u32 number)
 {
         if (number == ALARM)
                 in_time = 1;
+        else if (number == KEYS)
+                keys_called();
         else
                 strays++;
         if (number != STRAY)

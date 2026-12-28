@@ -4,7 +4,7 @@
 // so nobody can change it later, not even we. See ../nexus-6p/map.c, it is the same idea.
 #include "pc.h"
 
-#define TABLES    64                            // about 40 are needed, more if the screen lies far away
+#define TABLES    64                            // about 40 are needed, more if the screen lies far away or for five levels
 #define THERE     1UL
 #define WRITE     2UL
 #define PROGRAM   4UL                           // a program may use it
@@ -24,7 +24,8 @@ u8 rooms[PROGRAMS * ROOM_SIZE] __attribute__((aligned(4096)));
 u8 stack_of_kernel[PAGE + STACK_SIZE] __attribute__((aligned(4096)));   // the first page is not there
 u8 stack_for_faults[PAGE + PAGE] __attribute__((aligned(4096)));
 u64 map_of_program[PROGRAMS], map_of_kernel;
-static u32 used;
+static u32 used, five;                          // five: how many levels the firmware's map has. We keep it, because
+                                                // it can only be changed while there is no map at all
 
 static u64 *fresh(void)
 {
@@ -46,6 +47,10 @@ static void add(u64 *top, u64 there, u64 from, u64 to, u64 what)
 {
         u64 collect = what >> 62 & 1;
         what &= ~COLLECT;
+        if (!(cpuid(0x80000001).d >> 20 & 1))           // a very old processor cannot do that, the bit must be zero
+                what &= ~ONLY_DATA;
+        if (five)
+                top = below(&top[there >> 48 & 511]);
         for (u64 step; from < to; from += step, there += step) {
                 u64 *big = below(&below(&top[there >> 39 & 511])[there >> 30 & 511]) + (there >> 21 & 511);
                 if (!((from | there) & 0x1fffff) && to - from >= 0x200000) {
@@ -63,6 +68,9 @@ static void ours(const void *from, const void *to, u64 what) { add(map[0], (u64)
 void draw_map(void)
 {
         const u8 *first = stack_of_kernel, *second = stack_for_faults;  // two pages of nothing
+        u64 cr4;
+        asm volatile("mov %%cr4, %0" : "=r"(cr4));
+        five = cr4 >> 12 & 1;
         if (first > second) {
                 first = stack_for_faults;
                 second = stack_of_kernel;
@@ -73,9 +81,13 @@ void draw_map(void)
         ours(first + PAGE, second, DATA);
         ours(second + PAGE, data_end, DATA);
         u64 at = (u64)screen.at;
-        add(map[0], at & ~(PAGE - 1), at & ~(PAGE - 1), (at + screen.line * screen.high * 4UL + PAGE - 1) & ~(PAGE - 1), DATA | COLLECT);
+        add(map[0], at & ~(PAGE - 1), at & ~(PAGE - 1), (at + (u64)screen.line * screen.high + PAGE - 1) & ~(PAGE - 1), DATA | COLLECT);
         u8 *chip = (u8 *)(msr(0x1b) & 0xffffffffff000);
         ours(chip, chip + PAGE, DATA | NO_CACHE);
+        if (computer.lines) {
+                u8 *lines = (u8 *)(computer.lines & ~(PAGE - 1));
+                ours(lines, lines + PAGE, DATA | NO_CACHE);
+        }
         map_of_kernel = (u64)map[0];
         for (u32 n = 0; n < PROGRAMS; n++) {            // the same, and its own parts in the upper half
                 u64 *top = fresh(), memory = (u64)room_memory(n), code = memory + MOST_MEMORY, stack = code + CODE_ROOM;
@@ -86,7 +98,7 @@ void draw_map(void)
                 add(top, STACKS + PAGE, stack, stack + STACK_SIZE, ITS_DATA);
                 map_of_program[n] = (u64)top;
         }
-        print("map          "); decimal(used + 1); print(" tables of "); decimal(TABLES); line();
+        print("map          "); decimal(used + 1); print(" tables of "); decimal(TABLES); print(", levels "); decimal(4 + five); line();
 }
 
 // map_on: from here on our map counts, and nothing that the firmware left behind does.
@@ -96,10 +108,10 @@ void map_on(void)
         u64 cr0, cr4;
         struct cpuid more = cpuid(0).a >= 7 ? cpuid(7) : (struct cpuid){ 0 };
         asm volatile("mov %%cr0, %0; mov %%cr4, %1" : "=r"(cr0), "=r"(cr4));
-        set_msr(0xc0000080, (msr(0xc0000080) & ~1UL) | 1 << 11);        // no `syscall`, and "only data" counts
+        set_msr(0xc0000080, (msr(0xc0000080) & ~1UL) | (cpuid(0x80000001).d >> 20 & 1) << 11);        // no `syscall`, and "only data" counts
         set_msr(0x174, 0);                                              // no `sysenter`
         set_msr(0x277, (msr(0x277) & ~(7UL << 32)) | 1UL << 32);        // the fifth way to use memory: collect
-        cr4 = (cr4 & (1 << 6 | 1 << 13)) | 1 << 5;                      // errors of the machine are told, as before
+        cr4 = (cr4 & (1 << 6 | 1 << 12 | 1 << 13)) | 1 << 5;            // errors of the machine are told, as before
         cr4 |= 1 << 2;                                                  // the clock is for us only
         cr4 |= (more.c >> 2 & 1) << 11;                                 // a program cannot ask where our tables are
         cr4 |= (more.b >> 7 & 1) << 20 | (more.b >> 20 & 1) << 21;      // we never run or read a page of a program
