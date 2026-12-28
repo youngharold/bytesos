@@ -17,6 +17,7 @@ Each step is finished when it has run on real hardware and its results are writt
 | 11 | Installed on a computer in place of its old system, looked after by the agent | the long-term aim |
 
 ## Open questions
+- How do we measure useful AI work per watt so that a phone and a computer can be compared? First idea: energy for one finished task, from the question to the answer, including the machine that runs the model.
 - How much memory does a browser leave on a phone with 3 GB?
 - How smooth is an extra display over Wi-Fi on four small cores?
 - Which model is good enough for simple commands and small enough for the phone itself?

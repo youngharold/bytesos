@@ -7,6 +7,8 @@ Computing power is scarce and expensive, and drawers are full of phones and comp
 **Status: just begun. There is nothing to install yet.** What works today is the ground it stands on: a phone from 2015 with a current Linux kernel, in the sister project [Second Shift](https://github.com/youngharold/second-shift).
 
 ## The goal
+**As much useful AI work as possible from every watt.** Efficiency and output are measured together, on real hardware, for every version.
+
 You start your machine with BytesOS instead of Windows or a Linux desktop, and an agent looks after everything on it.
 
 - **It is the operating system itself**, on phones and on computers, not a program on top of another one. Inside is a Linux kernel, as in Android.
