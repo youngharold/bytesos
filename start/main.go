@@ -134,7 +134,7 @@ type reply struct {
 }
 
 func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan string) {
-	s := &Screen{conf: conf, now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
+	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
 	house, answers := make(chan news, 1), make(chan reply, 1)
 	asking := false
 	look := func() {

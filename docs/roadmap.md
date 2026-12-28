@@ -15,6 +15,9 @@ Each step is finished when it has run on real hardware and its results are writt
 | 7c | Finding faults in a computer and repairing it after a yes, [white hat only](plug.md#white-hat-only) | designed |
 | 7d | From phone to phone: a phone with BytesOS puts it on another one over the cable. Only on phones that their owner has unlocked, and one model after the other. The first question is whether the Nexus can play the computer's part on the cable | idea |
 | 7e | [Many old phones, one large model](pool.md), over Wi-Fi | calculated |
+| 7f | TVs and game consoles whose maker allows other systems, routers, cameras and sensors. What is too small for a system of its own is looked after from outside | idea |
+| 7g | Other models, when a job needs a stronger one: the large providers and OpenRouter, with the owner's own key. Local stays the standard, and the device says before anything leaves the house | idea |
+| 7h | A provider's own agent program running on a BytesOS device, signed in by the owner with their subscription. This is the way for subscriptions, because providers do not allow every program to use them | idea |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |

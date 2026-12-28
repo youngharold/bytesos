@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -66,8 +67,10 @@ func askHouse(url string) (*House, error) {
 
 // Own is what this device knows about itself. What it does not know is -1.
 type Own struct {
-	Battery  int // per cent
-	MilliW   int // drawn from the battery, 0 when nothing is
+	Battery  int  // per cent of all it can hold
+	Limit    int  // what counts as full here, 0 when that cannot be set
+	Ready    bool // stay at the limit, instead of resting at half
+	MilliW   int  // drawn from the battery, 0 when nothing is
 	Charging string
 	Heat     int // °C, the hottest part
 	MHz      int
@@ -86,11 +89,62 @@ func readInt(file string) (int, bool) {
 	return n, err == nil
 }
 
+// How the battery is treated is one line in a file: "70 half" or "70 full".
+// The program that looks after the charger reads it. A device without that
+// file cannot do it.
+const (
+	care = "tmp/battery-care"
+	keep = "data/settings" // what is here is still there after a restart
+)
+
+var limits = []int{60, 70, 80, 90, 100}
+
+func writeCare(root string, limit int, ready bool) error {
+	word := "half"
+	if ready {
+		word = "full"
+	}
+	files := []string{filepath.Join(root, care)}
+	if i, err := os.Stat(filepath.Join(root, keep)); err == nil && i.IsDir() {
+		files = append(files, filepath.Join(root, keep, filepath.Base(care)))
+	}
+	for _, name := range files {
+		f, err := os.Create(name + ".new")
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(f, "%d %s\n", limit, word)
+		if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+			return err
+		}
+		if err := os.Rename(name+".new", name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// shown is the level for people: 100 is the limit, and 0 is where the device
+// switches itself off to protect the battery.
+func (o Own) shown() int {
+	if o.Limit == 0 {
+		return o.Battery
+	}
+	return max(0, min(100, (o.Battery-5)*100/(o.Limit-5)))
+}
+
 func readOwn(root string) Own {
 	o := Own{Battery: -1, MilliW: -1, Heat: -1, MHz: -1, MemUsed: -1}
 	power := filepath.Join(root, "sys/class/power_supply")
 	if n, ok := readInt(filepath.Join(power, "battery/capacity")); ok {
 		o.Battery = n
+	}
+	if b, err := os.ReadFile(filepath.Join(root, care)); err == nil {
+		var word string
+		if n, _ := fmt.Sscanf(string(b), "%d %s", &o.Limit, &word); n < 2 || o.Limit < limits[0] || o.Limit > 100 {
+			o.Limit = 70
+		}
+		o.Ready = word == "full"
 	}
 	uA, ok1 := readInt(filepath.Join(power, "battery/current_now"))
 	uV, ok2 := readInt(filepath.Join(power, "battery/voltage_now"))
@@ -163,7 +217,8 @@ func (o Own) said() map[string]string {
 			m[name] = fmt.Sprintf(format, a...)
 		}
 	}
-	add(o.Battery >= 0, "battery level", "%d %%", o.Battery)
+	add(o.Battery >= 0, "battery level", "%d %%", o.shown())
+	add(o.Battery >= 0 && o.Limit > 0 && o.Limit < 100, "battery limit", "charging stops at %d %% of what the battery can hold, so that it lasts longer; the owner wants it so, and the level counts that as 100 %%", o.Limit)
 	switch o.Charging {
 	case "in use":
 		m["battery is"] = "running the device, not charging, as intended"

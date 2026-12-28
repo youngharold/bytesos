@@ -1,5 +1,7 @@
 # BytesOS
 
+[bytesos.org](https://bytesos.org)
+
 An operating system for AI agents that runs on local models, on the hardware you already have.
 
 Computing power is scarce and expensive, and drawers are full of phones and computers that still work. BytesOS gives them a new job in the age of AI agents: they watch, show, answer and do things for you, together, and use as little power as they can.

@@ -40,7 +40,7 @@ func sample(bad bool) *Screen {
 	}
 	return &Screen{conf: Config{Name: "BytesOS", Agent: &Agent{Name: "the desk computer", Questions: []string{"Is everything all right?", "What happened lately?", "What should I look at first?"}}},
 		now: h.At, house: h, way: []visit{{page: "home"}}, question: make(chan string, 1),
-		own: Own{Battery: 58, MilliW: 851, Charging: "resting", Heat: 38, MHz: 460, MemUsed: 170, MemAll: 2734, Up: 76 * time.Hour, Linux: "7.4.0"}}
+		own: Own{Battery: 55, Limit: 70, MilliW: 851, Charging: "resting", Heat: 38, MHz: 460, MemUsed: 170, MemAll: 2734, Up: 76 * time.Hour, Linux: "7.4.0"}}
 }
 
 // Every page must stay inside the screen. With PICTURES set, they are kept.
@@ -63,8 +63,15 @@ func TestPages(t *testing.T) {
 			return s
 		},
 		"device": func() *Screen { s := sample(false); s.open(visit{page: "device"}); return s },
-		"log":    func() *Screen { s := sample(false); s.open(visit{page: "log"}); return s },
-		"ask":    func() *Screen { s := sample(false); s.open(visit{page: "ask"}); return s },
+		"battery": func() *Screen {
+			s := sample(false)
+			s.open(visit{page: "device"})
+			s.open(visit{page: "battery"})
+			s.unsaved = true
+			return s
+		},
+		"log": func() *Screen { s := sample(false); s.open(visit{page: "log"}); return s },
+		"ask": func() *Screen { s := sample(false); s.open(visit{page: "ask"}); return s },
 		"thinking": func() *Screen {
 			s := sample(false)
 			s.open(visit{page: "ask"})
@@ -215,6 +222,50 @@ func TestWay(t *testing.T) {
 	}
 	if s.asking.IsZero() || len(s.question) != 1 {
 		t.Error("the question was not asked")
+	}
+}
+
+func TestBattery(t *testing.T) {
+	root := t.TempDir()
+	put := func(name, text string) {
+		t.Helper()
+		name = filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(name), 0o755)
+		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("sys/class/power_supply/battery/capacity", "55\n")
+	if o := readOwn(root); o.Limit != 0 || o.shown() != 55 {
+		t.Errorf("without the setting: %d %d", o.Limit, o.shown())
+	}
+	put("tmp/battery-care", "70 half\n")
+	put("data/settings/other", "")
+	s := sample(false)
+	s.root, s.own = root, readOwn(root)
+	for _, c := range [][3]int{{70, 70, 100}, {70, 55, 76}, {70, 5, 0}, {70, 2, 0}, {70, 90, 100}, {100, 100, 100}, {60, 45, 72}} {
+		if got := (Own{Limit: c[0], Battery: c[1]}).shown(); got != c[2] {
+			t.Errorf("limit %d, level %d: %d, want %d", c[0], c[1], got, c[2])
+		}
+	}
+	s.setCare(80, true)
+	for _, f := range []string{"tmp/battery-care", "data/settings/battery-care"} {
+		if b, _ := os.ReadFile(filepath.Join(root, f)); string(b) != "80 full\n" {
+			t.Errorf("%s: %q", f, b)
+		}
+	}
+	if s.unsaved || s.own.Limit != 80 || !s.own.Ready {
+		t.Errorf("%+v", s.own)
+	}
+	for _, bad := range []string{"", "full", "7", "500 full", "-3 half"} {
+		put("tmp/battery-care", bad)
+		if o := readOwn(root); o.Limit != 70 {
+			t.Errorf("%q: %d", bad, o.Limit)
+		}
+	}
+	os.RemoveAll(filepath.Join(root, "tmp"))
+	if s.setCare(60, false); !s.unsaved {
+		t.Error("nobody was told that it was not saved")
 	}
 }
 

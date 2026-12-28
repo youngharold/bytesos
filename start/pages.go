@@ -3,6 +3,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"strings"
 	"time"
 )
@@ -29,7 +30,7 @@ type place struct {
 }
 
 type visit struct {
-	page  string // home, group, check, device, log, ask
+	page  string // home, group, check, device, battery, log, ask
 	group string
 	check string
 	shift int // the first line to show
@@ -38,6 +39,8 @@ type visit struct {
 // Screen is everything the start screen knows. One goroutine owns it.
 type Screen struct {
 	conf    Config
+	root    string // where the files of the system are
+	unsaved bool   // the last change of a setting did not work
 	now     time.Time
 	house   *House
 	trouble string // why there is no news from the watcher
@@ -84,6 +87,8 @@ func (s *Screen) draw(c *canvas) {
 		s.check(c, v)
 	case "device":
 		s.device(c)
+	case "battery":
+		s.battery(c)
 	case "log":
 		s.log(c, v)
 	case "ask":
@@ -264,13 +269,13 @@ func (s *Screen) ownRow(c *canvas, r rect) {
 		c.text("small", r.x+40, mid+86, grey, strings.Join(s.ownFacts(), "  ·  "))
 		return
 	}
-	c.right("body", r.x+r.w-40, mid-20, white, fmt.Sprintf("%d %%", s.own.Battery))
+	c.right("body", r.x+r.w-40, mid-20, white, fmt.Sprintf("%d %%", s.own.shown()))
 	k := paint["ok"]
-	if s.own.Battery < 20 {
+	if s.own.shown() < 20 {
 		k = paint["down"]
 	}
 	c.fill(rect{r.x + 40, mid + 26, r.w - 80, 8}, faint)
-	c.fill(rect{r.x + 40, mid + 26, (r.w - 80) * s.own.Battery / 100, 8}, k)
+	c.fill(rect{r.x + 40, mid + 26, (r.w - 80) * s.own.shown() / 100, 8}, k)
 	c.text("small", r.x+40, mid+104, grey, c.cut("small", strings.Join(s.ownFacts(), "  ·  "), r.w-80))
 }
 
@@ -425,7 +430,7 @@ func (s *Screen) device(c *canvas) {
 			f = append(f, [2]string{name, fmt.Sprintf(format, a...)})
 		}
 	}
-	add(o.Battery >= 0, "Battery", "%d %%", o.Battery)
+	add(o.Battery >= 0, "Battery", "%d %%", o.shown())
 	add(o.MilliW > 0, "It draws", "%.2f W", float64(o.MilliW)/1000)
 	add(o.Heat >= 0, "Hottest part", "%d °C", o.Heat)
 	add(o.MemUsed >= 0, fmt.Sprintf("Memory, of %d MB", o.MemAll), "%d MB", o.MemUsed)
@@ -435,6 +440,68 @@ func (s *Screen) device(c *canvas) {
 	r := rect{margin - 40, c.h - 300, 800, 170}
 	s.touchable(c, r, func(s *Screen) { s.resting = true })
 	c.text("title", r.x+40, r.y+116, accent, "Rest the screen")
+	if o.Battery >= 0 && o.Limit > 0 {
+		r = rect{r.x + r.w + 40, r.y, 460, r.h}
+		s.touchable(c, r, func(s *Screen) { s.unsaved = false; s.open(visit{page: "battery"}) })
+		c.text("title", r.x+40, r.y+116, accent, "Battery")
+	}
+}
+
+// choice is one of several answers, of which one is always chosen.
+func (s *Screen) choice(c *canvas, r rect, say string, chosen bool, do func(*Screen)) {
+	s.touchable(c, r, do)
+	if chosen {
+		c.fill(r, deep)
+	} else { // only a frame: every lit point costs power
+		for _, l := range []rect{{r.x, r.y, r.w, 3}, {r.x, r.y + r.h - 3, r.w, 3}, {r.x, r.y, 3, r.h}, {r.x + r.w - 3, r.y, 3, r.h}} {
+			c.fill(l, grey)
+		}
+	}
+	c.text("body", r.x+(r.w-c.width("body", say))/2, r.y+r.h/2+18, white, say)
+}
+
+// battery is where the owner says how full is full.
+func (s *Screen) battery(c *canvas) {
+	o, wide := s.own, c.w-2*margin
+	y := s.head(c, "Battery", fmt.Sprintf("%d %%", o.shown()), white) + 120
+	c.text("body", margin, y, white, "Stop charging at")
+	y += 50
+	w := (wide - 24*(len(limits)-1)) / len(limits)
+	for i, n := range limits {
+		s.choice(c, rect{margin + i*(w+24), y, w, 150}, fmt.Sprintf("%d %%", n), n == o.Limit, func(s *Screen) { s.setCare(n, o.Ready) })
+	}
+	y += 150 + 130
+	c.text("body", margin, y, white, "On the cable")
+	y += 50
+	w = (wide - 24) / 2
+	s.choice(c, rect{margin, y, w, 150}, "Rest at half", !o.Ready, func(s *Screen) { s.setCare(o.Limit, false) })
+	s.choice(c, rect{margin + w + 24, y, w, 150}, "Stay charged", o.Ready, func(s *Screen) { s.setCare(o.Limit, true) })
+	y += 150 + 110
+	say := fmt.Sprintf("Your limit is shown as 100 %%. Right now the battery holds %d %% of all it could.", o.Battery)
+	if o.Limit == 100 {
+		say = "A battery that is always full ages fastest."
+	}
+	for _, t := range c.lines("body", say, wide, 3) {
+		c.text("body", margin, y, grey, t)
+		y += 72
+	}
+	y += 20
+	for _, t := range c.lines("body", "Half is best while it stays on the cable. Charged is for carrying it around.", wide, 3) {
+		c.text("body", margin, y, grey, t)
+		y += 72
+	}
+	if s.unsaved {
+		c.text("body", margin, y+20, paint["down"], "That could not be saved.")
+	}
+}
+
+func (s *Screen) setCare(limit int, ready bool) {
+	err := writeCare(s.root, limit, ready)
+	if err != nil {
+		log.Print("battery setting: ", err)
+	}
+	s.unsaved = err != nil
+	s.own = readOwn(s.root)
 }
 
 func span(d time.Duration) string {
