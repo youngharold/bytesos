@@ -2,7 +2,7 @@
 
 **Begun on December 28, 2026. It has never run on a real Windows.** What is behind each sentence here, and what is only pretended, stands in [What is tried and what is not](#what-is-tried-and-what-is-not).
 
-A computer still starts Windows, but something is wrong with it. You plug the phone in. A drive appears, with one program on it. You start it, Windows asks whether it may, and the phone and the computer show the same four digits. From then on the phone shows what is wrong and proposes repairs. **Nothing is changed before a person has said yes on the phone to exactly this change.** When you pull the cable, the program ends and clears up after itself.
+A computer still starts Windows, but something is wrong with it. You plug the phone in. A drive appears, with one program on it. You start it, Windows asks whether it may, and the phone and the computer show the same six digits. From then on the phone shows what is wrong and proposes repairs. **Nothing is changed before a person has said yes on the phone to exactly this change.** When you pull the cable, the program ends and clears up after itself.
 
 The helper can only know that the *phone* has said yes. So its window on the computer shows every proposal with its way back as well, and somebody who sits there can compare.
 
@@ -12,7 +12,7 @@ It is for somebody who sits at the computer and wants help. It cannot get past a
 1. Plug the phone in and choose the helper on it.
 2. On the computer, open the drive and start `helper-amd64.exe`. On a computer with an ARM processor it is `helper-arm64.exe`. Nothing is installed.
 3. Windows asks whether this program may make changes. It says "unknown publisher", because the program is [not signed](#what-windows-thinks-of-it). Without this yes it cannot look at disks and logs.
-4. Both screens show four digits. If they are the same, say yes on both.
+4. Both screens show six digits, like "482 113". If they are the same, say yes on both.
 5. Look at what the phone shows. For a repair it says first what would happen, how long it takes and what the way back is. Then you decide.
    What the computer shows at each of these steps stands in [What the person at the computer sees](#what-the-person-at-the-computer-sees).
 6. Say goodbye on the phone or pull the cable. Do not close the window and do not sign out while a repair runs. If it happens, Windows gives the helper about five seconds. In this time it starts the print service again, puts waiting jobs and settings back, tells Defender to stop, and clears up. A check of the Windows files is then broken off, and a folder can stay, [see below](#what-it-cannot-do). Ctrl and C is different: what cannot be left half done is finished first.
@@ -130,15 +130,17 @@ Why gzip: the phone's part uses nothing but Go's own library, and that writes ne
 | | Card | Address |
 | --- | --- | --- |
 | Computer | `02:62:79:74:65:01` | whatever Windows gives it |
-| Phone | `02:62:79:74:65:02` | `fe80::62:79ff:fe74:6502`, and `169.254.98.121` for computers without IPv6 |
+| Phone | `02:62:79:74:65:02` | `fe80::62:79ff:fe74:6502`, and no other |
 
 The helper looks for the card with the first address and uses no other. The network of the house is never used.
+
+**The phone has no address of the old kind (IPv4) on this card.** Its other pages, such as the one for the house, have only that kind, so a strange computer cannot reach them over the cable. The price: a computer whose owner has switched IPv6 off for all cards cannot call the phone. Windows has it on unless somebody changes that. The helper knows `169.254.98.121` as well, and the phone does not use it.
 
 **Port 4243 on the phone** is open on this card only. An address alone would not be enough: Linux answers on every card for the addresses of all its cards, so a neighbour in the Wi-Fi could have reached it. So the port is tied to the card itself (`SO_BINDTODEVICE`), and it takes only callers whose address cannot come through a router. A card that does not have the phone's address above is refused. When the cable is out, or the plug is switched off, the port is closed within three seconds, and every talk over it ends. `helper/port-test.sh` tries all of this with two networks, from the Wi-Fi and from the cable. With the tie to the card taken out, as a trial, the neighbour did get through, and the test noticed.
 
 **The helper calls, the phone listens.** The other way round Windows would ask about its firewall, and the hole in it would stay after the visit.
 
-**Four digits.** This is the numeric comparison that Bluetooth uses. Both make a fresh key (X25519). The phone first sends a promise about its random number (SHA-256), then the computer sends its number, then the phone shows its own. The four digits follow from both keys and both numbers. Somebody in between has one try with a chance of 1 in 10,000, and the people see it when it fails. Both have to say yes. Until then nothing else is understood.
+**Six digits**, the same as at [the door](plug.md). This is the numeric comparison that Bluetooth uses. Both make a fresh key (X25519). The phone first sends a promise about its random number (SHA-256), then the computer sends its number, then the phone shows its own. The digits follow from both keys and both numbers. Somebody in between has one try with a chance of 1 in a million, and the people see it when it fails. Who calls again and again gets eight codes. Then the phone listens no more until a person taps. Both have to say yes. Until then nothing else is understood.
 
 **After that** every message is encrypted and numbered (AES-256-GCM, one key for each direction, from HKDF). A message that was changed, repeated or left out ends the talk.
 
@@ -176,7 +178,7 @@ So that nobody is surprised. The third column says how sure this is: *read* mean
 | `helper-amd64.exe` is started | The screen goes dark, and only a yellow window is bright: "Do you want to allow this app from an unknown publisher to make changes to your device?" with the name of the file and "Publisher: Unknown". An administrator chooses Yes or No. Somebody without these rights has to type the name and password of an administrator, into Windows and not into the helper | read |
 | or, with Smart App Control on | "Smart App Control blocked an app that may be unsafe". There is no button to start it anyway. That is the end of it, and it is noted in Windows Security under Protection history | read |
 | The helper runs | A black window with text. It says who it is, that it changes something only after a yes on the phone, how to stop it, and not to close it while a repair runs. Pulling the cable or Ctrl and C ends a look, a search for viruses, a script, or a list between two steps; every other repair is finished first | tried |
-| It has found the phone | Four digits, and the question whether the phone shows the same. `Y` and Enter for yes. Nothing goes on without it. It waits five minutes | tried |
+| It has found the phone | Six digits, and the question whether the phone shows the same. `Y` and Enter for yes. Nothing goes on without it. It waits five minutes | tried |
 | The phone asks for a look | One line: "Looking: how full the drives are, …" | tried |
 | The phone asks for a repair | "Proposal 1 from the phone, nothing is done yet:", what it would do, and the way back. For a list all steps, for a script every line of it | tried |
 | Yes on the phone | "A yes on the phone to proposal 1:" and the name of the repair, then what came of it | tried |
@@ -238,24 +240,34 @@ cd helper && go run .
 ```
 The second one pretends to be a sick computer. `-pretend testdata/healthy.json` is a healthy one.
 
+**All pages of a real phone, without Windows.** Plug the phone into a Mac or a Linux computer, tap "Be the helper", then:
+```
+out/helper/pretend -cable
+```
+It finds the phone's card by its address and calls over it, like the helper on Windows, and answers as the pretended computer. On Linux the card has to be switched on first, which most systems do by themselves. This is tried in a virtual computer, not yet with a phone.
+
 | Test | What it shows |
 | --- | --- |
 | `go test ./...` in `helper` and in `helper/phone` | whole visits with a pretended phone and a pretended computer: each look, each repair, no yes, a yes that is too old, a pulled cable, a window that is closed at the worst moment, somebody in between, a computer that does not answer, private things |
 | `helper/fuzz.sh` | eleven targets get broken and random input: messages, the log of Windows, words of programs in any language, answers of WMI, lines of a small model, answers of a larger one, scripts, texts full of private things |
 | `helper/wine-test.sh` | the tests of the helper as a program for Windows, in Wine. 14 of them ask the real Windows interface |
 | `helper/cable-test.sh` | the finished program for Windows, in Wine, calls the finished phone program over a network card with the real addresses. Looks, everything for a larger model, a list, a script |
+| `go test -run Help ./...` in `start` | the pages, from the first tap to the report, upright and landscape. `PICTURES=folder` keeps a picture of each. With `PRETEND=…/out/helper/pretend` they talk to the real helper on a pretended computer |
+| `helper/phone/gadget/usb-test.sh` | the script on a real USB stack: a virtual computer with both ends of a pretended cable. The drive, the card, what Windows asks, a visit over it, a killed script, the way home |
 | `helper/port-test.sh` | who can reach port 4243: a phone with two network cards, a neighbour in the Wi-Fi, a cable that is pulled, a plug that is switched off |
 
-State on December 28, 2026: all 84 tests pass, also with Go's race detector. In Wine 68 pass with the ARM program; two cannot run there, the one that needs PowerShell and the one that reads these notes. The visit over the cable works with both programs, and the port stays shut for the Wi-Fi.
+State on December 28, 2026: all 86 tests of the helper and the phone's side pass, also with Go's race detector, and the 12 of the pages. In Wine 69 pass with the ARM program; two cannot run there, the one that needs PowerShell and the one that reads these notes. The visit over the cable works with both programs, and the port stays shut for the Wi-Fi.
 
-An independent reviewer read the first version completely and found 25 things. The worst were an environment that a bad program could have changed, folders that others could open, and a window that is closed in the middle of a repair. A second look at the corrections found 11 more, the worst that signing out did not reach the helper, and that a search for viruses went on after the window was closed. A third reading, of everything around the larger model, the lists, the scripts and the port, found 20 points. The worst were that PowerShell would have loaded parts of itself from a folder that every program can change, that pulling the cable did not stop a script, and that a computer whose WMI hangs could have held a finished repair for ever. All of them were worked in, and most have a test of their own. Nobody else has read these last corrections.
+An independent reviewer read the first version completely and found 25 things. The worst were an environment that a bad program could have changed, folders that others could open, and a window that is closed in the middle of a repair. A second look at the corrections found 11 more, the worst that signing out did not reach the helper, and that a search for viruses went on after the window was closed. A third reading, of everything around the larger model, the lists, the scripts and the port, found 20 points. The worst were that PowerShell would have loaded parts of itself from a folder that every program can change, that pulling the cable did not stop a script, and that a computer whose WMI hangs could have held a finished repair for ever. All of them were worked in, and most have a test of their own. Nobody else has read these last corrections, nor the pages and the script for the cable. While the pages were tested, one more fault came up: when the result of a repair and the goodbye arrived at the same moment, the phone sometimes said that it does not know how the repair ended.
 
 ## What is tried and what is not
 **This program has never run on a real Windows.** Nobody has seen it there, not even once.
 
 | | How it was tried |
 | --- | --- |
-| Four digits, encryption, messages, plans, the yes, the record, lists, the rules for scripts | the real code, on real computers with macOS and Linux |
+| Six digits, encryption, messages, plans, the yes, the record, lists, the rules for scripts | the real code, on real computers with macOS and Linux |
+| The pages on the phone | the real code draws them and takes the taps, on a Mac. **Not yet on a phone** |
+| The drive, the network card, the answer for Windows 10, the way home | the real script on Linux 6.12 in a virtual computer. **Not yet on the phone's own USB, and no Windows has seen it** |
 | Finding the cable's card, calling the phone, WMI, registry, services, folders, rights, signing out, ending a script with all its children | the real program in Wine. Wine imitates Windows and is not Windows |
 | **What Windows says about disks, updates, Defender, devices, errors, the battery** | **only pretended.** The answers in `testdata` are made up from Microsoft's documentation and from examples that people have published |
 | **DISM, SFC, a search with Defender, installing an update, restore points** | **only pretended.** Wine has none of them. That the helper calls them rightly is only checked against the documentation |
@@ -317,16 +329,30 @@ err = v.AllowScripts(func() bool { … })   // the finger. Then the computer is 
 ```
 For the small model: `v.Menu()`, `phone.ForModel(f)`, `v.Choose(answer)`.
 
+All of this has its pages in `start/helper.go`, see [the pages on the phone](#the-pages-on-the-phone). The larger model and scripts have none yet, except that a plan with steps or a script would be shown whole.
+
 A plan of the larger model also has `p.Why`. One plan takes one yes or no; a second tap is an error and changes nothing. `w.Next()` gives the same plan again until it is answered.
 
 `Listen` ends by itself when the cable is out or the plug is switched off; `Accept` then says `net.ErrClosed`. Call `Listen` again until it works. `ReadProposal` is the only door for scripts: give it only what the model has answered that the owner has asked.
 
-What the phone itself has to do:
+What the phone does on the cable is in one script, `helper/phone/gadget/helper`: `helper on`, `helper off`, `helper home`.
 
-1. Its network function gets the two addresses above: `host_addr` for the computer, `dev_addr` for the phone. No router and no name server on this card, so that the computer keeps its own way to the internet.
-2. Windows 11 has the driver for this card (NCM). For Windows 10 the phone has to say in its USB descriptors that it is `WINNCM`. Linux can do that.
-3. The drive with the two programs counts as removable. Only then Windows loads the program whole.
-4. The same USB serial number every time, or none. Windows keeps a note about every new one.
+1. The network card has the two addresses above. No router and no name server on it, so that the computer keeps its own way to the internet.
+2. Windows 11 has the driver for this card (NCM). For Windows 10 the phone says in its USB descriptors that it is `WINNCM`. Windows remembers this answer for each maker, product and version, so the helper has another version than the plug.
+3. The drive with the two programs is for reading only and counts as removable. Only then Windows loads the program whole. `helper/phone/gadget/make-drive.sh` makes it.
+4. The same USB serial number on every phone and every time. Windows keeps a note about every new one.
+5. The phone's own USB shell goes away first, and it stays away until a person says that the phone is off that computer. That also holds after a restart, or when the script is killed.
+6. It ends by itself after a quarter of an hour without a computer, or after twelve hours.
+
+## The pages on the phone
+"Help a computer that runs" is a row on the start screen when the drive is there. "Be the helper" begins it. Then the pages follow: what to do at the computer; the six digits with yes and no; the thirteen looks with their states, all started by one tap; one look with what it says and the repairs that fit; what a repair would do, with "Yes, do it" and "No, leave it"; the work; the result with its way back; the report; goodbye.
+
+- **Yes is at a place where no other page has anything**, except the yes for the digits, and it does not count in its first second. A finger that touches one page and leaves the next one does nothing.
+- **Yes comes only after the last page** of what a repair would do. Nothing in it is shortened: long lines go on below, and a script has numbers at its lines.
+- **Nobody gets many digits.** Each call counts, also one that breaks off at once. After eight the phone listens no more until a person taps "Again". While a computer is connected, nothing listens.
+- A repair that must not be left half done has no button to stop it. When the cable goes out in the middle, the page and the report say that the end is not known.
+- Letters that the screen does not have are shown as others. Names that a computer sends are only text.
+- The record is in `/data/helper` on the phone. When it cannot be written, there is no visit.
 
 ## Where this comes from
 The ways to ask and to repair are Microsoft's own, as far as Microsoft documents them:

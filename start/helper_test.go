@@ -317,6 +317,11 @@ func TestHelpWhole(t *testing.T) {
 			s.release(p.x+9, p.y+9)
 		}
 		g.until("progress", func() bool { return c.work.line != "" })
+		if n := c.running; n != 1 {
+			t.Error(n, "questions are open")
+		} else if s.agree(); c.running != n {
+			t.Error("one plan takes two yeses")
+		}
 		if s.at().page != "help-work" || g.find("Stop it") != nil {
 			t.Error("a repair that must not be stopped has a button for it", *s.at())
 		}
@@ -368,7 +373,7 @@ func TestHelpWhole(t *testing.T) {
 		time.Sleep(20 * time.Millisecond) // the commands start by themselves
 		g.mu.Lock()
 		slices.Sort(g.ran)
-		if got := strings.Join(g.ran, ","); got != "helper off,helper on,plug home" {
+		if got := strings.Join(g.ran, ","); got != "helper home,helper off,helper on" {
 			t.Error(got)
 		}
 		g.mu.Unlock()
@@ -675,8 +680,8 @@ func TestHelpPages(t *testing.T) {
 					if s.at().page == "home" {
 						continue
 					}
-					if !strings.HasPrefix(p.say, "Yes, do it") && !strings.HasPrefix(p.say, "Yes, the same") && p.meets(slot(c, yes)) {
-						t.Errorf("%s, turn %d: %q is where a yes can be", name, turned, p.say)
+					if counts := p.say == "Yes, do it" || p.say == "Yes, the same"; counts && p.rect != slot(c, yes) || !counts && p.meets(slot(c, yes)) {
+						t.Errorf("%s, turn %d: %q is at the wrong place for a yes", name, turned, p.say)
 					}
 					for _, o := range s.places[:i] {
 						if p.meets(o.rect) {
@@ -745,6 +750,21 @@ func TestHelpAllOfIt(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// What the phone's package says that a person must see is on the page
+func TestHelpPlanned(t *testing.T) {
+	step := link.Plan{Name: "print", Lines: []string{"line 1"}, Screen: []string{"name 1"}, Back: "back 1"}
+	all := ""
+	for _, p := range planned(&phone.Plan{Why: []string{"why 1", "why 2"}, Plan: link.Plan{Lines: []string{"line 2"}, Screen: []string{"name 2"}, Back: "back 2", Minutes: 7,
+		Steps: []link.Plan{step}, Script: &link.Script{Text: "text 1\ntext 2", Undo: "undo 1"}}}) {
+		all += p.say + "\n"
+	}
+	for _, w := range []string{"line 1", "name 1", "back 1", "why 1", "why 2", "line 2", "name 2", "back 2", "7 minutes", "text 1", "text 2", "undo 1", "Restart printing"} {
+		if !strings.Contains(all, w) {
+			t.Errorf("%q is not on the page:\n%s", w, all)
 		}
 	}
 }

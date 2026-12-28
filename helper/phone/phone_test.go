@@ -46,6 +46,10 @@ func computer(t *testing.T, dir string, answer func(link.Ask) []link.Answer) *Vi
 				continue
 			}
 			for _, b := range answer(a) {
+				if b.Kind == "hangs up" {
+					l.Close()
+					return
+				}
 				l.Send(b)
 			}
 		}
@@ -63,6 +67,31 @@ func computer(t *testing.T, dir string, answer func(link.Ask) []link.Answer) *Vi
 		t.Fatal(err)
 	}
 	return v
+}
+
+// The helper sends how a repair went and ends at once. The phone must know it,
+// also when it is slow and finds the result and the end at the same moment.
+func TestResultBeforeTheEnd(t *testing.T) {
+	for range 20 {
+		v := computer(t, t.TempDir(), func(a link.Ask) []link.Answer {
+			if a.Do == "plan" {
+				return []link.Answer{{N: a.N, Kind: "answer", Plan: &link.Plan{ID: "1", Name: "temp", Lines: []string{"x"}}}}
+			}
+			return []link.Answer{{N: a.N, Kind: "step", Percent: 50, Line: "half"}, {N: a.N, Kind: "answer", Done: &link.Done{Record: 1, Name: "temp", State: link.Good, Lines: []string{"It is done."}}}, {Kind: "hangs up"}}
+		})
+		p, err := v.Plan("temp", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := p.Yes(func(int, string) { time.Sleep(5 * time.Millisecond) })
+		if err != nil || d.State != link.Good || !strings.Contains(v.Report(), "It is done.") {
+			t.Fatal(d, err, v.Report())
+		}
+		<-v.Gone()
+		if _, err := v.Look("space"); err != errGone {
+			t.Error(err)
+		}
+	}
 }
 
 // A computer can say anything. The phone shows only what fits and what it has asked for.

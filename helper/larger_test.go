@@ -512,3 +512,24 @@ func TestReportHalf(t *testing.T) {
 		t.Error("it has not run")
 	}
 }
+
+// Fuzzing found this: a line can become longer when a name in it is hidden
+func TestHiddenNamesNeedRoom(t *testing.T) {
+	c, err := newPretend("testdata/sick.json", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHelper(c, func(string) {})
+	h.names, h.allNames = []string{"Bob"}, true
+	x := action{Action: link.Action{Name: "space"}, look: func(*helper, context.Context) (f finding) {
+		f.State, f.Lines = link.Good, []string{strings.Repeat("Bob ", link.MaxLine/4)}
+		f.Items = []link.Item{{ID: "1", Text: strings.Repeat("Bob, ", link.MaxLine/5)}}
+		return
+	}}
+	f := h.look(context.Background(), &x)
+	for _, l := range []string{f.Lines[0], f.Items[0].Text} {
+		if strings.Contains(l, "Bob") || !strings.Contains(l, "[name]") || len(l) > link.MaxLine+3 {
+			t.Errorf("%d bytes: %s", len(l), l)
+		}
+	}
+}

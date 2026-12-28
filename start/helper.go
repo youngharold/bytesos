@@ -285,6 +285,7 @@ func (s *Screen) ended(c *call, note string) {
 
 // ---- what a finger does
 
+// setHelper: on, off or home, see helper/phone/gadget/helper
 func (s *Screen) setHelper(how string) {
 	s.begin()
 	if s.help.quiet = how == "off"; how == "on" {
@@ -414,7 +415,7 @@ func (s *Screen) agree() {
 	go func() {
 		var last time.Time
 		d, err := w.plan.Yes(func(percent int, line string) {
-			if time.Since(last) < 400*time.Millisecond { // the screen is slower than some computers
+			if time.Since(last) < 3*time.Second { // the screen looks after itself when it has heard nothing for two
 				return
 			}
 			last = time.Now()
@@ -552,15 +553,15 @@ func (s *Screen) helperPage(c *canvas) {
 	case s.helper.Off && !moving:
 		y := s.head(c, name, "stopped", grey) + 120
 		p := []part{}
-		if s.helper.Why != "" {
-			p = append(p, part{say: s.helper.Why, k: paint["down"]})
+		if why := cmp.Or(s.helper.Why, s.plug.Why); why != "" { // the way home is the plug's
+			p = append(p, part{say: why, k: paint["down"]})
 		}
 		if s.plug.Power && !s.loose { // see the same page of the plug
 			s.paper(c, y, append(p, part{say: "Now take me off that computer."}))
 			return
 		}
 		s.paper(c, y, append(p, part{say: "Am I off that computer? Then I can be myself again."}))
-		s.button(c, first, "Yes, you are", true, func(s *Screen) { s.setPlug("home") })
+		s.button(c, first, "Yes, you are", true, func(s *Screen) { s.setHelper("home") })
 	case s.helper.Card == "" || moving:
 		y := s.head(c, name, "", grey) + 120
 		p := []part{

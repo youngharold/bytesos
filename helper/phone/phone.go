@@ -26,8 +26,8 @@ type Visit struct {
 	l     *link.Link
 	turn  sync.Mutex // one question at a time
 	n     int
-	reply chan link.Answer
-	gone  chan bool // closed when the computer is gone
+	reply chan link.Answer // closed after the last one
+	gone  chan bool        // closed when the computer is gone
 
 	book sync.Mutex
 	rec  *Record
@@ -85,6 +85,7 @@ func (v *Visit) hear() {
 	for {
 		var a link.Answer
 		if err := v.l.Receive(&a); err != nil {
+			close(v.reply)
 			close(v.gone)
 			v.l.Close()
 			return
@@ -125,28 +126,26 @@ func (v *Visit) ask(q link.Ask, step func(int, string), part func(link.Answer)) 
 	if err := v.l.Send(q); err != nil {
 		return link.Answer{}, errGone
 	}
-	for {
-		select {
-		case <-v.gone:
-			return link.Answer{}, errGone
-		case a := <-v.reply:
-			switch {
-			case a.N != q.N: // late, from something that was broken off
-			case a.Kind == "step":
-				if step != nil {
-					step(a.Percent, a.Line)
-				}
-			case a.Kind == "part":
-				if part != nil {
-					part(a)
-				}
-			case a.Why != "":
-				return a, errors.New(a.Why)
-			default:
-				return a, nil
+	// Everything that came before the goodbye counts: a helper that ends sends the
+	// result first, and both can be here at the same moment
+	for a := range v.reply {
+		switch {
+		case a.N != q.N: // late, from something that was broken off
+		case a.Kind == "step":
+			if step != nil {
+				step(a.Percent, a.Line)
 			}
+		case a.Kind == "part":
+			if part != nil {
+				part(a)
+			}
+		case a.Why != "":
+			return a, errors.New(a.Why)
+		default:
+			return a, nil
 		}
 	}
+	return link.Answer{}, errGone
 }
 
 // Action finds what the helper can do by its name.
