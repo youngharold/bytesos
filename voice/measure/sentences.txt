@@ -1,0 +1,52 @@
+# Sentences a person says next to a broken computer. *Stars* mark the words that must be right.
+My computer does not *start* any more.
+The *Dell* does not start, it shows a *black* *screen*.
+Press *F12* while it starts.
+Hold the *power* button for ten seconds.
+Open the *BIOS*.
+Go to the *boot* *menu*.
+Turn *Secure* *Boot* off.
+Look for the *Wi-Fi* *driver*.
+The *printer* *driver* is missing.
+Press *Escape*, then *Enter*.
+Press *Control* *Alt* *Delete*.
+Press the *Windows* key and *R*.
+Plug the *USB* cable into the *laptop*.
+I will *plug* you in now.
+*Unplug* the phone.
+Clean this computer up.
+Is there a *virus* on this computer?
+Why is it so *slow*?
+It says no *bootable* *device* found.
+Update the *firmware*.
+*Restart* the *router*.
+The *HP* laptop has a *blue* *screen*.
+My *Lenovo* gets too hot.
+How full is the *hard* *drive*?
+Show me the *battery*.
+Copy yourself.
+Yes, do it.
+No, *stop*.
+*Undo* that.
+Ask the big *model*.
+# Written after the word list was finished, to test it honestly. Some are traps.
+Can you reinstall the *driver* for the touchpad?
+The *router* works, but the laptop finds no network.
+Change the *boot* order so that the *USB* stick comes first.
+It is a *ThinkPad* from *Lenovo*, about nine years old.
+After the last *update* the sound is gone.
+Press *F2* again and again until something happens.
+Turn off secure boot in the *BIOS*.
+The *Wi-Fi* password is on the back of the box.
+My mother's *Acer* asks for a recovery key.
+Close all programs and *restart* it.
+Which *partition* has the photos on it?
+The fan is loud and the *battery* is empty after an hour.
+*Unplug* the charger and wait a minute.
+Open the control panel and look for sound.
+I think the judge has a bias against him.
+Nobody is in control of the weather.
+We walked along the river until it was dark.
+The soup needs a little more salt.
+What does error zero x eight zero zero seven mean?
+Type my name in *capital* letters.
