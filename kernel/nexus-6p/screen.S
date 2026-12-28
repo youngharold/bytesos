@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // The screen: 1440 x 2560 dots, three bytes each. It is read from its short edge, so
 // pictures lie on their side.
 #include "kernel.h"

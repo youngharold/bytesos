@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """make.py TEXT PROGRAM   turn a program from its readable form into the one the kernel reads.
 
     right words 400            a right it asks for: words LETTERS, time, window WIDE HIGH, mail, post TO

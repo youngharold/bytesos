@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // The Bytes Kernel on a Nexus 6P: the first instructions, then what core 0 does.
 // Nothing runs underneath. The start program of the phone puts this code into
 // memory, jumps to its first byte and is gone.

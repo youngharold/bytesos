@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // A core stopped at something that must not be: say what and where, in words. This part
 // uses no stack, because the stack may be what is broken.
 #include "kernel.h"

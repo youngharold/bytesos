@@ -4,6 +4,8 @@ The Bytes Kernel runs the machine, BytesOS runs on it. It is written from scratc
 
 **State, December 28, 2026: it starts on a Nexus 6P and has the machine to itself.** Its memory is protected, all four small processors run, a fault explains itself in words, and the logo is on the screen 17 ms after the first instruction. It keeps the watchdog quiet and writes a log that survives a restart. It cannot do anything else yet: no touch, no network, no programs. It is started from memory and changes nothing on the phone. The code is in [kernel/nexus-6p](../kernel/nexus-6p/README.md), about 700 lines.
 
+The same kernel also starts on an [ordinary computer](../kernel/computer/README.md), so far only a virtual one. There it already runs [checked programs](../kernel/core/README.md) that are not part of it. On the phone they come next.
+
 The daily work on that phone is still done by a system with a Linux kernel, [Second Shift](https://github.com/youngharold/second-shift). That is scaffolding. The Bytes Kernel takes over one part after the other, and then the scaffolding goes.
 
 ## Why a kernel of its own
@@ -15,7 +17,7 @@ Today's systems were made to keep finished programs for people who click on them
 - using no power while there is nothing to do
 
 ## How it is meant to work
-None of this is built yet. It is the plan that the steps below test.
+Points 1, 2, 3 and 5 exist in their first and smallest form, see [the core](../kernel/core/README.md). The rest is the plan that the steps below test.
 
 1. **A small core.** It knows five things: processors, memory, time, rights and messages. Everything else is a program, drivers too. A driver can reach the registers of its one device and nothing else.
 2. **Rights, not users.** There is no administrator and no program that may do everything. A program holds a right for each thing it can touch, a file, a lamp, a network card. Who holds no right cannot even name the thing. Every right comes from the owner in the end, can be handed on in a smaller form, and can be taken back.
@@ -46,7 +48,7 @@ A program that one agent has written can be useful in a thousand other homes. So
 | K4 | Time and sleep | the power it needs while it waits is measured and lower than with the scaffolding | next |
 | K5 | Touch and buttons | a finger moves something on the screen | |
 | K6 | Checked programs | a harmful program is refused, a good one runs at the speed of machine code | |
-| K7 | The same kernel on a computer | a virtual one first, then a real old one | |
+| K7 | The same kernel on a computer | a virtual one first, then a real old one | the virtual one done, December 28, 2026: [25 checks](../kernel/computer/README.md). A real one is next |
 | K8 | The cable | the phone is a drive, a keyboard and a network card with this kernel, see [the plug](plug.md) | |
 | K9 | Storage and network | it keeps something, and answers over Wi-Fi | |
 | K10 | A model on the kernel | it answers, with its energy measured | |

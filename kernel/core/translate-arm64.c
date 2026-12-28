@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // From checked steps to the code of a 64-bit ARM processor. Register n of the program is
 // xn. x17 holds where its memory begins, x16 is a helper, x30 the way back. No step can
 // name these three.

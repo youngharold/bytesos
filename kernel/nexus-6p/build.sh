@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # Build out/kernel.img for the Nexus 6P. Needs Docker.
 # DTB=file is the device tree of this phone. Its start program wants to see one
 # before it hands over; the kernel does not read it yet.

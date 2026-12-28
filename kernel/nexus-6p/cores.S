@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // The four small cores. The phone's own firmware does not answer the usual call (PSCI)
 // for this, so we close the power switches of each core ourselves. The order of the steps
 // is a fact about this chip, see README.md.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // From checked steps to the code of a 64-bit x86 processor. r15 holds where the memory of
 // the program begins, rax and rcx are helpers. No step can name these three, nor rsp.
 //

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // test: does the machine code do what the steps say? Random programs run twice, step by
 // step in C and translated, and must end the same: registers, memory, and the way of
 // ending. Runs as an ordinary program on Linux (ARM) or on a Mac (x86).

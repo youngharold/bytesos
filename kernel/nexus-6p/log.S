@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // The log. It lies in memory that survives a restart, the next system reads it. A line
 // belongs to the core that began it, the others wait until it is finished.
 #include "kernel.h"

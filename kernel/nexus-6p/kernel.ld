@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 /* Where everything is. The start program of the phone puts us at 0x80000. */
 ENTRY(_start)
 SECTIONS

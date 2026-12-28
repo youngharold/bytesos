@@ -1,0 +1,26 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; Writes down how often the button was pressed. It has never heard of a screen.
+right mail
+right words 4000
+text line "pressed      times"
+memory 256
+
+next:   r0 = 64
+        r1 = -1
+        ask mail wait
+        r3 = 64
+        r4 = load4 r3 + 4
+        r5 = line
+        r5 = r5 + 11            ; the number, from its last digit
+        r8 = 10
+digit:  r6 = r4 % r8
+        r6 = r6 + 48
+        store1 r5 = r6
+        r5 = r5 - 1
+        r4 = r4 / r8
+        r7 = 0
+        if r4 != r7 go digit
+        r0 = line
+        r1 = line.length
+        ask words write
+        go next

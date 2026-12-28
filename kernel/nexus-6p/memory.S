@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // The map of the memory: only what we need is there at all, and each part only for its
 // purpose. The map itself is on no page of it, so nobody can change it later.
 #include "kernel.h"

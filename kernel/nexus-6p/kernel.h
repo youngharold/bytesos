@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Names, addresses and small helpers that all parts share. Every address was found
 // on the real phone, README.md says how.
 

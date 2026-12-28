@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // A program as the kernel gets it, and what the kernel makes of it. This part knows no
 // machine: it is the same on a phone and on a computer.
 //

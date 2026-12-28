@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // The check: every step is one we know, every jump goes to a step that exists, every
 // question is covered by a right, and the end is not run over. What a program does with
 // its addresses cannot be seen here. The translation takes care of that: whatever number
