@@ -28,6 +28,8 @@ type Record struct {
 	size int
 }
 
+var writing sync.Map // the records of visits that go on now, by their files
+
 type entry struct {
 	Time   string   `json:"t"`
 	What   string   `json:"what"` // "met", "look", "plan", "yes", "no", "done" or "end"
@@ -59,6 +61,7 @@ func NewRecord(dir string) (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
+	writing.Store(f.Name(), true)
 	return &Record{f: f}, nil
 }
 
@@ -90,6 +93,7 @@ func (r *Record) Close() error {
 		return nil
 	}
 	name := r.f.Name()
+	defer writing.Delete(name)
 	err := r.f.Close()
 	r.f = nil
 	if err != nil {
@@ -127,7 +131,9 @@ func pack(name string) error {
 func Tidy(dir string) {
 	left, _ := filepath.Glob(filepath.Join(dir, "*"+open))
 	for _, f := range left {
-		pack(f)
+		if _, now := writing.Load(f); !now {
+			pack(f)
+		}
 	}
 	all, _ := filepath.Glob(filepath.Join(dir, "*"+packed))
 	slices.SortFunc(all, func(a, b string) int { return cmp.Compare(b, a) }) // newest first, by their names

@@ -47,7 +47,11 @@ func (h *helper) planTemp(ctx context.Context, _ map[string]string) (p plan, err
 	case s.files == 0:
 		return p, errors.New("there are no temporary files older than 7 days")
 	}
-	p.Lines = []string{fmt.Sprintf("Delete %s that are older than 7 days, %s together. Programs made them for a short time and forgot them. Files in use stay.", many(s.files, "temporary file", "temporary files"), size(s.bytes))}
+	least := ""
+	if s.more {
+		least = "at least "
+	}
+	p.Lines = []string{fmt.Sprintf("Delete "+least+"%s that are older than 7 days, %s together. Programs made them for a short time and forgot them. Files in use stay.", many(s.files, "temporary file", "temporary files"), size(s.bytes))}
 	p.Back = "There is none: deleted temporary files do not come back."
 	p.Minutes, p.look = 2, "space"
 	p.do = func(ctx context.Context, step func(int, string)) result {
@@ -77,43 +81,40 @@ func (h *helper) planPrint(ctx context.Context, _ map[string]string) (p plan, er
 	p.Minutes, p.look = 1, "print"
 	p.do = func(ctx context.Context, step func(int, string)) result {
 		dir := h.c.folder("print jobs")
-		step(10, "stopping the print service")
-		if err := h.c.switchService(ctx, "Spooler", false); err != nil {
-			h.c.switchService(ctx, "Spooler", true)
-			return bad("The print service does not stop: %v. Restart the computer.", err)
+		kept, err := h.keep(filepath.Dir(dir)) // on the same drive, so that moving takes no time
+		if err != nil {
+			return bad("There is no safe place for the waiting jobs: %v. So I changed nothing.", err)
 		}
-		files, jobs, _ := h.printJobs()
-		kept, err := h.keep(filepath.Dir(dir)) // on the same drive, where only administrators can look
-		moved := 0
-		if err == nil {
+		jobs, moved, left := 0, 0, 0
+		r := h.whilePrintStops(ctx, step, func() {
+			var files []string
+			files, jobs, _ = h.printJobs()
 			moved = move(files, dir, kept)
+			left = len(files) - moved
+		}, func() { putBack(kept, dir) })
+		if r.State == link.Bad {
+			return r
 		}
-		step(60, "starting the print service")
-		if err := h.c.switchService(ctx, "Spooler", true); err != nil {
-			move(files, kept, dir)
-			return bad("The print service does not start: %v. Restart the computer.", err)
-		}
-		r := good("The print service runs again, %s taken out of the queue.", many(jobs, "job was", "jobs were"))
-		if moved < len(files) {
-			r = part("The print service runs again, but %s could not be taken out of the queue.", many(len(files)-moved, "file", "files"))
+		r.Lines = append([]string{fmt.Sprintf("The print service runs again, %s taken out of the queue.", many(jobs, "job was", "jobs were"))}, r.Lines...)
+		if left > 0 {
+			r.State = link.Careful
+			r.Lines[0] = fmt.Sprintf("The print service runs again, but %s could not be taken out of the queue.", many(left, "file", "files"))
 		}
 		if jobs == 0 {
 			r.Back = "None is needed, no job was waiting."
 		}
 		if moved > 0 {
-			r.undo = func(ctx context.Context, _ func(int, string)) result {
-				if err := h.c.switchService(ctx, "Spooler", false); err != nil {
-					h.c.switchService(ctx, "Spooler", true)
-					return bad("The print service does not stop: %v.", err)
+			r.undo = func(ctx context.Context, step func(int, string)) result {
+				back := 0
+				r := h.whilePrintStops(ctx, step, func() { back = putBack(kept, dir) }, func() {})
+				switch {
+				case r.State == link.Bad:
+				case back < moved:
+					r.State, r.Lines = link.Careful, append([]string{"Not all jobs could be put back. Newer ones may have taken their numbers."}, r.Lines...)
+				default:
+					r.Lines = append([]string{"The jobs are in the queue again."}, r.Lines...)
 				}
-				n := move(files, kept, dir)
-				if err := h.c.switchService(ctx, "Spooler", true); err != nil {
-					return bad("The print service does not start: %v. Restart the computer.", err)
-				}
-				if n < moved {
-					return part("Not all jobs could be put back.")
-				}
-				return good("The jobs are in the queue again.")
+				return r
 			}
 		}
 		return r
@@ -121,22 +122,72 @@ func (h *helper) planPrint(ctx context.Context, _ map[string]string) (p plan, er
 	return
 }
 
-// keep makes a folder for the way back. It is gone when the helper ends.
-func (h *helper) keep(in string) (string, error) {
-	dir, err := os.MkdirTemp(in, "bytesos-kept-")
-	if err == nil {
-		h.kept = append(h.kept, dir)
+// whilePrintStops stops the print service and what needs it, does something, and
+// starts all of it again. back is for the case that this goes wrong, or that
+// Windows ends the helper in the middle.
+func (h *helper) whilePrintStops(ctx context.Context, step func(int, string), do, back func()) (r result) {
+	also, err := h.c.needing("Spooler")
+	if err != nil {
+		return bad("Windows does not say what needs the print service: %v. So I changed nothing.", err)
 	}
-	return dir, err
+	again := func(ctx context.Context) (off []string, err error) {
+		err = h.c.start(ctx, "Spooler")
+		for _, s := range slices.Backward(also) { // the last one to stop was needed by the others
+			if h.c.start(ctx, s) != nil {
+				off = append(off, s)
+			}
+		}
+		return
+	}
+	defer h.hold(func() {
+		back()
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		again(ctx)
+	})()
+	step(10, "stopping the print service")
+	for _, s := range append(slices.Clone(also), "Spooler") {
+		h.together(func() {}) // not while a rescue starts them again
+		if err := h.c.stop(ctx, s); err != nil {
+			again(ctx)
+			return bad("The print service does not stop: %v. Restart the computer.", err)
+		}
+	}
+	h.together(do)
+	step(60, "starting the print service")
+	off, err := again(ctx)
+	if err != nil {
+		h.together(back)
+		return bad("The print service does not start: %v. Restart the computer.", err)
+	}
+	r.State = link.Good
+	for _, s := range off {
+		r.State = link.Careful
+		r.Lines = append(r.Lines, link.Clean(s, 60)+" belongs to it and did not start again. Restart the computer.")
+	}
+	return
 }
 
+// move leaves alone what is there already under the same name
 func move(files []string, from, to string) (n int) {
 	for _, f := range files {
+		if _, err := os.Lstat(filepath.Join(to, f)); err == nil {
+			continue
+		}
 		if os.Rename(filepath.Join(from, f), filepath.Join(to, f)) == nil {
 			n++
 		}
 	}
 	return
+}
+
+func putBack(kept, dir string) int {
+	var files []string
+	all, _ := os.ReadDir(kept)
+	for _, e := range all {
+		files = append(files, e.Name())
+	}
+	return move(files, kept, dir)
 }
 
 func (h *helper) planNetwork(ctx context.Context, _ map[string]string) (p plan, err error) {
@@ -226,16 +277,24 @@ func (h *helper) point(ctx context.Context) error {
 	if !h.protection() {
 		return errors.New("restore points are switched off on this computer")
 	}
+	if h.points >= mostPoints { // each new one can push an old one out
+		return fmt.Errorf("I have made %d restore points in this visit, and that is enough", h.points)
+	}
 	before := h.lastPoint(ctx)
 	old, was := h.c.values(key)[name]
+	putBack := func() {
+		if was {
+			h.c.set(key, name, old)
+		} else {
+			h.c.unset(key, name)
+		}
+	}
+	release := h.hold(putBack)
 	h.c.set(key, name, number(0))
 	r, err := h.c.tell(ctx, restore, "SystemRestore", "CreateRestorePoint", row{
 		"Description": "Before BytesOS " + h.now().Format("2006-01-02 15:04"), "RestorePointType": int64(12), "EventType": int64(100)})
-	if was {
-		h.c.set(key, name, old)
-	} else {
-		h.c.unset(key, name)
-	}
+	putBack()
+	release()
 	if err != nil {
 		return errors.New("Windows could not make a restore point")
 	}
@@ -245,8 +304,11 @@ func (h *helper) point(ctx context.Context) error {
 	if h.lastPoint(ctx) <= before {
 		return errors.New("Windows made no restore point")
 	}
+	h.points++
 	return nil
 }
+
+const mostPoints = 5
 
 const (
 	backByPoint = "A restore point is made first. To go back: search for \"Create a restore point\" in Windows, then \"System Restore\"."
@@ -395,6 +457,22 @@ func sfcResult(o output, log string, begin time.Time) (state, line string) {
 			repaired[text] = true
 		}
 	}
+	known, last := "", ""
+	for _, l := range strings.FieldsFunc(o.Text, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if l = strings.ReplaceAll(strings.TrimSpace(l), "’", "'"); l == "" {
+			continue
+		}
+		for _, w := range sfcWords {
+			if strings.Contains(l, w.text) {
+				known = w.state
+			}
+		}
+		if progress(l) < 0 {
+			last = l
+		}
+	}
+	// The log says "complete" after every hundred parts. Only at 100 percent all of them are done.
+	finished = finished && known != link.Bad && progress(o.Text) == 100
 	switch {
 	case finished && len(lost) > 0:
 		return link.Careful, fmt.Sprintf("%s of Windows could not be repaired.", many(len(lost), "file", "files"))
@@ -403,19 +481,8 @@ func sfcResult(o output, log string, begin time.Time) (state, line string) {
 	case finished:
 		return link.Good, "All files of Windows are as Microsoft made them."
 	}
-	last := ""
-	for _, l := range strings.FieldsFunc(o.Text, func(r rune) bool { return r == '\n' || r == '\r' }) {
-		if l = strings.ReplaceAll(strings.TrimSpace(l), "’", "'"); l == "" {
-			continue
-		}
-		for _, w := range sfcWords {
-			if strings.Contains(l, w.text) {
-				return w.state, map[string]string{link.Good: "The files of Windows are in order.", link.Careful: "Some files of Windows could not be repaired.", link.Bad: "Windows could not check its files."}[w.state]
-			}
-		}
-		if progress(l) < 0 {
-			last = l
-		}
+	if known != "" {
+		return known, map[string]string{link.Good: "The files of Windows are in order.", link.Careful: "Some files of Windows could not be repaired.", link.Bad: "Windows could not check its files."}[known]
 	}
 	return link.Unknown, "Windows says about its files: " + link.Clean(last, 160)
 }

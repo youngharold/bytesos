@@ -83,7 +83,8 @@ type Plan struct {
 	Name    string   `json:"name"`
 	Lines   []string `json:"lines"`
 	Back    string   `json:"back"`
-	Minutes int      `json:"minutes"` // about
+	Minutes int      `json:"minutes"`          // about
+	Screen  []string `json:"screen,omitempty"` // names of files: only for the phone's screen, like in Found
 }
 
 // Done is how a repair ended.
@@ -177,7 +178,7 @@ func (a *Answer) Clean() {
 	}
 	a.Found.Clean()
 	if p := a.Plan; p != nil {
-		p.ID, p.Name, p.Back, p.Lines = Clean(p.ID, 40), Clean(p.Name, 40), Clean(p.Back, MaxLine), lines(p.Lines)
+		p.ID, p.Name, p.Back, p.Lines, p.Screen = Clean(p.ID, 40), Clean(p.Name, 40), Clean(p.Back, MaxLine), lines(p.Lines), lines(p.Screen)
 		p.Minutes = min(max(p.Minutes, 0), 24*60)
 	}
 	if d := a.Done; d != nil {

@@ -118,9 +118,15 @@ func (h *helper) lookSpace(ctx context.Context) (f finding) {
 	if len(f.Lines) == 0 {
 		f.say(link.Unknown, "Windows does not say how large the drives are.")
 	}
-	s := h.sweepAll(ctx, h.now().Add(-tempAge), false)
+	some, cancel := context.WithTimeout(ctx, 30*time.Second) // a slow disk must not hold up the rest
+	defer cancel()
+	s := h.sweepAll(some, h.now().Add(-tempAge), false)
 	if s.bytes > 100<<20 {
-		f.say(link.Good, "Old temporary files take %s.", size(s.bytes))
+		least := ""
+		if s.more {
+			least = "at least "
+		}
+		f.say(link.Good, "Old temporary files take %s%s.", least, size(s.bytes))
 		f.may("temp")
 	}
 	if s.astray > 0 {
@@ -250,6 +256,10 @@ func (e event) when() time.Time {
 	return t
 }
 
+// Some of the important entries are only warnings to Windows. Its log is full of
+// others, so these are asked for by their numbers.
+const warnings = "EventID=19 or EventID=51 or EventID=129 or EventID=153 or EventID=2004"
+
 // What the numbers of the important entries mean, by who wrote them. The text of
 // Windows itself would come in the language of its owner.
 var meaning = map[string]struct {
@@ -297,7 +307,7 @@ func (h *helper) lookErrors(ctx context.Context) (f finding) {
 		}
 		return events(o.Text), err
 	}
-	system, err := read("System", "(Level=1 or Level=2)")
+	system, err := read("System", "(Level=1 or Level=2 or (Level=3 and ("+warnings+")))")
 	if err != nil {
 		f.say(link.Unknown, "The log of Windows cannot be read.")
 		return
@@ -324,7 +334,9 @@ func (h *helper) lookErrors(ctx context.Context) (f finding) {
 		m, known := meaning[fmt.Sprintf("%s %d", e.System.Provider.Name, e.System.EventID)]
 		switch {
 		case !known:
-			others++
+			if e.System.Level < 3 {
+				others++
+			}
 			continue
 		case m.text == "":
 			continue
@@ -451,8 +463,25 @@ func (h *helper) lookUpdates(ctx context.Context) (f finding) {
 // which can be a serial number
 var kindOfDevice = regexp.MustCompile(`(VEN|VID)_[0-9A-Z]{4}&(DEV|PID)_[0-9A-Z]{4}`)
 
+// ownName says what kind of device it is if people give names to such devices,
+// like "Anna's phone". Their names are only for the screen.
+func ownName(id, class string) string {
+	id, class = strings.ToUpper(id), strings.ToUpper(class)
+	switch {
+	case strings.HasPrefix(id, "BTH"), class == "BLUETOOTH":
+		return "A Bluetooth device"
+	case class == "WPD":
+		return "A phone, camera or music player"
+	case class == "PRINTQUEUE", class == "PRINTER":
+		return "A printer"
+	case strings.HasPrefix(id, `SWD\`), class == "AUDIOENDPOINT":
+		return "A device"
+	}
+	return ""
+}
+
 func (h *helper) lookDevices(ctx context.Context) (f finding) {
-	r, err := h.c.ask(ctx, cimv2, "SELECT Name, PNPDeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0")
+	r, err := h.c.ask(ctx, cimv2, "SELECT Name, PNPDeviceID, PNPClass, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0")
 	if err != nil {
 		f.say(link.Unknown, "Windows does not say how its devices are.")
 		return
@@ -461,6 +490,9 @@ func (h *helper) lookDevices(ctx context.Context) (f finding) {
 		name, id := d.text("Name"), kindOfDevice.FindString(d.text("PNPDeviceID"))
 		if name == "" {
 			name = "A device without a name"
+		} else if kind := ownName(d.text("PNPDeviceID"), d.text("PNPClass")); kind != "" && d.number("ConfigManagerErrorCode") != 45 {
+			f.only("%s: %s", kind, name)
+			name = kind
 		}
 		if id != "" {
 			name += " (" + id + ")"
@@ -497,11 +529,16 @@ func (h *helper) lookVirus(ctx context.Context) (f finding) {
 	switch {
 	case err == nil && len(r) > 0 && r[0].yes("AntivirusEnabled") && r[0].yes("RealTimeProtectionEnabled"):
 		f.say(link.Good, "Microsoft Defender is on.")
-		if a := r[0].number("AntivirusSignatureAge"); a > 7 {
-			f.say(link.Careful, "Its list of viruses is %d days old.", min(a, 9999))
+		// For "never" Windows says the largest number there is, and WMI makes -1 of it
+		switch a := r[0].number("AntivirusSignatureAge"); {
+		case a < 0 || a > 3650:
+			f.say(link.Careful, "It has no list of viruses yet.")
+			f.may("scan")
+		case a > 7:
+			f.say(link.Careful, "Its list of viruses is %d days old.", a)
 			f.may("scan")
 		}
-		if a := r[0].number("QuickScanAge"); a > 30 {
+		if a := r[0].number("QuickScanAge"); a < 0 || a > 30 {
 			f.say(link.Careful, "It has not searched the computer for a month or longer.")
 			f.may("scan")
 		}
@@ -707,7 +744,7 @@ func (h *helper) lookBattery(ctx context.Context) (f finding) {
 	}
 	made, full, times := sum("BatteryStaticData", "DesignedCapacity"), sum("BatteryFullChargedCapacity", "FullChargedCapacity"), sum("BatteryCycleCount", "CycleCount")
 	if made <= 0 || full <= 0 { // many computers answer this only to powercfg
-		if dir, err := os.MkdirTemp(h.c.folder("windows temp"), "bytesos-"); err == nil {
+		if dir, err := h.keep(h.c.folder("windows temp")); err == nil {
 			defer os.RemoveAll(dir)
 			file := filepath.Join(dir, "battery.xml")
 			h.c.run(ctx, nil, "powercfg", "/batteryreport", "/xml", "/output", file)

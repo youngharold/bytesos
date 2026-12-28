@@ -27,8 +27,13 @@ type computer interface {
 	set(key, name string, v value) error
 	unset(key, name string) error
 
-	service(name string) string // "running", "stopped", "moving" or "" for none
-	switchService(ctx context.Context, name string, on bool) error
+	service(name string) string               // "running", "stopped", "moving" or "" for none
+	needing(service string) ([]string, error) // the running services that need this one, in the order to stop them
+	stop(ctx context.Context, service string) error
+	start(ctx context.Context, service string) error
+
+	private(in string) (string, error) // a new folder that only administrators can open
+	awake() (rest func())              // the computer does not fall asleep until rest is called
 
 	folder(which string) string // see the names in computer_windows.go, "" for none
 	person() string             // the number (SID) of whoever sits at the screen

@@ -172,41 +172,39 @@ func (windowsComputer) service(name string) string {
 	return "moving"
 }
 
-// switchService waits until the service has done it. Services that need this one
-// are stopped before it. They start again by themselves when they are needed.
-func (windowsComputer) switchService(ctx context.Context, name string, on bool) error {
+func open(name string, do func(*mgr.Service) error) error {
 	m, err := mgr.Connect()
 	if err != nil {
 		return err
 	}
 	defer m.Disconnect()
-	want, names := svc.Running, []string{name}
-	if !on {
-		s, err := m.OpenService(name)
-		if err != nil {
-			return err
-		}
-		others, err := s.ListDependentServices(svc.Active)
-		s.Close()
-		if err != nil {
-			return err
-		}
-		want, names = svc.Stopped, append(others, name)
+	s, err := m.OpenService(name)
+	if err != nil {
+		return err
 	}
-	for _, n := range names {
-		s, err := m.OpenService(n)
-		if err != nil {
-			return err
-		}
-		err = into(ctx, s, want)
-		s.Close()
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	defer s.Close()
+	return do(s)
 }
 
+// Services that need another one do not start again by themselves with it, so
+// whoever stops it has to know them.
+func (windowsComputer) needing(name string) (all []string, err error) {
+	err = open(name, func(s *mgr.Service) (err error) {
+		all, err = s.ListDependentServices(svc.Active)
+		return
+	})
+	return
+}
+
+func (windowsComputer) stop(ctx context.Context, name string) error {
+	return open(name, func(s *mgr.Service) error { return into(ctx, s, svc.Stopped) })
+}
+
+func (windowsComputer) start(ctx context.Context, name string) error {
+	return open(name, func(s *mgr.Service) error { return into(ctx, s, svc.Running) })
+}
+
+// into waits until the service has come so far
 func into(ctx context.Context, s *mgr.Service, want svc.State) error {
 	asked := false
 	for range 120 { // half a minute
@@ -236,42 +234,40 @@ func into(ctx context.Context, s *mgr.Service, want svc.State) error {
 	return errors.New("it does not answer")
 }
 
-// atScreen is the token of whoever sits at the screen. That can be somebody else
-// than the administrator whose password Windows asked for. It is taken from the
-// desktop, which is their program.
-func atScreen() (windows.Token, error) {
+// person is whoever sits at the screen. That can be somebody else than the
+// administrator whose password Windows asked for. The desktop is their program.
+// Windows may refuse to show whose program it is; then the name helps with which
+// they have signed in.
+func (windowsComputer) person() string {
+	var own uint32
+	if windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &own) != nil {
+		return ""
+	}
 	all, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return 0, err
+		return ""
 	}
 	defer windows.CloseHandle(all)
-	var own uint32
-	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &own); err != nil {
-		return 0, err
-	}
 	e := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	for err = windows.Process32First(all, &e); err == nil; err = windows.Process32Next(all, &e) {
 		var session uint32
-		if !strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), "explorer.exe") || windows.ProcessIdToSessionId(e.ProcessID, &session) != nil || session != own {
-			continue
-		}
-		p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, e.ProcessID)
-		if err != nil {
-			continue
-		}
-		var t windows.Token
-		err = windows.OpenProcessToken(p, windows.TOKEN_QUERY|windows.TOKEN_IMPERSONATE|windows.TOKEN_DUPLICATE, &t)
-		windows.CloseHandle(p)
-		if err == nil {
-			return t, nil
+		if strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), "explorer.exe") && windows.ProcessIdToSessionId(e.ProcessID, &session) == nil && session == own {
+			if s := ownerOf(e.ProcessID); s != "" {
+				return s
+			}
 		}
 	}
-	return 0, errors.New("nobody is at the screen")
+	return signedIn(own)
 }
 
-func (windowsComputer) person() string {
-	t, err := atScreen()
+func ownerOf(process uint32) string {
+	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, process)
 	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(p)
+	var t windows.Token
+	if windows.OpenProcessToken(p, windows.TOKEN_QUERY, &t) != nil {
 		return ""
 	}
 	defer t.Close()
@@ -282,26 +278,89 @@ func (windowsComputer) person() string {
 	return u.User.Sid.String()
 }
 
-func (w windowsComputer) folder(which string) string {
-	base := func(id *windows.KNOWNFOLDERID, more ...string) string {
-		t, err := atScreen()
-		if err != nil {
+var sessionInformation = windows.NewLazySystemDLL("wtsapi32.dll").NewProc("WTSQuerySessionInformationW")
+
+func signedIn(session uint32) string {
+	ask := func(what uintptr) string {
+		var b *uint16
+		var n uint32
+		if ok, _, _ := sessionInformation.Call(0, uintptr(session), what, uintptr(unsafe.Pointer(&b)), uintptr(unsafe.Pointer(&n))); ok == 0 || b == nil {
 			return ""
 		}
-		defer t.Close()
-		p, err := t.KnownFolderPath(id, 0)
-		if err != nil {
-			return ""
-		}
-		return filepath.Join(append([]string{p}, more...)...)
+		defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(b)))
+		return windows.UTF16PtrToString(b)
 	}
+	const userName, domainName = 5, 7
+	name := ask(userName)
+	if name == "" {
+		return ""
+	}
+	if d := ask(domainName); d != "" {
+		name = d + `\` + name
+	}
+	sid, _, _, err := windows.LookupSID("", name)
+	if err != nil {
+		return ""
+	}
+	return sid.String()
+}
+
+// local says whether p is on a drive of this computer. The helper never goes to
+// a place on the network: it would sign in there as an administrator.
+func local(p string) bool {
+	v := filepath.VolumeName(p)
+	if len(v) != 2 || !filepath.IsAbs(p) {
+		return false
+	}
+	root, err := windows.UTF16PtrFromString(v + `\`)
+	return err == nil && windows.GetDriveType(root) == windows.DRIVE_FIXED
+}
+
+// home is the folder of the person at the screen. Only administrators can change
+// where it is, so the folders in it that matter are found from here.
+func (w windowsComputer) home() string {
+	who := w.person()
+	if who == "" {
+		return ""
+	}
+	p, err := registry.ExpandString(w.values(`HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\` + who)["ProfileImagePath"].text())
+	if err != nil || !local(p) {
+		return ""
+	}
+	return p
+}
+
+// shown is a folder that a person can move, like the desktop into a cloud
+func (w windowsComputer) shown(name, usual string) string {
+	home := w.home()
+	if home == "" {
+		return ""
+	}
+	p := w.values(`HKU\` + w.person() + `\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders`)[name].text()
+	const mark = "%USERPROFILE%"
+	switch {
+	case p == "":
+		p = filepath.Join(home, usual)
+	case len(p) > len(mark) && strings.EqualFold(p[:len(mark)], mark):
+		p = filepath.Join(home, p[len(mark):])
+	}
+	if strings.Contains(p, "%") || !local(p) {
+		return ""
+	}
+	return p
+}
+
+func (w windowsComputer) folder(which string) string {
 	switch which {
 	case "temp":
-		return base(windows.FOLDERID_LocalAppData, "Temp")
+		if home := w.home(); home != "" {
+			return filepath.Join(home, `AppData\Local\Temp`)
+		}
+		return ""
 	case "desktop":
-		return base(windows.FOLDERID_Desktop)
+		return w.shown("Desktop", "Desktop")
 	case "startup":
-		return base(windows.FOLDERID_Startup)
+		return w.shown("Startup", `AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup`)
 	case "startup for all":
 		p, _ := windows.KnownFolderPath(windows.FOLDERID_CommonStartup, 0)
 		return p
@@ -317,7 +376,7 @@ func (w windowsComputer) folder(which string) string {
 		return filepath.Join(win, "Temp")
 	case "print jobs":
 		p := w.values(`HKLM\SYSTEM\CurrentControlSet\Control\Print\Printers`)["DefaultSpoolDirectory"].text()
-		if filepath.IsAbs(p) && filepath.VolumeName(p) != "" {
+		if local(p) {
 			return p
 		}
 		return filepath.Join(win, "System32", "spool", "PRINTERS")

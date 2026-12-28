@@ -4,6 +4,7 @@
 package link
 
 import (
+	"bufio"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -45,10 +46,13 @@ type Link struct {
 	Code string // four digits, the same on both screens
 
 	conn      net.Conn
+	read      *bufio.Reader
+	peek      chan bool // next is reading, until this is closed
 	out, in   cipher.AEAD
 	sending   sync.Mutex
 	sent, got uint64
 	open      bool
+	quiet     time.Duration
 }
 
 // Meet makes a fresh key with whoever is on the other end. Two people at two
@@ -119,7 +123,7 @@ func Meet(conn net.Conn, phone bool) (*Link, error) {
 		all.Write(b)
 	}
 	sum := all.Sum(nil)
-	l := &Link{conn: conn, Code: fmt.Sprintf("%04d", binary.BigEndian.Uint64(sum)%10000)}
+	l := &Link{conn: conn, read: bufio.NewReader(conn), quiet: Quiet, Code: fmt.Sprintf("%04d", binary.BigEndian.Uint64(sum)%10000)}
 	toPhone, err := direction(secret, sum, "to the phone")
 	if err != nil {
 		return nil, err
@@ -174,12 +178,22 @@ func (l *Link) Same(ask func() bool) error {
 	}()
 	said := make(chan bool, 1)
 	go func() { said <- ask() }()
+	late := time.After(PersonTime)
+	var gone <-chan error
 	var err error
-	for waiting := 2; waiting > 0; waiting-- {
+	for waiting := 2; waiting > 0; {
 		select {
+		case <-late:
+			err = errors.New("nobody has compared the digits")
+		case err = <-gone:
+			gone = nil
 		case err = <-heard:
-			heard = nil
+			waiting--
+			if heard = nil; err == nil && said != nil {
+				gone = l.next() // it has nothing more to say now, but its cable can be pulled
+			}
 		case yes := <-said:
+			waiting--
 			said = nil
 			if err = l.send(same{yes}); err == nil && !yes {
 				err = errors.New("the digits were not the same")
@@ -192,6 +206,18 @@ func (l *Link) Same(ask func() bool) error {
 	}
 	l.open = true
 	return nil
+}
+
+// next says when something more arrives, or that nothing more will
+func (l *Link) next() <-chan error {
+	c, seen := make(chan error, 1), make(chan bool)
+	l.peek = seen
+	go func() {
+		_, err := l.read.Peek(1)
+		close(seen)
+		c <- err
+	}()
+	return c
 }
 
 var errNotYet = errors.New("nobody has compared the digits yet")
@@ -219,7 +245,7 @@ func (l *Link) send(v any) error {
 	packed := l.out.Seal(head, count(l.sent), b, head[:4])
 	l.sent++
 	if l.open {
-		l.conn.SetWriteDeadline(time.Now().Add(Quiet))
+		l.conn.SetWriteDeadline(time.Now().Add(l.quiet))
 	}
 	_, err = l.conn.Write(packed)
 	return err
@@ -231,13 +257,17 @@ func (l *Link) Receive(v any) error {
 	if !l.open {
 		return errNotYet
 	}
-	l.conn.SetReadDeadline(time.Now().Add(Quiet))
+	l.conn.SetReadDeadline(time.Now().Add(l.quiet))
 	return l.receive(v)
 }
 
 func (l *Link) receive(v any) error {
+	if l.peek != nil {
+		<-l.peek
+		l.peek = nil
+	}
 	head := make([]byte, 4)
-	if _, err := io.ReadFull(l.conn, head); err != nil {
+	if _, err := io.ReadFull(l.read, head); err != nil {
 		return err
 	}
 	n := binary.BigEndian.Uint32(head)
@@ -245,7 +275,7 @@ func (l *Link) receive(v any) error {
 		return errors.New("a message of the wrong length")
 	}
 	b := make([]byte, n)
-	if _, err := io.ReadFull(l.conn, b); err != nil {
+	if _, err := io.ReadFull(l.read, b); err != nil {
 		return err
 	}
 	b, err := l.in.Open(b[:0], count(l.got), b, head)

@@ -5,10 +5,11 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"bytesos/phone/link"
@@ -16,6 +17,7 @@ import (
 
 const (
 	lookTime = 2 * time.Minute  // no look takes longer
+	askTime  = 15 * time.Minute // Microsoft's list of updates can take long, so can counting files
 	fixTime  = 8 * time.Hour    // a full search for viruses can take most of it
 	planTime = 10 * time.Minute // so long a person can think before the yes
 	mostOpen = 20               // plans that wait for a yes
@@ -30,7 +32,14 @@ type helper struct {
 	done  []link.Done
 	undo  map[int]func(context.Context, func(int, string)) result
 	plans map[string]waiting
-	kept  []string // folders for the way back, gone when the helper ends
+	busy  atomic.Bool
+
+	points int // restore points made in this visit
+
+	guard sync.Mutex // see rescue.go
+	kept  []string   // folders for the way back, gone when the helper ends
+	held  map[int]func()
+	holds int
 }
 
 type waiting struct {
@@ -39,15 +48,8 @@ type waiting struct {
 }
 
 func newHelper(c computer, show func(string)) *helper {
-	return &helper{c: c, now: time.Now, show: show, undo: map[int]func(context.Context, func(int, string)) result{}, plans: map[string]waiting{}}
-}
-
-// clear leaves nothing behind
-func (h *helper) clear() {
-	for _, k := range h.kept {
-		os.RemoveAll(k)
-	}
-	h.kept = nil
+	return &helper{c: c, now: time.Now, show: show, undo: map[int]func(context.Context, func(int, string)) result{},
+		plans: map[string]waiting{}, held: map[int]func(){}}
 }
 
 // serve does what the phone asks for, one thing after the other, until the phone
@@ -72,7 +74,7 @@ func (h *helper) serve(l *link.Link) error {
 	}()
 	var running, fixing bool
 	stop := func() {}
-	finished := make(chan bool)
+	finished := make(chan link.Answer)
 	leave := func(err error) error {
 		stop()
 		if running {
@@ -85,8 +87,11 @@ func (h *helper) serve(l *link.Link) error {
 	}
 	for {
 		select {
-		case <-finished:
-			running, fixing = false, false
+		case b := <-finished:
+			running, fixing = false, false // before the phone knows, because it may ask the next thing at once
+			if err := l.Send(b); err != nil {
+				l.Send(link.Answer{N: b.N, Kind: "answer", Why: "The answer could not be sent"})
+			}
 		case err := <-gone:
 			return leave(err)
 		case a := <-asks:
@@ -106,7 +111,10 @@ func (h *helper) serve(l *link.Link) error {
 			}
 			// A look can be broken off at any time, a repair only where that does no harm
 			most, breakable := lookTime, true
-			if a.Do == "yes" {
+			switch a.Do {
+			case "plan":
+				most = askTime
+			case "yes":
 				most, breakable = fixTime, h.plans[a.Plan].breakable
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), most)
@@ -115,13 +123,11 @@ func (h *helper) serve(l *link.Link) error {
 				stop = cancel
 			}
 			go func() {
-				defer func() { cancel(); finished <- true }()
 				b := h.answer(ctx, a, h.steps(l, a.N))
+				cancel()
 				b.N, b.Kind = a.N, "answer"
 				b.Clean()
-				if err := l.Send(b); err != nil {
-					l.Send(link.Answer{N: a.N, Kind: "answer", Why: "The answer could not be sent"})
-				}
+				finished <- b
 			}()
 		}
 	}
@@ -164,7 +170,11 @@ func (h *helper) answer(ctx context.Context, a link.Ask, step func(int, string))
 		}
 		h.show("Looking: " + x.Does)
 		f := h.look(ctx, x)
-		if ctx.Err() != nil {
+		switch ctx.Err() {
+		case nil:
+		case context.DeadlineExceeded:
+			return link.Answer{Why: "Windows did not answer in time"}
+		default:
 			return link.Answer{Why: "The look was broken off"}
 		}
 		b.Found = &f
@@ -177,6 +187,9 @@ func (h *helper) answer(ctx context.Context, a link.Ask, step func(int, string))
 			return link.Answer{Why: err.Error()}
 		}
 		p, err := x.plan(h, ctx, a.With)
+		if ctx.Err() == context.DeadlineExceeded {
+			err = errors.New("Windows did not answer in time")
+		}
 		if err != nil {
 			return link.Answer{Why: err.Error()}
 		}
@@ -191,6 +204,9 @@ func (h *helper) answer(ctx context.Context, a link.Ask, step func(int, string))
 		p.ID, p.Name = strings.ToLower(rand.Text()[:12]), x.Name
 		h.plans[p.ID] = waiting{p, h.now().Add(planTime)}
 		h.show("Proposed on the phone, nothing is done yet: " + x.Does)
+		for _, l := range append(p.Lines, p.Screen...) { // so that this screen shows it too, whatever the phone does
+			h.show("  " + link.Clean(l, link.MaxLine))
+		}
 		b.Plan = &p.Plan
 	case "yes":
 		w, ok := h.plans[a.Plan]
@@ -250,10 +266,14 @@ func (h *helper) check(x *action, with map[string]string) error {
 
 func (h *helper) carryOut(ctx context.Context, p plan, step func(int, string)) link.Done {
 	h.show("A yes on the phone: " + find(p.Name, true).Does)
+	h.busy.Store(true)
+	defer h.busy.Store(false)
+	defer h.c.awake()()
 	r := func() (r result) {
 		defer func() {
 			if e := recover(); e != nil {
-				r = bad("Something unexpected happened: %v.", e)
+				r = bad("Something unexpected happened in the helper.")
+				h.show(fmt.Sprintf("  Unexpected: %v", e))
 			}
 		}()
 		return p.do(ctx, step)
@@ -266,7 +286,7 @@ func (h *helper) carryOut(ctx context.Context, p plan, step func(int, string)) l
 	if r.undo != nil {
 		h.undo[d.Record] = r.undo
 	}
-	if p.look != "" {
+	if p.look != "" && ctx.Err() == nil {
 		step(99, "looking again")
 		look, cancel := context.WithTimeout(ctx, lookTime)
 		f := h.look(look, find(p.look, false))

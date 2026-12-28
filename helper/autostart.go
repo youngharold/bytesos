@@ -24,6 +24,7 @@ type entry struct {
 	note              string // the key where Windows notes that it is off
 	on                bool
 	guard             bool // belongs to the protection against viruses
+	file              bool // in a Startup folder. Its name can be that of a document
 }
 
 const (
@@ -34,14 +35,17 @@ const (
 
 func (h *helper) entries(ctx context.Context) (all []entry) {
 	person := `HKU\` + h.c.person()
-	guards := h.guards(ctx)
-	add := func(place, name, command, note string) {
+	guards, _ := h.guards(ctx)
+	add := func(place, name, command, note string, file bool) {
 		v, noted := h.c.values(note)[name]
-		e := entry{name: name, command: command, note: note, on: !noted || len(v.Data) == 0 || v.Data[0]&1 == 0}
+		e := entry{name: name, command: command, note: note, file: file, on: !noted || len(v.Data) == 0 || v.Data[0]&1 == 0}
 		sum := sha256.Sum256([]byte(place + "\x00" + name))
 		e.id = fmt.Sprintf("%x", sum[:4])
-		low := strings.ToLower(command)
-		e.guard = strings.EqualFold(name, "SecurityHealth") || slices.ContainsFunc(guards, func(g string) bool { return strings.Contains(low, g) })
+		// Only administrators can write into the place of the computer and into the
+		// folder of a scanner. Everywhere else a name proves nothing.
+		started := strings.ToLower(programOf(command))
+		e.guard = place == "computer" && strings.EqualFold(name, "SecurityHealth") ||
+			!strings.Contains(started, `\..`) && slices.ContainsFunc(guards, func(g string) bool { return strings.HasPrefix(started, g) })
 		all = append(all, e)
 	}
 	for _, p := range []struct{ place, key, note string }{
@@ -51,7 +55,7 @@ func (h *helper) entries(ctx context.Context) (all []entry) {
 	} {
 		for name, v := range h.c.values(p.key) {
 			if c := v.text(); name != "" && c != "" {
-				add(p.place, name, c, p.note)
+				add(p.place, name, c, p.note, false)
 			}
 		}
 	}
@@ -62,7 +66,7 @@ func (h *helper) entries(ctx context.Context) (all []entry) {
 		files, _ := os.ReadDir(h.c.folder(p.folder))
 		for _, f := range files {
 			if n := f.Name(); !f.IsDir() && !strings.EqualFold(n, "desktop.ini") {
-				add(p.place, n, n, p.note)
+				add(p.place, n, n, p.note, true)
 			}
 		}
 	}
@@ -73,8 +77,8 @@ func (h *helper) entries(ctx context.Context) (all []entry) {
 }
 
 // guards are the folders of the virus scanners that Windows knows about
-func (h *helper) guards(ctx context.Context) (all []string) {
-	r, _ := h.c.ask(ctx, center, "SELECT pathToSignedProductExe FROM AntiVirusProduct")
+func (h *helper) guards(ctx context.Context) (all []string, err error) {
+	r, err := h.c.ask(ctx, center, "SELECT pathToSignedProductExe FROM AntiVirusProduct")
 	for _, p := range r {
 		s := strings.ToLower(p.text("pathToSignedProductExe"))
 		if i := strings.LastIndexByte(s, '\\'); i > 3 && !strings.HasPrefix(s, "%") {
@@ -84,11 +88,39 @@ func (h *helper) guards(ctx context.Context) (all []string) {
 	return
 }
 
-var programFile = regexp.MustCompile(`(?i)([^\\/"]+\.(exe|com|bat|cmd|vbs|js|lnk|ps1|dll))`)
+var ending = regexp.MustCompile(`(?i)\.(exe|com|bat|cmd|vbs|js|ps1|scr)(\s|"|$)`)
+
+// programOf is the program in a command, with its full place and without what
+// comes behind it, "" if that is not clear
+func programOf(command string) string {
+	s := strings.TrimSpace(command)
+	if rest, ok := strings.CutPrefix(s, `"`); ok {
+		s, _, _ = strings.Cut(rest, `"`)
+	} else if m := ending.FindStringIndex(s); m != nil {
+		s = strings.TrimRight(s[:m[1]], " \t\"")
+	} else {
+		return ""
+	}
+	for name, folder := range map[string]string{"%programfiles%": `c:\program files`, "%windir%": `c:\windows`, "%systemroot%": `c:\windows`} {
+		if len(s) > len(name) && strings.EqualFold(s[:len(name)], name) {
+			s = folder + s[len(name):]
+		}
+	}
+	return s
+}
+
+// label is how the entry is called everywhere but on the phone's screen
+func (e entry) label() string {
+	if e.file {
+		return "File " + e.id + " in the Startup folder"
+	}
+	return link.Clean(e.name, 50)
+}
 
 func (e entry) text() string {
-	s := link.Clean(e.name, 50)
-	if f := programFile.FindString(e.command); f != "" && !strings.EqualFold(f, e.name) {
+	s := e.label()
+	p := programOf(e.command)
+	if f := p[strings.LastIndexAny(p, `\/`)+1:]; !e.file && f != "" && !strings.EqualFold(f, e.name) {
 		s += " (" + link.Clean(f, 40) + ")"
 	}
 	if !e.on {
@@ -105,7 +137,7 @@ func (h *helper) lookAutostart(ctx context.Context) (f finding) {
 			on++
 		}
 		f.Items = append(f.Items, link.Item{ID: e.id, Text: e.text()})
-		f.only("%s: %s", e.name, e.command)
+		f.only("%s: %s", e.label(), e.command)
 	}
 	state := link.Good
 	if on > 8 {
@@ -127,8 +159,11 @@ func (h *helper) planAutostart(ctx context.Context, with map[string]string) (p p
 		return p, fmt.Errorf("this entry is not there any more")
 	}
 	e := all[i]
-	name := link.Clean(e.name, 60)
+	name := e.label()
+	_, err = h.guards(ctx)
 	switch {
+	case err != nil && !on:
+		return p, fmt.Errorf("Windows does not say which programs protect it, so I switch none off")
 	case e.guard && !on:
 		return p, fmt.Errorf("%s belongs to the protection against viruses and stays on", name)
 	case e.on == on:
@@ -138,27 +173,31 @@ func (h *helper) planAutostart(ctx context.Context, with map[string]string) (p p
 	if on {
 		p.Lines = []string{fmt.Sprintf("%s starts with Windows again.", name)}
 	}
+	if e.file {
+		p.Screen = []string{name + ": " + e.name}
+	}
 	p.Back = "I can switch it back. By hand: Task Manager, page \"Startup apps\"."
 	p.Minutes = 1
 	p.look = "autostart"
 	p.do = func(ctx context.Context, step func(int, string)) (r result) {
 		old, was := h.c.values(e.note)[e.name]
+		putBack := func() error {
+			if was {
+				return h.c.set(e.note, e.name, old)
+			}
+			return h.c.unset(e.note, e.name)
+		}
 		if err := h.c.set(e.note, e.name, switched(on, h.now())); err != nil {
 			return bad("Windows did not take the change: %v.", err)
 		}
 		again := h.entries(ctx)
 		if i := slices.IndexFunc(again, func(x entry) bool { return x.id == e.id }); i < 0 || again[i].on != on {
+			putBack()
 			return bad("%s is still as it was.", name)
 		}
 		r = good("%s is switched %s. This counts from the next start of Windows.", name, with["switch"])
 		r.undo = func(context.Context, func(int, string)) result {
-			err := error(nil)
-			if was {
-				err = h.c.set(e.note, e.name, old)
-			} else {
-				err = h.c.unset(e.note, e.name)
-			}
-			if err != nil {
+			if err := putBack(); err != nil {
 				return bad("Windows did not take the change: %v.", err)
 			}
 			return good("%s is as it was before.", name)

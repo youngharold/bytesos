@@ -99,6 +99,18 @@
     "Name": "Printer",
     "PNPDeviceID": "USB\\VID_1234&PID_ABCE\\SERIAL0002",
     "ConfigManagerErrorCode": 45
+   },
+   {
+    "Name": "PRIVATE phone",
+    "PNPDeviceID": "USB\\VID_1234&PID_ABCF\\SERIAL0003",
+    "PNPClass": "WPD",
+    "ConfigManagerErrorCode": 10
+   },
+   {
+    "Name": "PRIVATE headphones",
+    "PNPDeviceID": "BTHENUM\\DEV_SERIAL0004\\8&0",
+    "PNPClass": "Bluetooth",
+    "ConfigManagerErrorCode": 10
    }
   ],
   "AntiVirusProduct": [

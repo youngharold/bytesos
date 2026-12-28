@@ -57,7 +57,7 @@ func Report(at time.Time, found []Found, done []Done) string {
 	if len(fine) > 0 {
 		part("In order", []string{strings.Join(fine, ", ")})
 	}
-	if len(did) == 0 {
+	if len(done) == 0 { // what did not work may still have changed something
 		b.WriteString("\nNothing on this computer was changed.\n")
 	}
 	return b.String()

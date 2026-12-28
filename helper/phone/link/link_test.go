@@ -1,6 +1,7 @@
 package link
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
@@ -175,13 +176,40 @@ func TestChangedOnTheWay(t *testing.T) {
 }
 
 func TestSilence(t *testing.T) {
-	a, b := pair(t)
-	_ = b
+	c, _, _ := linked(t)
+	if c.quiet != Quiet {
+		t.Error(c.quiet)
+	}
+	c.quiet = 50 * time.Millisecond
 	began := time.Now()
-	a.SetDeadline(time.Now().Add(50 * time.Millisecond))
-	l := &Link{conn: a}
-	if l.receive(&same{}) == nil || time.Since(began) > time.Second {
-		t.Error("it waits for ever")
+	if err := c.Receive(&Ask{}); err == nil || time.Since(began) < c.quiet || time.Since(began) > 2*time.Second {
+		t.Error("it does not notice that nobody is there", err, time.Since(began))
+	}
+}
+
+// The cable is pulled out while one side still looks at the digits
+func TestGoneBeforeTheYes(t *testing.T) {
+	for _, first := range []bool{true, false} { // the other side has said yes before, or not
+		a, b := pair(t)
+		x, y := meet(a, false), meet(b, true)
+		c, p := (<-x).l, (<-y).l
+		thinking := make(chan bool)
+		e := make(chan error, 1)
+		go func() { e <- c.Same(func() bool { return <-thinking }) }()
+		if first {
+			go p.Same(func() bool { return true })
+			time.Sleep(50 * time.Millisecond)
+		}
+		b.Close()
+		select {
+		case err := <-e:
+			if err == nil {
+				t.Error("it goes on alone")
+			}
+		case <-time.After(3 * time.Second):
+			t.Error("it waits for ever", first)
+		}
+		close(thinking)
 	}
 }
 
@@ -246,7 +274,8 @@ func FuzzWire(f *testing.F) {
 	f.Add([]byte{0, 0, 0, 20, 1, 2, 3})
 	f.Fuzz(func(t *testing.T, b []byte) {
 		k, _ := direction(make([]byte, 32), nil, "test")
-		l := &Link{conn: memory{bytes.NewReader(b)}, in: k, open: true}
+		c := memory{bytes.NewReader(b)}
+		l := &Link{conn: c, read: bufio.NewReader(c), in: k, open: true, quiet: Quiet}
 		if l.Receive(&Ask{}) == nil {
 			t.Error("a message without the key was taken")
 		}

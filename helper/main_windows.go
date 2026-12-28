@@ -5,7 +5,9 @@ import (
 	"flag"
 	"net"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -19,13 +21,20 @@ func main() {
 	flag.Parse()
 	w := &window{Writer: os.Stdout}
 	h := newHelper(windowsComputer{}, w.say)
-	if err := prepare(); err != nil {
+	err := prepare()
+	if err == nil {
+		err = settle(h)
+	}
+	if err != nil {
 		w.say(err.Error())
 		time.Sleep(5 * time.Second)
 		os.Exit(1)
 	}
+	go interrupted(h, w)
 	if *only {
-		if err := lookAtAll(h, os.Stdout); err != nil {
+		err := lookAtAll(h, os.Stdout)
+		h.clear()
+		if err != nil {
 			w.say(err.Error())
 			os.Exit(1)
 		}
@@ -34,15 +43,49 @@ func main() {
 	w.plain("%s", greeting)
 	conn, err := callPhone(w)
 	if err == nil {
-		err = visit(h, conn, w, func() bool { return yes(os.Stdin) })
+		err = visit(h, conn, w, func() bool {
+			windows.FlushConsoleInputBuffer(windows.Handle(os.Stdin.Fd())) // only what is typed after the question counts
+			return yes(os.Stdin)
+		})
 	}
+	h.clear()
 	w.say(ended(err))
 	time.Sleep(5 * time.Second) // so that somebody can read it before the window closes
+}
+
+// settle clears up after an earlier helper and gives this one a place for what
+// programs of Windows write while they work. In the usual place other programs
+// could change it.
+func settle(h *helper) error {
+	h.leftovers()
+	dir, err := h.keep(h.c.folder("windows temp"))
+	if err != nil {
+		return errors.New("Windows gives me no safe place to work: " + err.Error())
+	}
+	return errors.Join(os.Setenv("TEMP", dir), os.Setenv("TMP", dir))
+}
+
+// interrupted: the window is closed, somebody signs out or switches the computer
+// off, or presses Ctrl and C. Windows waits about five seconds.
+func interrupted(h *helper, w *window) {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
+	for s := range c {
+		if s == os.Interrupt && h.busy.Load() {
+			w.say("A repair is running. I finish it first.")
+			continue
+		}
+		h.rescue()
+		os.Exit(1)
+	}
 }
 
 func prepare() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("Windows did not allow this program to look. Start it again and say yes when Windows asks")
+	}
+	if err := surroundings(); err != nil {
+		return errors.New("Windows does not say where its own parts are: " + err.Error())
 	}
 	// Only one at a time. The name is gone when the program ends.
 	name, err := windows.UTF16PtrFromString(`Global\BytesOS helper`)
@@ -104,11 +147,13 @@ func callPhone(w *window) (net.Conn, error) {
 
 // watch ends the talk when the phone is pulled out
 func watch(index int, conn net.Conn) {
-	for {
+	for missed := 0; missed < 2; { // once can be a mistake
 		time.Sleep(time.Second)
 		if c := phoneCard(); c == nil || c.index != index {
-			conn.Close()
-			return
+			missed++
+		} else {
+			missed = 0
 		}
 	}
+	conn.Close()
 }

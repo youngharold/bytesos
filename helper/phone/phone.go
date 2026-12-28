@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -139,12 +140,23 @@ func (v *Visit) Same(ask func() bool) error {
 	if err != nil {
 		return err
 	}
-	if len(a.Actions) == 0 {
+	v.Actions = v.known(a.Actions)
+	if len(v.Actions) == 0 {
 		return errors.New("the helper cannot do anything")
 	}
-	v.Actions = a.Actions
 	v.rec.note(entry{What: "met"})
 	return nil
+}
+
+// known takes from the phone's own list what this helper can do as well. So the
+// words that a person and a model read never come from the computer.
+func (v *Visit) known(all []link.Action) (list []link.Action) {
+	for _, k := range link.Known {
+		if slices.ContainsFunc(all, func(a link.Action) bool { return a.Name == k.Name && a.Fix == k.Fix }) {
+			list = append(list, k)
+		}
+	}
+	return
 }
 
 // hear passes on what the computer says, and notices when it is gone
@@ -258,7 +270,8 @@ func (v *Visit) Stop() { v.l.Send(link.Ask{Do: "stop"}) }
 // Plan is what a repair would do. Nothing has happened yet.
 type Plan struct {
 	link.Plan
-	v *Visit
+	v    *Visit
+	with map[string]string
 }
 
 // Plan asks what a repair would do. with holds a value for each thing that the
@@ -277,7 +290,7 @@ func (v *Visit) Plan(name string, with map[string]string) (*Plan, error) {
 		return nil, err
 	}
 	v.rec.note(entry{What: "plan", Name: name, Lines: a.Plan.Lines})
-	return &Plan{*a.Plan, v}, nil
+	return &Plan{*a.Plan, v, with}, nil
 }
 
 // Yes carries the plan out. Call it from the finger of a person on "yes" and
@@ -296,6 +309,11 @@ func (p *Plan) Yes(step func(percent int, line string)) (link.Done, error) {
 	d := *a.Done
 	p.v.rec.note(entry{What: "done", Name: d.Name, State: d.State, Lines: d.Lines, Back: d.Back, Number: d.Record})
 	p.v.book.Lock()
+	for i := range p.v.did {
+		if o := &p.v.did[i]; d.Name == "undo" && d.State == link.Good && fmt.Sprint(o.Record) == p.with["record"] {
+			o.Undo, o.Back = false, fmt.Sprintf("Taken back with number %d.", d.Record)
+		}
+	}
 	p.v.did = append(p.v.did, d)
 	p.v.book.Unlock()
 	if d.Check != nil {

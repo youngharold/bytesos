@@ -4,6 +4,8 @@
 
 A computer still starts Windows, but something is wrong with it. You plug the phone in. A drive appears, with one program on it. You start it, Windows asks whether it may, and the phone and the computer show the same four digits. From then on the phone shows what is wrong and proposes repairs. **Nothing is changed before a person has said yes on the phone to exactly this change.** When you pull the cable, the program ends and clears up after itself.
 
+The helper can only know that the *phone* has said yes. So its window on the computer shows every proposal in full as well, and somebody who sits there can compare.
+
 It is for somebody who sits at the computer and wants help. It cannot get past a locked screen, reads no passwords, does not start hidden, and stays nowhere.
 
 ## How to use it
@@ -12,7 +14,7 @@ It is for somebody who sits at the computer and wants help. It cannot get past a
 3. Windows asks whether this program may make changes. It says "unknown publisher", because the program is [not signed](#what-windows-thinks-of-it). Without this yes it cannot look at disks and logs.
 4. Both screens show four digits. If they are the same, say yes on both.
 5. Look at what the phone shows. For a repair it says first what would happen, how long it takes and what the way back is. Then you decide.
-6. Say goodbye on the phone, close the window, or pull the cable.
+6. Say goodbye on the phone or pull the cable. Do not close the window while a repair runs. If it happens, Windows gives the helper about five seconds. In this time it starts the print service again, puts waiting jobs and settings back, and clears up. A check of the Windows files is then broken off.
 
 The window on the computer shows every look, every proposal and every change while it happens.
 
@@ -58,21 +60,24 @@ Every repair goes the same way:
 1. **Plan.** The helper looks at what it would do, now, on this computer: how many files, which update, which entry. It changes nothing.
 2. **Yes.** The plan has a random number. The yes names that number. It counts once, and only for ten minutes.
 3. **Do.** Where a restore point is promised, it is made first. If Windows does not make it, the repair does not begin.
-4. **Look again.** Where there is a look for the same thing, the helper repeats it and shows the result, also when it did not help.
+4. **Look again.** Where there is a look for the same thing, the helper repeats it and shows the result, also when it did not help. After a repair that was broken off it does not look again.
 5. **Back.** What the helper can take back itself, it takes back with a plan and a yes of its own, until it ends.
 
-A look can be broken off at any time. A repair that has begun is finished, even when the cable is pulled, because half a repair is worse than none. Only the search for viruses can be stopped in the middle.
+A look can be broken off at any time and ends by itself after two minutes, a plan after fifteen. The computer does not fall asleep while a repair runs. A repair that has begun is finished, even when the cable is pulled, because half a repair is worse than none. Only the search for viruses can be stopped in the middle.
 
-Two details that are easy to miss:
+Three details that are easy to miss:
 
 - **Temporary files** have no way back, and the plan says so. The helper takes only files that are older than seven days, both by their date and by when they were put there. That is the age at which Windows' own cleaning takes them. It never follows a link out of the folder, and it leaves the folder alone if the folder itself is a link.
-- **Restore points.** Windows makes at most one a day and says "done" even when it has made none. So the helper sets the documented value `SystemRestorePointCreationFrequency` for this moment, puts it back at once, and counts whether there really is a new one. On many computers restore points are switched off. Then the plan says that there is no way back.
+- **Restore points.** Windows makes at most one a day and says "done" even when it has made none. So the helper sets the documented value `SystemRestorePointCreationFrequency` for this moment, puts it back at once, and counts whether there really is a new one. On many computers restore points are switched off. Then the plan says that there is no way back. One visit makes five at most, because new ones push old ones out.
+- **The print queue.** Services that need the print service, like Fax, are stopped before it and started again after it. If one does not start, the result says so. A job that is put back never replaces a newer one with the same number.
 
 ## What stays private
 - Names of people and computers, serial numbers and account numbers are not read, or are left out at once.
-- Addresses, places of files and commands are sometimes needed to help. They are sent separately, for the phone's screen only. They go neither into the record nor to a model. A test looks for them in everything that leaves the helper.
-- Names of programs, updates, devices and viruses are in the findings, because without them nobody could decide.
-- Besides talking to the phone, the look `network` sends two things: one ping to each router, and one visit to the page `msftconnecttest.com` with which Windows itself tests the internet. It sends no word about itself. Windows Update, DISM and Defender talk to Microsoft when a repair needs them.
+- Addresses, places of files and commands are sometimes needed to help. They are sent separately, for the phone's screen only. They go neither into the record nor to a model.
+- The same goes for names that people give: files in the Startup folders, phones, headphones and other Bluetooth devices, printers. Everywhere else they are called "File 1a2b3c4d in the Startup folder" or "A Bluetooth device".
+- Names of programs, updates, parts of the computer and viruses are in the findings, because without them nobody could decide.
+- A test runs all looks and all repairs, those that work and those that fail, on a computer full of marked private names. It looks for them in the findings, plans, results, errors, the report, the record, and in what a model gets.
+- Besides talking to the phone, the look `network` sends two things: one ping to each router that a network card names, and one visit to the page `msftconnecttest.com` with which Windows itself tests the internet. It sends no word about itself. Windows Update, DISM and Defender talk to Microsoft when a repair needs them.
 - The report goes onto the desktop of the computer only as a repair of its own, with a yes.
 
 ## The record on the phone
@@ -115,7 +120,7 @@ There is no word for a command, a path or a program. A value in `with` has to be
 What the helper says: `still there`, `step` with percent and a line while a repair runs, and `answer` with `actions`, `found`, `plan`, `done`, or with `why` when it did not work.
 
 ## A model may propose, not agree
-A small model on the phone or at home can choose what to look at next. It gets a menu and writes one line: `look disks`, `fix temp`, or `say` and up to three sentences. Anything else is an error and nothing happens. **It has no word for yes**, so a yes can only come from a finger. What the computer says is given to the model as facts and not as orders, because names on a computer are chosen by whoever wrote a program, and that can be a virus.
+A small model on the phone or at home can choose what to look at next. It gets a menu, made of the phone's own list of actions and not of words that a computer sends. Then it writes one line: `look disks`, `fix temp`, or `say` and up to three sentences. Anything else is an error and nothing happens. **It has no word for yes**, so a yes can only come from a finger. What the computer says is given to the model as facts and not as orders, because names on a computer are chosen by whoever wrote a program, and that can be a virus.
 
 ## What Windows thinks of it
 The program is not signed. We do not try to get around any protection of Windows.
@@ -141,8 +146,9 @@ With a valid signature from one of these, Smart App Control lets a program run e
 ## How it is made so that little can go wrong
 - **No command lines from outside.** It starts five programs of Windows and Defender's, each by its full place, with words that are written in this program: `dism`, `sfc`, `wevtutil`, `ipconfig`, `powercfg`, `MpCmdRun`. No PowerShell and no `cmd`.
 - **Every language.** It asks Windows for numbers and names that are the same everywhere (WMI, XML of the log, the interface of Windows Update). DISM can speak English. For SFC it reads the log, which is always English, and knows Microsoft's sentences in English, German, French and Spanish as a second way.
+- **Nothing from ordinary programs.** The helper has more rights than the programs of the person at the screen, and one of those may be bad. So it throws away the environment it was started with and takes that of the computer. It finds the folders of the person from a place that only administrators can change. What programs of Windows write for it goes into a folder that only administrators can open. It never opens a place on the network, because it would sign in there.
 - **Nothing half.** All programs that it has started end with it. Only one helper can run at a time. The part of the drive it runs from is loaded whole, so pulling the cable does not break it.
-- **Autostart** is switched off the way the Task Manager does it. The entry stays, and Windows notes that it is off. So everybody can switch it on again without the helper. Entries of a virus scanner cannot be switched off.
+- **Autostart** is switched off the way the Task Manager does it. The entry stays, and Windows notes that it is off. So everybody can switch it on again without the helper. Entries of a virus scanner cannot be switched off. What counts is where their program lies, not their name. If Windows does not say which scanner is there, the helper switches nothing off.
 - **Whoever sits at the screen** may not be the administrator whose password was typed. The helper finds the person at the screen and takes their temporary files, their autostart and their desktop.
 
 ## Build and test
@@ -160,25 +166,29 @@ The second one pretends to be a sick computer. `-pretend testdata/healthy.json` 
 
 | Test | What it shows |
 | --- | --- |
-| `go test ./...` in `helper` and in `helper/phone` | whole visits with a pretended phone and a pretended computer: each look, each repair, no yes, a yes that is too old, a pulled cable, somebody in between, a computer that does not answer, private things |
+| `go test ./...` in `helper` and in `helper/phone` | whole visits with a pretended phone and a pretended computer: each look, each repair, no yes, a yes that is too old, a pulled cable, a window that is closed at the worst moment, somebody in between, a computer that does not answer, private things |
 | `helper/fuzz.sh` | eight targets get broken and random input: messages, the log of Windows, words of programs in any language, answers of WMI, lines of a model |
 | `helper/cable-test.sh` | the finished program for Windows, in Wine, calls the finished phone program over a network card with the real addresses |
 
-State on December 28, 2026: all 51 tests pass. In Wine the ARM program passes all of them. The amd64 program passes the eight that ask the real Windows interface, and the visit over the cable; the emulator that it had to run in broke down in the others under load. The fuzz targets found one look that said nothing when no drive told its size, and nothing else in @EXECS@ runs.
+State on December 28, 2026: all 61 tests pass, also with Go's race detector. In Wine all tests of the helper pass with the ARM program. The amd64 program passes the 11 that ask the real Windows interface, and the visit over the cable. The emulator that it had to run in broke down in the others under load. The fuzz targets found one look that said nothing when no drive told its size. After that nothing broke in 41 million runs, and in another 25 million with the program as it is now.
+
+An independent reviewer read the first version completely and found 25 things. The worst were an environment that a bad program could have changed, folders that others could open, and a window that is closed in the middle of a repair. All 25 were worked in.
 
 ## What it cannot do, and what nobody has tried
 - **It has never run on a real Windows.** The recorded answers in `testdata` are made up from Microsoft's documentation and from examples that people have published. They were not recorded on one computer.
 - Wine has no Defender, no Windows Update, no restore points, no DISM, no SFC and no health of disks. The code for these is only checked against the documentation.
 - That the helper does not follow a link out of the temporary files is tested on another system. Wine cannot make such links.
+- That Windows waits those five seconds when somebody closes the window or signs out comes from Microsoft's documentation. In Wine only Ctrl and C was tried, and there it clears up.
 - The phone's side has run on a computer, not on the phone yet. The network card with the fixed addresses is [planned](plug.md).
 - Windows 10 and 11, 64 bit. Windows 7, 8 and all 32-bit versions cannot run it.
-- Autostart shows the Run keys and the Startup folders. Services and planned tasks are not shown.
+- Autostart shows the Run keys and the Startup folders. Services, planned tasks and apps from the Store are not shown.
 - The wear of a disk is often not told by Windows, above all for disks behind a RAID or on USB.
 - It installs no drivers of makers. For a device without a driver it can only point to Windows Update.
 - An update that wants its terms accepted, or asks something, is left to the owner.
 - The sentences are in English only.
 - **Windows itself remembers** that a program was started and that a device was plugged in, as with every program and every USB stick. The helper does not touch these traces, and it should not.
-- If the computer loses power during a repair of the print queue, a folder `bytesos-kept-…` with the waiting jobs stays next to the queue in `System32\spool`.
+- If the computer loses its power, or somebody ends the helper in the Task Manager, it can clear up nothing. Folders called `bytesos-kept-…` can then stay in `Windows\Temp` and next to the print queue. The next helper deletes them. If it happened while a restore point was made, `SystemRestorePointCreationFrequency` stays 0. Windows then allows more than one restore point a day, and nothing else is different.
+- Temporary files that somebody has moved to another folder are not found.
 
 ### First time on a real Windows
 With the owner of that computer next to it, in this order:
@@ -198,7 +208,7 @@ rec, err := phone.NewRecord(dir)     // nil works as well
 v, err := phone.Meet(conn, rec)      // now show v.Code
 err = v.Same(func() bool { … })      // what the finger says. Then v.Actions is the list
 f, err := v.Look("space")            // f.State, f.Lines, f.Fix, f.Screen
-p, err := v.Plan("temp", nil)        // show p.Lines, p.Back, p.Minutes
+p, err := v.Plan("temp", nil)        // show p.Lines, p.Screen, p.Back, p.Minutes
 d, err := p.Yes(func(percent int, line string) { … }) // from the finger only
 v.Report(); v.End()                  // <-v.Gone() when the cable is out
 ```

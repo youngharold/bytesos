@@ -152,8 +152,14 @@ func TestSfcLog(t *testing.T) {
 		{line(now, "Verifying 100 components"), link.Unknown, "Windows says"},
 		{"[SR]\n[SR] Verify complete\n2026-12-28 15:20:4x, [SR] Verify complete\n", link.Unknown, "Windows says"},
 	} {
-		if state, words := sfcResult(output{Text: "?"}, x.log, begin); state != x.state || !strings.Contains(words, x.words) {
+		if state, words := sfcResult(output{Text: "La vérification 45% est terminée.\rLa vérification 100% est terminée."}, x.log, begin); state != x.state || !strings.Contains(words, x.words) {
 			t.Errorf("%.80q: %s, %s", x.log, state, words)
+		}
+	}
+	// The log says "complete" after every hundred parts, also when the rest never came
+	for _, s := range []string{"Verification 43% complete.", "Verification 100% complete.\r\nWindows Resource Protection could not perform the requested operation."} {
+		if state, words := sfcResult(output{Text: s}, done, begin); state == link.Good {
+			t.Errorf("%q: %s", s, words)
 		}
 	}
 	// Only the end of a long log is read
@@ -307,6 +313,44 @@ func TestNotes(t *testing.T) {
 		if !strings.Contains(string(b), line) {
 			t.Errorf("not in docs/helper.md:\n%s", line)
 		}
+	}
+}
+
+func TestProgramOf(t *testing.T) {
+	for s, want := range map[string]string{
+		`"C:\Program Files\Example\updater.exe" /quiet`: `C:\Program Files\Example\updater.exe`,
+		`C:\Program Files\Example\updater.exe /quiet`:   `C:\Program Files\Example\updater.exe`,
+		`C:\Users\paul.combs\chat.exe --x`:              `C:\Users\paul.combs\chat.exe`,
+		`C:\Users\paul.combs\chat`:                      ``,
+		`%ProgramFiles%\Scanner\s.exe`:                  `c:\program files\Scanner\s.exe`,
+		`rundll32.exe C:\x.dll,Start`:                   `rundll32.exe`,
+		``:                                              ``,
+		`"`:                                             ``,
+	} {
+		if got := programOf(s); got != want {
+			t.Errorf("%s: %s", s, got)
+		}
+	}
+}
+
+// Every warning that has a meaning is asked for, and the numbers for "never" count as long ago
+func TestWarnings(t *testing.T) {
+	for _, w := range []string{"disk 51", "disk 153", "storahci 129", "stornvme 129", "Microsoft-Windows-WHEA-Logger 19", "Microsoft-Windows-Resource-Exhaustion-Detector 2004"} {
+		n := w[strings.LastIndex(w, " ")+1:]
+		if meaning[w].text == "" || !strings.Contains(" "+warnings+" ", "EventID="+n+" ") {
+			t.Error(w)
+		}
+	}
+	c, err := newPretend("testdata/healthy.json", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHelper(c, func(string) {})
+	h.now = func() time.Time { return c.Now }
+	s := c.WMI["MSFT_MpComputerStatus"][0]
+	s["QuickScanAge"], s["AntivirusSignatureAge"] = int64(-1), int64(-1)
+	if f := h.lookVirus(t.Context()); f.State != link.Careful || !has(f.Lines, "no list of viruses", "not searched") {
+		t.Error(f)
 	}
 }
 

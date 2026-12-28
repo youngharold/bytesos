@@ -4,12 +4,14 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,7 +43,8 @@ const greeting = `
   this computer. It changes something only after a yes on the phone, and it shows
   here everything that it does.
 
-  To stop it, close this window or pull the cable. Nothing of it stays.
+  To stop it, say goodbye on the phone or pull the cable. Nothing of it stays.
+  Please do not close this window while a repair is running.
 
 `
 
@@ -84,13 +87,17 @@ func lookAtAll(h *helper, out io.Writer) error {
 	return nil
 }
 
-// yes reads the answer of a person: only a clear yes counts
+// yes reads the answer of a person: only a clear yes counts. Enter alone is no
+// answer.
 func yes(in io.Reader) bool {
-	var s string
-	fmt.Fscanln(in, &s)
-	switch s {
-	case "y", "Y", "yes", "Yes", "YES", "j", "J", "ja", "Ja", "o", "O", "oui", "s", "S", "si", "sí":
-		return true
+	for l := bufio.NewScanner(in); l.Scan(); {
+		switch strings.ToLower(strings.TrimSpace(l.Text())) {
+		case "":
+			continue
+		case "y", "yes", "j", "ja", "o", "oui", "s", "si", "sí":
+			return true
+		}
+		return false
 	}
 	return false
 }

@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // These ask a real Windows, or Wine, and change nothing that was there before.
@@ -145,9 +148,13 @@ func TestRealSweep(t *testing.T) {
 		os.WriteFile(f, []byte("x"), 0o644)
 		os.Chtimes(f, old, old)
 	}
-	err := os.Symlink(outside, filepath.Join(dir, "trap"))
-	if _, none := os.Lstat(filepath.Join(dir, "trap")); none != nil {
-		t.Log("no link here:", err) // Wine says that it has made one
+	trap := filepath.Join(dir, "trap")
+	err := exec.Command(filepath.Join(windowsComputer{}.folder("windows"), "System32", "cmd.exe"), "/c", "mklink", "/J", trap, outside).Run()
+	_, none := os.Stat(filepath.Join(trap, "precious.txt"))
+	if t.Log("a junction:", none == nil, err); none != nil {
+		os.Symlink(outside, trap)
+		_, none = os.Stat(filepath.Join(trap, "precious.txt"))
+		t.Log("a link:", none == nil)
 	}
 	// Both files were made just now, whatever their other date says. Wine does not know when.
 	if i, _ := os.Lstat(filepath.Join(dir, "a.tmp")); born(i).Equal(i.ModTime()) {
@@ -161,8 +168,8 @@ func TestRealSweep(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(outside, "precious.txt")); err != nil {
 		t.Error("it went out of the folder")
 	}
-	// The folder itself is a way to somewhere else, or one above it
-	if s := sweep(t.Context(), filepath.Join(dir, "trap"), time.Now().Add(time.Hour), true); s.files != 0 {
+	// The folder itself is a way to somewhere else
+	if s := sweep(t.Context(), trap, time.Now().Add(time.Hour), true); none == nil && s.astray != 1 {
 		t.Error("it followed a folder that is a link", s)
 	}
 }
@@ -173,5 +180,83 @@ func TestRealLooks(t *testing.T) {
 	h := newHelper(windowsComputer{}, func(string) {})
 	if err := lookAtAll(h, &b); err != nil || len(h.found) < 12 {
 		t.Error(len(h.found), err)
+	}
+}
+
+// A folder that only administrators can open, whatever the one above it allows
+func TestRealPrivate(t *testing.T) {
+	var c windowsComputer
+	dir, err := c.private(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(dir)
+	sd, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two may: Windows itself and administrators. Wine calls those by its own number.
+	list := sd.String()
+	if t.Log(list); strings.Count(list, "(") != 2 || !strings.Contains(list, ";;;SY)") || strings.Contains(list, ";;;BU)") || strings.Contains(list, ";;;WD)") || strings.Contains(list, ";;;AU)") {
+		t.Error("others can open it")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x"), []byte("x"), 0o600); err != nil {
+		t.Error("the helper cannot use it", err)
+	}
+	os.RemoveAll(dir)
+	if _, err := c.private(`nowhere`); err == nil {
+		t.Error("a place that is not a full one")
+	}
+}
+
+// Nothing that a person or a program has put into the environment is left
+func TestRealSurroundings(t *testing.T) {
+	old := os.Environ()
+	defer func() {
+		os.Clearenv()
+		for _, s := range old {
+			k, v, _ := strings.Cut(s, "=")
+			os.Setenv(k, v)
+		}
+	}()
+	os.Setenv("SystemRoot", `C:\Users\bad`)
+	os.Setenv("COR_PROFILER", `C:\Users\bad\x.dll`)
+	if err := surroundings(); err != nil {
+		t.Fatal(err)
+	}
+	win := windowsComputer{}.folder("windows")
+	for k, want := range map[string]string{"SystemRoot": win, "windir": win, "COR_PROFILER": ""} {
+		if got := os.Getenv(k); got != want {
+			t.Error(k, got)
+		}
+	}
+	for _, s := range os.Environ() {
+		if t.Log(s); strings.Contains(s, `\bad`) {
+			t.Error(s)
+		}
+	}
+	if _, err := (windowsComputer{}).ask(soon(t), cimv2, "SELECT Caption FROM Win32_OperatingSystem"); err != nil {
+		t.Error("WMI does not work any more", err)
+	}
+	if o, err := (windowsComputer{}).run(soon(t), nil, "ipconfig"); err != nil || o.Text == "" {
+		t.Error("programs do not start any more", err)
+	}
+	windowsComputer{}.awake()()
+}
+
+// The two ways to find out who sits at the screen say the same
+func TestRealPerson(t *testing.T) {
+	var c windowsComputer
+	var own uint32
+	windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &own)
+	a, b := c.person(), signedIn(own)
+	t.Log("same:", a == b, "both:", a != "" && b != "", "home:", c.home() != "")
+	if a != "" && b != "" && a != b {
+		t.Error("two different people")
+	}
+	for p, want := range map[string]bool{`\\server\x`: false, `x`: false, `C:x`: false, `C:\x`: true, ``: false} {
+		if local(p) != want {
+			t.Error(p)
+		}
 	}
 }

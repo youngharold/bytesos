@@ -17,7 +17,8 @@ const mostFiles = 500000 // looked at in one go
 type swept struct {
 	files, stay int // stay: in use, or not ours to delete
 	bytes       int64
-	astray      int // folders for temporary files that really lead somewhere else
+	more        bool // there was no time to look at all of them
+	astray      int  // folders for temporary files that really lead somewhere else
 }
 
 // sweep counts the files in dir that are older than before, and deletes them if
@@ -47,6 +48,7 @@ func sweep(ctx context.Context, dir string, before time.Time, remove bool) (s sw
 		empty := true
 		for _, e := range all {
 			if looked++; looked > mostFiles || ctx.Err() != nil || deep > 60 {
+				s.more = true
 				return false
 			}
 			q := path.Join(p, e.Name())
@@ -91,6 +93,7 @@ func (h *helper) sweepAll(ctx context.Context, before time.Time, remove bool) (a
 		if dir := h.c.folder(n); dir != "" {
 			s := sweep(ctx, dir, before, remove)
 			all.files, all.stay, all.bytes, all.astray = all.files+s.files, all.stay+s.stay, all.bytes+s.bytes, all.astray+s.astray
+			all.more = all.more || s.more
 		}
 	}
 	return

@@ -141,6 +141,9 @@ func fix(v *phone.Visit, name string, with map[string]string) {
 	for _, l := range p.Lines {
 		fmt.Println("  " + l)
 	}
+	for _, l := range p.Screen {
+		fmt.Println("  only here: " + l)
+	}
 	long := "about a minute"
 	if p.Minutes > 1 {
 		long = fmt.Sprintf("about %d minutes", p.Minutes)
