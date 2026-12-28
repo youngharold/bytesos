@@ -94,6 +94,16 @@ static int trapped(ucontext_t *u)
 }
 #endif
 
+// On ARM an alarm ends what runs without end. On x86 none is needed, because the slow version has
+// told before that the program ends, and none is wanted: when an alarm comes while the Mac's
+// translator hands over another signal, it jumps to a wrong place of its own, the more often the
+// busier the Mac is, and that looks like a program that got out. There 20 seconds mean a mistake
+#ifdef __aarch64__
+#define ENDS_AFTER(us) ualarm(us, us)
+#else
+#define ENDS_AFTER(us) alarm((us) ? 20 : 0)
+#endif
+
 static void leave(ucontext_t *u, int how)
 {
         for (int i = 0; i < REGISTERS; i++) result[i] = R(u, i);
@@ -251,9 +261,9 @@ int main(int argc, char **argv)
                 u32 size = translate(h, code, 0x40000, at);
                 if (!size) return puts("no room"), 1;
                 prepare(size);
-                ualarm(200000, 200000);                 // again and again: one may come too early
+                ENDS_AFTER(200000);                     // again and again: one may come too early
                 raise(SIGUSR1);
-                ualarm(0, 0);
+                ENDS_AFTER(0);
                 how[a]++;
                 if (ending != a || memcmp(result, r, sizeof r) || memcmp(memory, mirror, ROOM)) {
                         printf("round %u: ends %d instead of %d (address %lx)\n", i, ending, a, bad_address - (u64)memory);
@@ -289,10 +299,13 @@ int main(int argc, char **argv)
                 now_testing = h;
 #endif
                 prepare(size);
-                ualarm(20000, 20000);
+                ENDS_AFTER(20000);
                 raise(SIGUSR1);
-                ualarm(0, 0);
+                ENDS_AFTER(0);
                 if (ending == 4 || !ending) return printf("round %u: it got OUT, address %lx\n", i, bad_address), 1;
+#ifndef __aarch64__
+                if (ending != a) return printf("round %u: a damaged one ends %d instead of %d\n", i, ending, a), 1;
+#endif
                 memset(memory, 0, ROOM);
         }
         printf("%u damaged programs: %u refused, %u still made sense and stayed inside, %u without end were left out\n", rounds, refused, passed, left_out);

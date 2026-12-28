@@ -57,6 +57,7 @@ enum why enter(u32 n, struct frame *f, u64 end)
                 interrupt(number);
                 return INTERRUPTED;
         }
+        f->reached = 0;
         if (number == 14)
                 asm volatile("mov %%cr2, %0" : "=r"(f->reached));
         return REACHED;

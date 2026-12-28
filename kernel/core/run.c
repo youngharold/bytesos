@@ -115,7 +115,7 @@ static const char *answer(struct program *p, u32 n)
 {
         u64 *r = p->frame.r;
         u32 word = asked(&p->frame), slot = word & 0xff, question = word >> 8;
-        if (slot >= p->count)
+        if (word >> 16 || slot >= p->count)
                 return "it has no such right";
         struct right *right = &p->rights[slot];
         p->asked++;

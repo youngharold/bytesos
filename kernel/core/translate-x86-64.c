@@ -43,7 +43,7 @@ u32 translate(const struct head *h, void *code, u32 room, u32 *at)
 
         put(&o, 2, 0x41cd);                                     // the way back of the first step: END
         for (u32 i = 0; i < h->steps; i++, s++) {
-                u32 a = reg[s->a], b = reg[s->b], c = reg[s->c];
+                u32 a = reg[s->a], b = s->what == ASK ? 0 : reg[s->b], c = s->what == ASK ? 0 : reg[s->c];
                 at[i] = o.n;
                 switch (s->what) {
                 case END:

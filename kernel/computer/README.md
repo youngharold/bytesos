@@ -11,7 +11,7 @@ You need clang, or GCC on a computer with such a processor, and python3. For the
 2. `./run.sh` starts it. The log is `out/run.txt`. With `PICTURE_AT=6` the screen after 6 seconds is `out/run.ppm`.
 3. `./test.sh` does everything at once in about half a minute: 25 checks in nine virtual computers.
 
-There is no linker for this processor on many machines, so [efi.py](efi.py) puts the compiled parts together, 86 lines.
+There is no linker for this processor on many machines, so [efi.py](efi.py) puts the compiled parts together, 87 lines.
 
 ## How it differs from the phone
 | | |
@@ -22,7 +22,7 @@ There is no linker for this processor on many machines, so [efi.py](efi.py) puts
 | Alarm | the timer of the processor, measured against the clock at the start. Our kernel sets it only when there is something to wake up for. All other sources of interrupts are held back |
 | Stack full | the report comes from a second stack |
 | Harmful programs | the same nine as on the phone. Eight are refused or stopped, with the same words. The ninth only runs in a circle: it gets its turns, and the others get theirs |
-| Code that was never checked | 31 pieces, see [walls.S](walls.S). The processor stopped 30. The virtual one does nothing at `invd` instead of refusing it, as the manual says a real one does |
+| Code that was never checked | 32 pieces, see [walls.S](walls.S). The processor and the kernel stopped 31. The virtual one does nothing at `invd` instead of refusing it, as the manual says a real one does |
 
 ## What is missing
 - Only one processor is used. Starting the others comes later.

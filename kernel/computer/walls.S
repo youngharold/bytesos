@@ -95,6 +95,9 @@ walls = . + 64
         orl     $0x40000, (%rsp)
         popfq
         cli
+        wall    "another right"                 // slot 0 is "words", with this question it would be a window
+        mov     $0x20100, %eax
+        int     $0x40
         wall    "end"
 walls_end = . - 16
 #endif

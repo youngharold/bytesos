@@ -15,8 +15,8 @@ want press "pressed    1 times"; want press "both have the same result"; want pr
 for t in "deep" "far" "kernel" "reach"; do grep -A2 "harmful: $t" out/harm.log | grep -q "reached for something it does not have" && echo "ok    harm: $t" || { echo "WRONG harm: $t"; bad=1; }; done
 for t in "greedy" "twice"; do grep -A1 "harmful: $t" out/harm.log | grep -q "refused" && echo "ok    harm: $t" || { echo "WRONG harm: $t"; bad=1; }; done
 want harm "outside its window"; want harm "not in its memory"; want harm "it still runs"; want harm "^restart"
-# QEMU lets the 27th, invd, do nothing. A real processor must refuse it: then it is 31 of 31
-want harm "empty caches: program 2 came to its end"; want harm "the second wall held 30 of 31, our memory is as it was"
+# QEMU lets the 27th, invd, do nothing. A real processor must refuse it: then it is 32 of 32
+want harm "empty caches: program 2 came to its end"; want harm "the second wall held 31 of 32, our memory is as it was"
 grep -q "WE COULD READ" out/*.log && { echo "WRONG: the walls came down"; bad=1; }
 want stress "both have the same result"; want stress "^restart"
 want f1 "it read from 00000000, where nothing is"; want f2 "it wrote to .*, which it may not"; want f3 "it jumped to .*, which it may not"; want f4 "ran out of stack"
