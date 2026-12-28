@@ -5,7 +5,7 @@ Each step is finished when it has run on real hardware and its results are writt
 | | Step | State |
 | --- | --- | --- |
 | 1 | A phone that starts by itself, does a job and comes back after every crash | works on one phone, in [Second Shift](https://github.com/youngharold/second-shift) |
-| K | **[The Bytes Kernel](kernel.md)**, our own from the first instruction. It has its own steps, and in the end it carries all the others | starts and draws on one phone |
+| K | **[The Bytes Kernel](kernel.md)**, our own from the first instruction. It has [its own roadmap](kernel-roadmap.md), and in the end it carries all the others | starts and draws on one phone |
 | 2 | Touch and a landscape [start screen](../start/README.md) on that phone, which turns with it | runs, from the phone's own storage |
 | 3 | Widgets: the watcher, a server, the clock | watcher and clock work, a server's disks and heat are next |
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
@@ -24,6 +24,7 @@ Each step is finished when it has run on real hardware and its results are writt
 | 7j | **It learns a machine once, for everybody**: finds out by itself what it was plugged into, asks from the small model up to a large one, and turns what worked into a capsule for the next version. [How it learns](learning.md) | first piece: notes kept on the phone |
 | 7k | **Plugged into a running Windows**: say on the phone what is wrong. It looks, explains, asks, fixes and reports. [The plug](plug.md#while-windows-is-running) | planned |
 | 7l | **A model on the device itself** answers when nothing stronger can be reached. Next it is taught the work of BytesOS. [Small models](small-models.md) | answers on the Nexus 6P |
+| 7m | **Speak to it**: the phone's own microphones, and speech that becomes text on the phone itself. Nothing is sent anywhere, and the screen shows when it listens | turning speech into text ran on the phone in a first version, the microphones need three drivers |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |

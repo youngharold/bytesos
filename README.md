@@ -56,7 +56,7 @@ The order is in the [roadmap](docs/roadmap.md).
 
 ## Read more
 - [Goals](docs/goals.md): what we measure every decision against
-- [The Bytes Kernel](docs/kernel.md): why, how, and what comes next
+- [The Bytes Kernel](docs/kernel.md): why and how, and [its way](docs/kernel-roadmap.md) from here to "copy yourself"
 - [How it fits together](docs/architecture.md)
 - [How it learns a machine](docs/learning.md)
 - [Roadmap](docs/roadmap.md)

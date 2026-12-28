@@ -40,6 +40,8 @@ It copies itself only when its owner asks for it, and only onto devices whose ow
 A program that one agent has written can be useful in a thousand other homes. So programs will be shared, with the list of rights they need, their tests, and what they cost in energy. The kernel that receives one checks it again by itself. It does not matter who wrote it or where it came from.
 
 ## Steps
+What comes next, in which order, and how we know that a piece is done: [the way of the Bytes Kernel](kernel-roadmap.md).
+
 | | Step | Finished when | State |
 | --- | --- | --- | --- |
 | K1 | First light | our code runs on the phone, its log survives, the watchdog brings the phone back | done, December 28, 2026 |
