@@ -9,13 +9,16 @@ Each step is finished when it has run on real hardware and its results are writt
 | 3 | Widgets: the watcher, a server, the clock | planned |
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
 | 5 | Node and hub: a second device joins | planned |
-| 6 | The start screen as a program on Windows, macOS and Linux | planned |
-| 7 | An agent on a computer asks, the owner says yes on the phone | planned |
+| 6 | An agent on a local model at home, that the phone can ask and that needs a yes | planned |
+| 7 | BytesOS on an old computer, from a USB stick, without touching the disk | planned |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |
+| 11 | Installed on a computer in place of its old system, looked after by the agent | the long-term aim |
 
 ## Open questions
 - How much memory does a browser leave on a phone with 3 GB?
 - How smooth is an extra display over Wi-Fi on four small cores?
 - Which model is good enough for simple commands and small enough for the phone itself?
+- What does an agent need to look after a whole machine, and what must it never be allowed to do?
+- Which programs do people need before they can leave their old system?
