@@ -9,7 +9,7 @@ You need clang, or GCC on a computer with such a processor, and python3. For the
 
 1. `PRESS=4 ./build.sh` makes `out/kernel.efi`, about 1.5 MB, almost all of it the logo. The same file starts both ways.
 2. `./run.sh` starts it by UEFI, `OLD=1 ./run.sh` by an old BIOS. The log is `out/run.txt`. With `PICTURE_AT=6` the screen after 6 seconds is `out/run.ppm`. `KEYS="sendkey spc"` types on its keyboard.
-3. `./test.sh` does everything at once in about a minute: 102 checks in 24 virtual computers.
+3. `./test.sh` does everything at once in about a minute: 106 checks in 26 virtual computers.
 
 There is no linker for this processor on many machines, so [efi.py](efi.py) puts the compiled parts together, 99 lines.
 
@@ -35,6 +35,9 @@ There is no linker for this processor on many machines, so [efi.py](efi.py) puts
 | Screen | from 640 x 400 on, 2, 3 or 4 bytes for a dot. The logo gets smaller, the button moves up |
 | Memory | tried with 64 MB (old BIOS) and 128 MB (UEFI) |
 | More processors | they are counted. We use one, the others keep sleeping |
+
+## Other devices
+A network card or a disk controller that the loader or the firmware left running can go on writing into the memory, when a packet comes for example. So before anything else runs we take that right from every device ("bus master" in the PCI command register), [devices.c](devices.c). The screen and the bridges keep it. With an old BIOS the USB ports keep it as well, because many BIOSes make a USB keyboard look like an old one through them, in memory of their own. A restart brings everything back.
 
 ## It always ends
 A computer that hangs needs somebody at its power button, so there is always something that ends it:

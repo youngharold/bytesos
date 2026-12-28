@@ -24,6 +24,8 @@ extern u32 well;
 
 static inline void out(u16 port, u8 v) { asm volatile("outb %0, %1" :: "a"(v), "Nd"(port)); }
 static inline u8 in(u16 port) { u8 v; asm volatile("inb %1, %0" : "=a"(v) : "Nd"(port)); return v; }
+static inline void out_word(u16 port, u16 v) { asm volatile("outw %0, %1" :: "a"(v), "Nd"(port)); }
+static inline void out_long(u16 port, u32 v) { asm volatile("outl %0, %1" :: "a"(v), "Nd"(port)); }
 static inline u32 in_long(u16 port) { u32 v; asm volatile("inl %1, %0" : "=a"(v) : "Nd"(port)); return v; }
 static inline u64 msr(u32 n) { u32 a, d; asm volatile("rdmsr" : "=a"(a), "=d"(d) : "c"(n)); return a | (u64)d << 32; }
 static inline void set_msr(u32 n, u64 v) { asm volatile("wrmsr" :: "a"((u32)v), "d"((u32)(v >> 32)), "c"(n)); }
@@ -47,6 +49,7 @@ void arrow(int x, int y);
 void letter(u32 x, u32 y, char);
 int is_acpi(const u8 *);                // acpi.c
 void tables_read(const u8 *first, u64 end);     // from there on we cannot read
+void devices_silent(int old);           // devices.c
 void keys_on(void);                     // keys.c
 void keys_called(void);
 int keys_wait(void);

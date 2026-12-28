@@ -53,5 +53,6 @@ void old_main(const u8 *table)
         if (!screen_on())
                 restart();
         tables_read(acpi(table), 1UL << 32);            // our first map ends there
+        devices_silent(1);
         begin_here(half_tenth());
 }

@@ -17,7 +17,7 @@ run press press; run harm harm; run stress stress; run f1 f1; run f2 f2; run f3 
 # the start from an old BIOS, and what old computers are like
 run bios press OLD=1 CORES=4 MEMORY=64; run bios-harm harm OLD=1 MODEL=core2duo CORES=2; run bios-f2 f2 OLD=1; run bios-f4 f4 OLD=1 SIZE=640x480x24; run five five OLD=1; run no-nx harm OLD=1 MODEL=max,-nx
 run bits32 press OLD=1 MODEL=qemu32 MOST=15; run cores press CORES=4 MEMORY=128
-run deaf deaf OLD=1 MODEL=qemu64; run older press OLD=1 "EXTRA=-machine pc -vga cirrus"; run no-keys press "EXTRA=-machine q35,i8042=off"
+run card press OLD=1 "EXTRA=-netdev user,id=n -device e1000,netdev=n -device e1000e"; run card-new press "EXTRA=-netdev user,id=n -device e1000,netdev=n -device qemu-xhci"; run deaf deaf OLD=1 MODEL=qemu64; run older press OLD=1 "EXTRA=-machine pc -vga cirrus"; run no-keys press "EXTRA=-machine q35,i8042=off"
 run key try OLD=1 SIZE=640x480x16 "KEYS=sendkey spc,sendkey ret,sendkey a,picture,sendkey esc"; run mouse try "KEYS=mouse_move 0 -60,mouse_button 1,mouse_button 0,mouse_move 0 300,mouse_button 1,picture,mouse_button 0,sendkey esc"
 run bare bare OLD=1 SIZE=800x600x32 "KEYS=sendkey spc,sendkey spc,sendkey spc,sendkey spc,picture,sendkey esc"
 wait
@@ -39,6 +39,7 @@ want bios "came from    an old BIOS"; want bios "processors 4"; want bios "press
 want bios-f2 "it wrote to .*, which it may not"; want bios-f4 "ran out of stack"; want bios-f4 "640 x 480 .* 3 bytes"; want five "levels 5"; want no-nx "both have the same result"
 grep -q . out/bits32.log && { echo "WRONG: a processor with 32 bits said something"; bad=1; } || echo "ok    bits32: it starts again without a word"
 want aged "NOT EVEN, we use the one of the firmware"; want aged "NOT STEADY, we wait awake"; want press "MHz, steady"; want cores "processors 4"; want cores "pressed    1 times"
+for n in card card-new; do want $n "[1-9] may no longer write into the memory"; want $n "pressed    1 times"; done; grep -q "DO NOT OBEY" out/*.log && { echo "WRONG: a device does not obey"; bad=1; }
 want deaf "we wait awake"; want deaf "pressed    1 times"; want deaf "^restart"; want older "800 x 600 .* 3 bytes"; want older "pressed    1 times"; want older "clock        [1-9]"; want no-keys "no old keyboard chip"; want no-keys "pressed    1 times"
 want key "640 x 480 .* 2 bytes"; want key "a keyboard, a mouse"; want key "pressed    2 times"; want key "^Esc"; want mouse "pressed    1 times"; want mouse "^Esc"
 grep -q "pressed    2 times" out/mouse.log && { echo "WRONG mouse: a click beside the button counts"; bad=1; }

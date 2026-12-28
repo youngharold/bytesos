@@ -142,5 +142,6 @@ CALL u64 efi_main(void *me, void *system)
                 print("THE FIRMWARE STAYS "); hex(no); line();
                 restart();                              // half of it may be gone already
         }
+        devices_silent(0);
         begin_here(ticks);
 }
