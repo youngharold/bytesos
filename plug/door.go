@@ -1,0 +1,438 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"bytesos/door"
+)
+
+// doorway is how home works on this computer. The way in is the cable to the
+// phone. The first phone that knocks is the one this computer was started from.
+// Both show the same code, and the phone lets home in only after a person has
+// compared the two. What home can do here: read what the kernel knows, and start
+// another BytesOS in the memory. The disks stay locked.
+type doorway struct {
+	key  ed25519.PrivateKey
+	root string
+	// next starts another system
+	next func(kernel, system, place string) error
+	seen func() // the code is new, or home was here
+	// keep puts a new system on the disk of an installed computer
+	keep func(kernel, system string) (place string, err error)
+	// onDisk opens one disk for one job
+	onDisk func(name, id string, do func(d disk, size int64) error) error
+
+	mu    sync.Mutex
+	phone ed25519.PublicKey
+	busy  sync.Mutex
+	stays bool // an installed computer: its key is on its disk and belongs to nobody else
+	// for the code, see door.Code
+	own, other, shown string
+	runs              int
+}
+
+// lets in everybody as long as there was no first one, and then only that one.
+// Who it is, is decided in first, when the other end has proved its key.
+func (d *doorway) lets(k ed25519.PublicKey) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.phone == nil || d.phone.Equal(k)
+}
+
+func (d *doorway) first(k ed25519.PublicKey) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.phone == nil && len(k) == ed25519.PublicKeySize {
+		d.phone = append(ed25519.PublicKey(nil), k...)
+	}
+	return d.phone != nil && d.phone.Equal(k)
+}
+
+// meet makes the code together with the phone. Without a number it answers with
+// the promise, with one it shows what it had promised. The number of tries is
+// small, so that nobody in between can go on until a code fits.
+func (d *doorway) meet(number string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	me := door.Public(d.key)
+	switch {
+	case number == "":
+		if d.own == "" || d.other != "" {
+			if d.runs++; d.runs > 5 {
+				return "", errors.New("too many tries, restart this computer")
+			}
+			d.own, d.other = door.Random(), ""
+		}
+		return door.Commit(me, d.phone, d.own), nil
+	case d.own == "" || d.other != "" && d.other != number || len(number) != 43:
+		return "", errors.New("one after the other")
+	}
+	if d.other == "" {
+		d.other, d.shown = number, door.Code(me, d.phone, d.own, number)
+		if d.seen != nil {
+			go d.seen()
+		}
+	}
+	return d.own, nil
+}
+
+// code is empty as long as no phone has knocked
+func (d *doorway) code() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.shown
+}
+
+// What says which one of many this computer is, what belongs to its owner, what
+// other programs have in their memory, and what disturbs a chip when it is read
+var private = regexp.MustCompile(`^/proc/\d+(/|$)|/(resource\d.*|rom|vpd|nvram|nvmem|mem|efivars|msr|eeprom|edid|pubek)(/|$)|/[^/]*(serial|uuid|wwid|wwn|eui|nguid|asset|machine_id|boot_id|unique_id|vpd_pg|nqn|address$|phys_(port|switch)_id|cid$|MSDM|SLIC|iBFT|NBFT|smbios|DMI$)[^/]*$`)
+
+const (
+	mostKernel = 64 << 20
+	mostSystem = 256 << 20
+	mostFile   = 16 << 20
+)
+
+// open says whether home may read this: what the kernel tells about the
+// machine, and nothing that lies on a disk.
+func open(name string) bool {
+	if name == "/sys/firmware/efi/efivars" || strings.HasPrefix(name, "/sys/firmware/efi/efivars/SecureBoot-") {
+		return true
+	}
+	for _, top := range []string{"/proc/", "/sys/"} {
+		if strings.HasPrefix(name+"/", top) {
+			// No memory, no kernel messages that are gone after reading, no switches
+			if private.MatchString(name) {
+				return false
+			}
+			for _, no := range []string{"/proc/bus/pci", "/proc/kcore", "/proc/kmsg", "/proc/sysrq-trigger", "/proc/self", "/proc/thread-self", "/proc/1/", "/sys/kernel/debug", "/sys/kernel/tracing", "/sys/kernel/security", "/sys/firmware/dmi/entries"} {
+				if strings.HasPrefix(name+"/", strings.TrimSuffix(no, "/")+"/") {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /meet", func(w http.ResponseWriter, r *http.Request) {
+		s, err := d.meet(r.URL.Query().Get("number"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		io.WriteString(w, s)
+	})
+	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "BytesOS\n") })
+	mux.HandleFunc("GET /report", func(w http.ResponseWriter, r *http.Request) { w.Write(report()) })
+	mux.HandleFunc("GET /log", func(w http.ResponseWriter, r *http.Request) { w.Write(nameless(log())) })
+	mux.HandleFunc("GET /machine", func(w http.ResponseWriter, r *http.Request) {
+		if err := all(w); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+	})
+	mux.HandleFunc("GET /file", func(w http.ResponseWriter, r *http.Request) {
+		name := path.Clean("/" + r.URL.Query().Get("path"))
+		// A link may lead anywhere, so the end of it counts
+		real, err := filepath.EvalSymlinks(filepath.Join(d.root, name))
+		if err != nil {
+			http.Error(w, "no such file", http.StatusNotFound)
+			return
+		}
+		if !open(name) || !open("/"+strings.TrimLeft(strings.TrimPrefix(real, d.root), "/")) {
+			http.Error(w, "home may read /proc and /sys, and not all of them", http.StatusForbidden)
+			return
+		}
+		i, err := os.Stat(real)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if i.IsDir() {
+			es, _ := os.ReadDir(real)
+			var ls []string
+			for _, e := range es {
+				l := e.Name()
+				if to, err := os.Readlink(filepath.Join(real, l)); err == nil {
+					l += " -> " + to
+				} else if e.IsDir() {
+					l += "/"
+				}
+				ls = append(ls, l)
+			}
+			sort.Strings(ls)
+			io.WriteString(w, strings.Join(ls, "\n")+"\n")
+			return
+		}
+		if !i.Mode().IsRegular() {
+			http.Error(w, "that is no ordinary file", http.StatusForbidden)
+			return
+		}
+		most := int64(mostFile)
+		if filepath.Base(real) == "config" { // some chips hang when more is read
+			most = 64
+		}
+		b, err := readFor(real, most, 5*time.Second)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		w.Write(b)
+	})
+	mux.HandleFunc("PUT /disk", func(w http.ResponseWriter, r *http.Request) {
+		if !d.busy.TryLock() {
+			http.Error(w, "another one is on its way", http.StatusConflict)
+			return
+		}
+		defer d.busy.Unlock()
+		name, err := d.settle(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		io.WriteString(w, name+"\n")
+	})
+	mux.HandleFunc("PUT /system", func(w http.ResponseWriter, r *http.Request) {
+		if !d.busy.TryLock() {
+			http.Error(w, "another one is on its way", http.StatusConflict)
+			return
+		}
+		defer d.busy.Unlock()
+		if err := d.take(r); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		io.WriteString(w, "it starts\n")
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !d.first(door.Other(r.TLS)) {
+			http.Error(w, "another phone was here first", http.StatusForbidden)
+			return
+		}
+		if d.stays && d.seen != nil {
+			d.seen()
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// readFor gives up on files that never answer
+func readFor(name string, bytes int64, most time.Duration) ([]byte, error) {
+	type got struct {
+		b   []byte
+		err error
+	}
+	c := make(chan got, 1)
+	go func() {
+		f, err := os.Open(name)
+		if err != nil {
+			c <- got{nil, err}
+			return
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, bytes+1))
+		if int64(len(b)) > bytes {
+			if b = b[:bytes]; bytes == mostFile {
+				err = errors.New("this file is too long")
+			}
+		}
+		c <- got{b, err}
+	}()
+	select {
+	case g := <-c:
+		return g.b, g.err
+	case <-time.After(most):
+		return nil, errors.New("this file does not answer")
+	}
+}
+
+// take reads a kernel and a system for it, one behind the other, and starts
+// them only when every byte is the one that home has sent.
+func (d *doorway) take(r *http.Request) error {
+	dir, err := os.MkdirTemp(filepath.Join(d.root, "run"), "next")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	part := func(name string, most int64) (string, error) { return receive(r, dir, name, most) }
+	// It lies in memory three times for a moment
+	if n := memory(text(d.root, "proc/meminfo")); n > 0 && r.ContentLength > int64(n)<<20/4 {
+		return fmt.Errorf("it is too large for a computer with %d MB", n)
+	}
+	kernel, err := part("kernel", mostKernel)
+	if err != nil {
+		return err
+	}
+	system, err := part("system", mostSystem)
+	if err != nil {
+		return err
+	}
+	if !d.stays { // else the next system finds the key where this one did
+		if err := d.handOver(system); err != nil {
+			return err
+		}
+	}
+	place := "memory"
+	if r.URL.Query().Get("keep") != "" {
+		if d.keep == nil {
+			return errors.New("BytesOS is not installed on this computer")
+		}
+		if place, err = d.keep(kernel, system); err != nil {
+			return err
+		}
+	}
+	return d.next(kernel, system, place)
+}
+
+// settle installs BytesOS on one disk of this computer. The phone lets this
+// through only after a person has said yes to this very disk. The answer is the
+// name of the new device: it has a key of its own, and obeys the home that the
+// phone names.
+func (d *doorway) settle(r *http.Request) (string, error) {
+	if d.onDisk == nil {
+		return "", errors.New("only through the phone, after a yes")
+	}
+	home := r.URL.Query().Get("home")
+	if k, err := base64.RawURLEncoding.DecodeString(home); err != nil || len(k) != ed25519.PublicKeySize {
+		return "", errors.New("whom should it obey?")
+	}
+	if n := memory(text(d.root, "proc/meminfo")); n > 0 && r.ContentLength > int64(n)<<20/2 {
+		return "", fmt.Errorf("it is too large for a computer with %d MB", n)
+	}
+	dir, err := os.MkdirTemp(filepath.Join(d.root, "run"), "next")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	file, err := receive(r, dir, "image", mostSystem)
+	if err != nil {
+		return "", err
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", err
+	}
+	own := Own{Key: base64.RawURLEncoding.EncodeToString(key.Seed()), Home: home}
+	return door.Name(pub), d.onDisk(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), func(to disk, size int64) error {
+		return install(to, size, f, i.Size(), own)
+	})
+}
+
+// receive reads one file and keeps it only when every byte is the one that was sent.
+func receive(r *http.Request, dir, name string, most int64) (string, error) {
+	n, err := strconv.ParseInt(r.URL.Query().Get(name), 10, 64)
+	if err != nil || n < 1 || n > most {
+		return "", fmt.Errorf("the size of the %s: %q", name, r.URL.Query().Get(name))
+	}
+	f, err := os.Create(filepath.Join(dir, name))
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.CopyN(io.MultiWriter(f, h), r.Body, n); err != nil {
+		return "", fmt.Errorf("the %s ended early: %w", name, err)
+	}
+	if hex.EncodeToString(h.Sum(nil)) != r.URL.Query().Get(name+"-sum") {
+		return "", errors.New("the " + name + " arrived damaged")
+	}
+	return f.Name(), nil
+}
+
+// handOver puts the key of this computer and the name of its phone behind the
+// system that starts next. So it is the same computer for the phone, and nobody
+// has to walk there and say yes once more.
+func (d *doorway) handOver(system string) error {
+	f, err := os.OpenFile(system, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	b := make([]byte, (4-i.Size()%4)%4)
+	n := len(b)
+	entry := func(name, data string, mode int) { // as the kernel wants it, see cpio
+		b = fmt.Appendf(b, "070701%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%s\x00", 1, mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name)+1, 0, name)
+		b = append(b, make([]byte, (4-(len(b)-n)%4)%4)...)
+		b = append(b, data...)
+		b = append(b, make([]byte, (4-(len(b)-n)%4)%4)...)
+	}
+	entry("door.next", door.Name(ed25519.PublicKey(d.key.Seed()))+" "+door.Name(d.phone)+" "+strings.ReplaceAll(d.shown, " ", "-")+"\n", 0o100600)
+	entry("TRAILER!!!", "", 0)
+	_, err = f.Write(b)
+	return err
+}
+
+// takeOver is the other side of it, and makes the file go away.
+func (d *doorway) takeOver() {
+	file := filepath.Join(d.root, "door.next")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return
+	}
+	os.Remove(file)
+	f := append(strings.Fields(string(b)), "", "", "")
+	s, err1 := base64.RawURLEncoding.DecodeString(f[0])
+	p, err2 := base64.RawURLEncoding.DecodeString(f[1])
+	if err1 == nil && err2 == nil && len(s) == ed25519.SeedSize && len(p) == ed25519.PublicKeySize {
+		d.key, d.phone, d.shown = ed25519.NewKeyFromSeed(s), p, strings.ReplaceAll(f[2], "-", " ")
+	}
+}
+
+// serve runs until the network card is gone
+func (d *doorway) serve(own *net.IPAddr, h http.Handler, end <-chan bool) error {
+	l, err := net.ListenTCP("tcp6", &net.TCPAddr{IP: own.IP, Zone: own.Zone, Port: door.Port})
+	if err != nil {
+		return err
+	}
+	return d.serveOn(l, h, end)
+}
+
+func (d *doorway) serveOn(l net.Listener, h http.Handler, end <-chan bool) error {
+	defer l.Close()
+	conf, err := door.Config(d.key, d.lets)
+	if err != nil {
+		return err
+	}
+	// A new system is large and an old port slow, so only the beginning has a limit
+	s := http.Server{Handler: h, TLSConfig: conf, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 8 << 10,
+		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){}}
+	go func() { <-end; s.Close() }()
+	return s.ServeTLS(l, "", "")
+}

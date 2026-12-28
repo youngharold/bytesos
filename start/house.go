@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -240,19 +241,26 @@ func (a *Agent) ask(ctx context.Context, question string, h *House, o Own) (stri
 	if err != nil {
 		return "", err
 	}
-	body, _ := json.Marshal(map[string]any{
-		"model": a.Model, "temperature": 0.2, "max_tokens": 4000,
-		"messages": []map[string]string{
-			{"role": "system", "content": agentRole},
-			{"role": "user", "content": "The state of the house:\n" + string(state) + "\n\nThe question: " + question},
-		},
-	})
+	return a.say(ctx, map[string]any{"max_tokens": 4000}, agentRole, "The state of the house:\n"+string(state)+"\n\nThe question: "+question)
+}
+
+// Away from home nobody answers at all, and then the own model should not wait long
+var models = &http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: (&net.Dialer{Timeout: 4 * time.Second}).DialContext}}
+
+// say sends one text and returns the answer.
+func (a *Agent) say(ctx context.Context, more map[string]any, role, text string) (string, error) {
+	more["model"], more["temperature"] = a.Model, 0.2
+	more["messages"] = []map[string]string{{"role": "system", "content": role}, {"role": "user", "content": text}}
+	body, err := json.Marshal(more)
+	if err != nil {
+		return "", err
+	}
 	r, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(a.URL, "/")+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
 	r.Header.Set("Content-Type", "application/json")
-	got, err := http.DefaultClient.Do(r)
+	got, err := models.Do(r)
 	if err != nil {
 		return "", err
 	}

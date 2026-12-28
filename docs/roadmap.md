@@ -11,7 +11,7 @@ Each step is finished when it has run on real hardware and its results are writt
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
 | 5 | Node and hub: a second device joins | planned |
 | 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, doing is planned |
-| 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | the start works with virtual computers, a real old one comes next |
+| 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | virtual computers start and can be worked on from home, a real old one comes next |
 | 7b | An agent that knows the BIOS of old computers, and [an open book](../computers/README.md) of what it learned | designed |
 | 7c | Finding faults in a computer and repairing it after a yes, [your machine, your rules](plug.md#your-machine-your-rules) | designed |
 | 7d | From phone to phone: a phone with BytesOS puts it on another one over the cable. One model after the other, and first those that let their owner in. The first question is whether the Nexus can play the computer's part on the cable | idea |
@@ -20,6 +20,9 @@ Each step is finished when it has run on real hardware and its results are writt
 | 7g | The locked and the given up: devices that keep their owner out, or that get no more updates while they still work. We look for the way in, one model at a time. [What you own is yours](goals.md) | idea |
 | 7h | Other models, when a job needs a stronger one: the large providers and OpenRouter, with the owner's own key. Local stays the standard, and the device says before anything leaves the house | idea |
 | 7i | A provider's own agent program running on a BytesOS device, signed in by the owner with their subscription. This is the way for subscriptions, because providers do not allow every program to use them | idea |
+| 7j | **It learns a machine once, for everybody**: finds out by itself what it was plugged into, asks from the small model up to a large one, and turns what worked into a capsule for the next version. [How it learns](learning.md) | first piece: notes kept on the phone |
+| 7k | **Plugged into a running Windows**: say on the phone what is wrong. It looks, explains, asks, fixes and reports. [The plug](plug.md#while-windows-is-running) | planned |
+| 7l | **A model on the device itself** answers when nothing stronger can be reached. Next it is taught the work of BytesOS. [Small models](small-models.md) | answers on the Nexus 6P |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |

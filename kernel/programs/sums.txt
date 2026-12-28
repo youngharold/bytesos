@@ -1,0 +1,24 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; Work for the processor: 10 million rounds, to compare with the same in C.
+right words 100
+right time
+memory 65536
+text done "sums are done"
+
+        r9 = 0
+        r10 = 10000000
+        r0 = 1
+        r3 = 0xffff
+loop:   r0 = r0 * 25
+        r0 = r0 + 13
+        r0 = r0 ^ r9
+        if r0 s>= r9 go next
+        r0 = r0 + 3
+next:   r9 = r9 + 1
+        if r9 < r10 go loop
+        r1 = 1024
+        store8 r1 = r0
+        r0 = done
+        r1 = done.length
+        ask words write
+        end

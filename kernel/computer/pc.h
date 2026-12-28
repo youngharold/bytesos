@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// What the parts of the kernel for a computer (x86-64) share.
+#pragma once
+#include "../core/machine.h"
+#define PAGE       4096UL
+#define STACK_SIZE 0x4000                       // of a program, and ours
+#define ROOM_SIZE  (MOST_MEMORY + CODE_ROOM + STACK_SIZE + 0xc000)      // the last: places of its steps
+// Where a program finds its parts, in the upper half. Behind its memory there is nothing for 16 TB
+#define MEMORY     0xffff900000000000
+#define CODE_AT    0xffffa00000000000
+#define STACKS     0xffffb00000000000
+#define ALARM      0xf0                         // the numbers of our interrupts. All below are held back
+#define STRAY      0xff
+
+struct screen { u8 *at; u32 wide, high, line, red_first; };      // line: dots from one line to the next
+extern struct screen screen;
+extern u64 map_of_program[PROGRAMS], map_of_kernel;
+extern u8 stack_of_kernel[], stack_for_faults[], rooms[];
+extern u64 rests, asleep, latest, strays;
+
+static inline void out(u16 port, u8 v) { asm volatile("outb %0, %1" :: "a"(v), "Nd"(port)); }
+static inline u8 in(u16 port) { u8 v; asm volatile("inb %1, %0" : "=a"(v) : "Nd"(port)); return v; }
+static inline u64 msr(u32 n) { u32 a, d; asm volatile("rdmsr" : "=a"(a), "=d"(d) : "c"(n)); return a | (u64)d << 32; }
+static inline void set_msr(u32 n, u64 v) { asm volatile("wrmsr" :: "a"((u32)v), "d"((u32)(v >> 32)), "c"(n)); }
+static inline u64 now(void) { u32 a, d; asm volatile("lfence; rdtsc" : "=a"(a), "=d"(d)); return a | (u64)d << 32; }
+#define FLAG_AC    (1UL << 18)                  // with it the kernel could read pages of programs
+struct cpuid { u32 a, b, c, d; };
+static inline struct cpuid cpuid(u32 leaf)
+{
+        struct cpuid r;
+        asm volatile("cpuid" : "=a"(r.a), "=b"(r.b), "=c"(r.c), "=d"(r.d) : "a"(leaf), "c"(0));
+        return r;
+}
+
+void log_on(void);                      // log.c
+void draw_logo(void);                   // screen.c
+void draw_map(void);                    // map.c
+void map_on(void);
+void tables_on(void);                   // traps.c
+void restart(void) __attribute__((noreturn));
+void time_on(u64 ticks_in_50_ms);       // time.c
+void alarm(u64 at);                     // microseconds since the start
+void rest(u64 until);                   // comes back earlier when something happens
+void interrupt(u32 vector);
+u32 run(struct frame *, u64 map);       // entry.S: gives the number of the entry
+void go_on(void *stack, void (*)(void)) __attribute__((noreturn));

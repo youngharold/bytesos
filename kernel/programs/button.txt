@@ -1,0 +1,50 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; A button. It has a window, hears of the fingers in it, and tells one other program when
+; it is pressed. It cannot see where on the screen it is, nor anything else of the machine.
+right window 400 160
+right mail
+right post 1
+let PURPLE = 0x954ded
+let ROOM = 64                   ; for a message
+memory 256
+
+        r9 = 0                  ; pressed?
+draw:   r0 = 0                  ; a frame. With a finger on it, it is full
+        r1 = 160
+        r1 = r1 << 32
+        r1 = r1 | 400
+        r2 = PURPLE
+        ask window fill
+        r3 = 1
+        if r9 == r3 go shown
+        r0 = 12
+        r0 = r0 << 32
+        r0 = r0 | 12
+        r1 = 136
+        r1 = r1 << 32
+        r1 = r1 | 376
+        r2 = 0
+        ask window fill
+shown:  ask window show
+
+wait:   r0 = ROOM
+        r1 = -1
+        ask mail wait
+        r3 = ROOM
+        r4 = load4 r3
+        r5 = 3                  ; let go
+        r6 = 1
+        if r4 != r5 go on
+        r6 = 0
+on:     if r6 == r9 go wait     ; nothing changed
+        r9 = r6
+        r5 = 1
+        if r6 != r5 go draw
+        r10 = r10 + 1           ; pressed: tell the other how often
+        r3 = ROOM
+        r5 = 16
+        store4 r3 = r5
+        store4 r3 + 4 = r10
+        r0 = ROOM
+        ask post send
+        go draw

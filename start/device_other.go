@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 )
 
 // Elsewhere this program only draws pictures, for tests.
@@ -18,3 +19,5 @@ func (p *panel) show(pix []uint32) error             { return errNotHere }
 func (p *panel) close()                              {}
 func lines(program string, take func(string)) error  { return errNotHere }
 func openTouch(w, h int) (*os.File, *fingers, error) { return nil, nil, errNotHere }
+
+func tie(*exec.Cmd) {}

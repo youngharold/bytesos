@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # picture.py IN.png OUT   a picture for the kernel: its width and height, then the dots, blue
 # green red. It lies on its side, because the screen is read from the short edge.
 # Reads simple PNG files only: 8 bits, red green blue, not interlaced.

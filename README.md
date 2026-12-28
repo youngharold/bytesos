@@ -43,6 +43,7 @@ Measured on a Nexus 6P. The details are in the [results of Second Shift](https:/
 The order is in the [roadmap](docs/roadmap.md).
 
 - **"Copy yourself"**: plug the phone into another machine, say it, and come back an hour later. Everything else leads there
+- **It learns every machine once**: it looks for itself, asks a larger model when it is stuck, and passes on what it found, if you want that. [How](docs/learning.md)
 - more widgets, and a keyboard on the screen
 - a phone that leaves its cable and is carried around the house
 - an agent that does things, not only answers, and asks its owner first
@@ -56,6 +57,7 @@ The order is in the [roadmap](docs/roadmap.md).
 - [Goals](docs/goals.md): what we measure every decision against
 - [The Bytes Kernel](docs/kernel.md): why, how, and what comes next
 - [How it fits together](docs/architecture.md)
+- [How it learns a machine](docs/learning.md)
 - [Roadmap](docs/roadmap.md)
 - [Small models on the device itself](docs/small-models.md): what an old phone can do, measured
 - [Devices](devices/README.md): what runs where, and how to add one

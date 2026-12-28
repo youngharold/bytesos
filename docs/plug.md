@@ -1,6 +1,6 @@
 # The plug: BytesOS for an old computer, out of your pocket
 
-**Begun on December 28, 2026. The first two steps run: the phone is the drive, the keyboard and the network card, and virtual computers start BytesOS from it. No real old computer has tried it yet. The code follows when the findings of its first independent check are fixed.**
+**Begun on December 28, 2026. The first three steps run: the phone is the drive, the keyboard and the network card, virtual computers start BytesOS from it, and home can work on them. No real old computer has tried it yet.**
 
 You plug an old phone into an old computer and switch the computer on. It starts BytesOS from the phone, without touching its own disk. The agent at home can then look at it, say what it is good for, and set BytesOS up on it after a yes. When the computer can start and get online by itself, it takes over. **You unplug the phone and use it for the next one.**
 
@@ -40,20 +40,57 @@ It never tries to get around a BIOS password, never writes a new BIOS, and asks 
 
 The phone presses keys only after a tap on its own screen, only while the computer starts, and shows each key it presses.
 
+### When a BIOS does not see the drive
+**The size.** Many BIOSes from the years around 2005 to 2012 take every USB drive with less than 530 MB for a floppy disk. It stands in the manuals of ASUS, Tyan and Acer boards, under "Emulation Type". Our system has 50 MB. So the phone makes the drive look like 1 GB. The rest is empty and takes no room on the phone. Its one partition ends with a full cylinder, because old BIOSes work out the shape of a drive from that.
+
+**The company it keeps.** Some BIOS programs get confused by a thing that is a drive, a keyboard and a network card at once. They look only at the first part, or they give up. The phone notices when a computer keeps asking and never gets further, and becomes **only a drive**, the plainest thing there is. There is a button for it too: "I am not in its menu".
+
+Once BytesOS runs on the computer, it ejects the drive like a CD. That is the sign for the phone to be everything again, and the network card is there.
+
 ## What happens
 1. The phone is told "be a plug". It shows itself to the computer as a USB drive with one small system on it, and shows a code.
 2. The computer starts from USB. The whole system goes into its memory. From here on it does not need the drive any more, and its own disks are locked against writing.
 3. The phone turns from a drive into a network card. Computer and phone find each other over the cable alone.
-4. The computer shows the same code. The owner compares the two and says yes on the phone.
+4. The computer shows the same code. The owner compares the two and says yes on the phone: [the door](#the-door) opens.
 5. The agent at home reaches the computer through the phone, and only through it. It looks at processor, memory, disks and their health, and writes a short report: what works, what is worn out, what this computer could still do.
 6. Everything that changes something needs a yes, on the phone or at home: copying files away, repairing a start, or installing BytesOS for good.
 7. Without that yes, nothing stays: pull the plug, switch the computer off, and it is as it was before.
+
+## The door
+Home can reach a computer that was started from the plug only through the phone, and only after a yes there. The computer itself trusts the phone that it was started from: whoever holds the start drive decides anyway what runs.
+
+- **Every one has a key of its own.** Home has one, the phone has one, the computer makes a new one at every start. They know each other by these keys and by nothing else. There is no password that could be guessed or stolen.
+- **The code** is made of the computer's key, the phone's key, and one random number from each. The computer first commits itself to its number, then the phone says its own, and only then the computer shows what it had. So somebody in between cannot try until a code fits. They have one chance in a million, and after five talks that broke off the phone stops. If both screens show the same six digits, computer and phone are talking to each other.
+- **The computer listens on the cable only,** and to the first phone that knocks. The phone listens at home only while the door is open, and only to the one key of home in its settings.
+- **What may go through is a short list:** read what the kernel knows about the machine, read its messages, start another BytesOS in its memory, and put BytesOS on one disk. Everything else is refused. The computer also refuses what says which one of many it is, and what other programs have in their memory. Files on the disks are not on the list.
+- **A disk needs a yes of its own.** The phone shows which disk home means and what the computer itself says is on it. The yes counts once, for ten minutes, for this one disk.
+- **It is written down on the phone,** everything home does, before it is done. What cannot be written down is not done. Only the question whether the door is open leaves no line.
+- **It closes by itself** two minutes after the plug was pulled, when the phone stops being the plug, when another computer is on the cable, and after four hours.
+
+**Another BytesOS in its memory** is how a missing driver gets there. Home builds a new kernel and system, sends them through the door, and the computer changes to it without its BIOS, about twenty seconds later. It keeps its key, so nobody has to walk back and say yes again. With Secure Boot on, its kernel accepts only a signed kernel. The system that comes with it is not signed, so Secure Boot says nothing about it.
+
+One thing must be clear before anybody taps yes: **a new system can do everything, also unlock the disks.** The lock belongs to the system that runs, not to the hardware. So the yes on the phone means that you trust the home whose key is in it.
+
+### Using it
+```sh
+tools/build-plug.sh                  # builds out/plug.img and out/reach
+out/reach name                       # who home is: put it into the phone's start.json as "door"
+export BYTESOS_PHONE=192.0.2.7:4244  # where your phone is
+out/reach hello                      # the first time it tells you the phone's key: compare it with
+                                     # /data/settings/door.name on the phone, over its cable
+out/reach -phone KEY hello           # answers BytesOS: this phone is remembered now
+out/reach report                     # what the computer says about itself
+out/reach file /sys/class/net        # look around
+out/reach log                        # the messages of its kernel
+out/reach system KERNEL SYSTEM       # start another BytesOS there
+out/reach install sda out/plug.img   # put BytesOS on that disk, after a yes on the phone
+```
 
 ## The computer takes over
 The phone is the loader, not a part of the computer. It stays plugged in until the computer has shown that it does not need it.
 
 1. **Ask.** The owner sees what is on the disk, what would be lost and what can be copied away first. Then comes the yes, for this one disk.
-2. **Install.** BytesOS goes onto the disk with its start area, twice: a version that runs, and room for the next one, so that a bad update can go back.
+2. **Install.** BytesOS goes onto the disk with its start area. Behind it is room for two newer versions, so that a bad update can go back.
 3. **Its own network.** The agent looks for a way online that belongs to the computer: a cable, or its own Wi-Fi chip with the driver and files it needs. The owner enters the Wi-Fi password at the computer or allows the phone to hand it over. If there is no such way, the phone says so, and names what is missing.
 4. **Rehearsal.** The computer restarts from its own disk with the phone still plugged in, but silent: no drive, no network. It has to come up, get online, find the house and answer the agent, three times in a row, once of them after the power was cut.
 5. **Hand over.** Only then the phone says "you can unplug me". The computer is a device of the house of its own, with a key of its own, and the key of the plug is void.
@@ -70,6 +107,20 @@ The same plug helps a computer that is broken and is meant to keep its own syste
 
 What it learns about a fault goes into the book of computers as well: the sign, the cause, what helped. Never anything that belongs to the owner.
 
+## While Windows is running
+**State, December 28, 2026: planned.** Often the computer starts, and only something in it is wrong. Then nobody wants to restart it. You visit your family, plug the phone in, and tell the phone what is wrong.
+
+1. **You plug it in.** To the running system the phone is a drive with one small program on it, the helper, and a network card that leads to the phone and nowhere else.
+2. **Somebody at the computer says yes twice:** they start the helper, and Windows asks whether it may change things. Both screens show the same four digits, so that the right two have found each other. The phone never gets past a locked screen and never guesses a password.
+3. **You say what is wrong,** in your own words, on the phone.
+4. **It looks first.** Reading needs no further question: free space, health of the disks, what starts with Windows, the last errors, updates that failed, drivers, what the virus scanner found.
+5. **It says what it found and how to fix it,** in two or three sentences, with what could go wrong. You say yes on the phone. For a list of small harmless things one yes is enough.
+6. **It keeps a way back:** a restore point, or a copy of what it changes, before it changes it.
+7. **It reports.** What was wrong, what it did, how to undo it, what it could not fix. The report can stay on the computer for its owner.
+8. **It cleans up after itself.** When the phone is pulled out, the helper ends and nothing of it stays.
+
+What the small model on the phone cannot solve goes to a stronger one, if you have switched that on. See [how it learns](learning.md).
+
 ## Your machine, your rules
 This tool can start any computer it is plugged into and look into its disks. That is a lot of power, and it belongs to one person: the owner of that machine.
 
@@ -77,7 +128,7 @@ This tool can start any computer it is plugged into and look into its disks. Tha
 
 **Other people's machines are theirs.** The same idea, seen from the other side. So the tool has limits that no agent and no message can lift:
 
-- **Yours, or you were asked.** At the first start of every computer BytesOS asks whose it is, and writes the answer into the record.
+- **Yours, or you were asked.** Nothing opens on a computer before somebody has compared the digits there, and nothing is erased without a yes to that very disk. BytesOS will also ask whose computer it is and write the answer into the record; that is not built yet.
 - **A person's lock stays a person's lock.** Passwords, accounts and encrypted disks belong to somebody. BytesOS does not guess or break them. Their owner types the password, on that computer.
 - **No looking at private things.** To find a fault it needs health, logs and system files, not photos, messages or saved passwords. If a repair needs more, it asks and says why.
 - **Nothing hidden.** The screen of the computer and of the phone show what is happening. Nothing stays behind that the owner was not told about.
@@ -91,9 +142,34 @@ This tool can start any computer it is plugged into and look into its disks. Tha
 - **The model is not on the plug.** The agent runs on a machine at home. An old computer that turns out to be strong enough can run a model of its own later.
 - **Small.** The aim is less than 64 MB for everything, so that it starts quickly from a slow port and fits into a computer with 512 MB.
 
+## On the disk
+Whatever started a computer from the plug starts it from its own disk too, so the disk gets the same bytes. Behind them is a small part for what this computer keeps: its own lasting key, and the key of the home it obeys. The rest of the disk is free for later.
+
+- **The first sector is the switch.** It is cleared before anything else, and written last, when everything behind it was read back and is right. After a power cut the disk either starts BytesOS or nothing at all, and the plug finishes the job.
+- **One disk, one job.** The kernel unlocks this disk and no other, and locks it again when the job is done or has failed.
+- **What it keeps is there twice,** each with a sum, and written in turns. A power cut can only hit the copy that is not in use, and one that cannot be read any more does no harm.
+- **An installed computer locks its disks at every start,** like one that runs from the plug.
+- **A yes is for one disk at one start.** The computer gives every disk a number that is worth nothing after the next start. If a disk was swapped or the computer runs another system since the question, the yes is void. The phone reads what is on the disk from the computer itself, through the door, and shows that.
+
+**An update can go wrong without harm.** The system that the phone put on the disk is never changed from afar. A newer one goes into a place behind it and is tried once. If home does not reach it within 15 minutes, or it does not even start, the one before comes back by itself. A newer one that was fine and later fails three starts in a row makes room for the first system.
+
+**Without the phone** it belongs to one home. Home asks on its own network who is there, and only a computer that belongs to it answers. It opens the door to this one key and stays silent to everybody else: no other port is open. It takes no address from the router and knows no way to the internet. The address that every network card gives itself is enough for two machines on the same network. Today this works over a network cable; Wi-Fi comes later.
+
+```sh
+out/reach find                       # which of your computers are there now
+out/reach -on latitude report        # speak to one of them by a piece of its label
+out/reach -on latitude system KERNEL SYSTEM   # try another BytesOS in its memory
+out/reach -on latitude update KERNEL SYSTEM   # the same, and keep it when it is fine
+```
+
+A new system in the memory is gone after the next start. Putting it on the disk for good needs the phone and a yes, until there are two places for a system and an update cannot leave a dark computer.
+
+`tools/install-test.sh` does all of it with three virtual computers.
+
 ## Limits known today
 - Some computers accept only Microsoft's own systems under Secure Boot, or have a password on their start menu. There you have to change the setting once by hand.
 - Whether every BIOS accepts the phone as a keyboard in the first seconds has to be tried. Old ones are known to be picky.
+- An installed computer that starts the new way (UEFI) is found by the file name that every BIOS should look for. Some real ones are known to want an entry of their own. We will see that on the first ones.
 - Computers from before about 2012 start the old way (BIOS), later ones the new way (UEFI). The drive needs both.
 - Very old ones cannot start from USB at all, and those with a 32-bit processor need a kernel of their own. Neither is planned for the first version.
 - How many computers accept a phone as a drive has to be tried. Others have done it for years with Android, for example [phonestick](https://github.com/JinbaIttai/phonestick). [kintsugi-usb](https://github.com/jmagly/kintsugi-usb) shows the other way: a large stick that carries several agents and models itself.
@@ -113,14 +189,16 @@ Each one is finished when it has run and its result is written down.
 | | Step | Checked by | State |
 | --- | --- | --- | --- |
 | 1 | The phone shows a drive and turns into a network card | another computer sees both, the bytes on the drive are right | works: another computer sees drive, keyboard and network card after 5 seconds, all files are right, writing is refused |
-| 2 | A small system for computers: kernel, first program, locked disks, a report | a virtual computer, started in the old way, the new way and with Secure Boot on | works: three virtual computers, 13 to 15 seconds, the disks are the same before and after |
+| 2 | A small system for computers: kernel, first program, locked disks, a report | a virtual computer, started in the old way, the new way and with Secure Boot on | works: five virtual computers, the disks are the same before and after. The first report comes after 13 to 30 seconds |
+| 2a | Only a drive, for a picky BIOS, and everything again when BytesOS runs | a pretended picky BIOS, a virtual computer that gets nothing but the drive, and another real computer on the cable | works |
 | 2b | Starting without the BIOS menu: the file for Windows and Linux, the phone as a keyboard | a virtual computer first, then real ones of several makers | the phone presses keys, no BIOS has seen them yet |
 | 2c | BIOS settings: read all, copy, change one, change it back | the first Dell, HP or Lenovo we get | planned |
 | 2d | The same by looking at the screen | the virtual computer first, its BIOS has a menu too | planned |
-| 3 | Code, yes, and the way from home through the phone | a wrong code and a second computer are both refused | planned |
+| 3 | Code, yes, and the way from home through the phone | strangers, a second phone, another computer and somebody in between are refused; another BytesOS starts in the memory and has the same key | works with virtual computers, also with Secure Boot on |
 | 4 | The first real old computer | its disk has the same checksum before and after | planned |
 | 4b | Find a fault that we made on purpose, explain it, repair it, take the repair back | the virtual computer, with ten different faults | planned |
-| 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job | planned |
-| 6 | Its own network, rehearsal and handover | three starts without the phone, one after a power cut | planned |
+| 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job | works: 400 power cuts on a pretended disk, and three virtual computers whose power went in the middle of the work. The plug finished it, and they started from their own disk, also with Secure Boot on. Their other disk was as before |
+| 6 | Its own network, rehearsal and handover | three starts without the phone, one after a power cut | works with virtual computers: home finds it by its name, strangers hear nothing, a new system starts in its memory over the network, and it comes back after three power cuts. The rehearsal is not yet done by BytesOS itself |
+| 6b | Two places for a system on the disk, updates over the network | power cut at any moment of an update: the old one or the new one starts | planned |
 | 7 | The same on the first real old computer, then the phone is unplugged | it does its job for a week without help | planned |
 | 8 | A stick with a Wi-Fi adapter, for people without such a phone | a computer without the phone | planned |
