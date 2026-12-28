@@ -63,15 +63,27 @@ void in_kernel(u64 *s)                          // 15 registers, number, word, r
         restart();
 }
 
+u32 well;                                       // it came to its end as it should
 void restart(void)
 {
         static const struct where none;
-        print("restart\n");
+        static u32 once;                        // a fault in print() must not bring us here again and again
         asm volatile("cli");
+        if (!once++)
+                print("restart\n");
+#ifdef TRY
+        if (!well)                              // time to read what went wrong
+                for (u64 from = now(); now() - from < 40000000000;)     // 10 to 40 seconds
+                        asm volatile("pause");
+#endif
         out(0xcf9, 2);                          // the way most computers have
         out(0xcf9, 6);
         for (u32 i = 0; i < 1000000; i++)
-                in(0x80);
+                in(0x61);
+        if (in(0x64) != 0xff)
+                out(0x64, 0xfe);                // the old way, by the keyboard chip
+        for (u32 i = 0; i < 1000000; i++)
+                in(0x61);
         asm volatile("lidt %0; int3" :: "m"(none));     // the way every computer has: a fault without a table
         for (;;)
                 asm volatile("hlt");

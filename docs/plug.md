@@ -86,6 +86,19 @@ out/reach system KERNEL SYSTEM       # start another BytesOS there
 out/reach install sda out/plug.img   # put BytesOS on that disk, after a yes on the phone
 ```
 
+### The first try of our own kernel
+The drive also carries the [Bytes Kernel](kernel.md), to find out what a real old computer does with it. Nobody meets it by accident: without a key, BytesOS starts as always, and nothing waits.
+
+1. Choose the drive in the start menu of the computer, press nothing else, and **hold B down until the picture changes**. The loader looks at one key only, the first one. If the computer complains about a stuck key, tap it quickly instead.
+2. The logo comes, below it the outline of a button, and in the lower half what the kernel has to say.
+3. Space, Enter or a click fills the button, and a line counts how often it was pressed. That is the whole test of keyboard and touchpad.
+4. **Take a photo of the text.** It is the only report: a real old computer rarely has a serial port.
+5. Esc ends it, or 60 seconds do. Then the computer starts again.
+
+If it goes wrong, the text begins with FAULT and stays for a while before the computer starts again. If it cannot start at all, the computer starts again after ten seconds. If nothing moves any more, hold the power button for ten seconds. This kernel has no code for disks, so it cannot change one.
+
+With Secure Boot on it cannot start, because it is not signed. Then a line says so, and BytesOS starts after five seconds. `tools/first-try-test.sh` does all of this in five virtual computers. **No real computer has started it yet.**
+
 ## The computer takes over
 The phone is the loader, not a part of the computer. It stays plugged in until the computer has shown that it does not need it.
 

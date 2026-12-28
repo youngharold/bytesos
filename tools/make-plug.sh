@@ -53,8 +53,14 @@ mkdir -p "$w/files/EFI/BOOT" "$w/files/EFI/debian"
 cp "$pc/usr/lib/shim/shimx64.efi.signed" "$w/files/EFI/BOOT/BOOTX64.EFI"
 cp "$pc/usr/lib/shim/mmx64.efi.signed" "$w/files/EFI/BOOT/mmx64.efi"
 cp "$pc/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed" "$w/files/EFI/BOOT/grubx64.efi"
+# The menu has two entries, but nobody sees it unless one fails, and nothing waits: BytesOS
+# starts at once. Only a B that was tapped before chooses the second one, the first try of our
+# own kernel, see docs/kernel.md. An Esc that is left from the start menu of the computer would show the menu
+# and wait for ever, so Esc means BytesOS as well.
+cp /w/build/plug/first-try/kernel.efi "$w/files/plug/bytes-kernel"
 cat >"$w/files/EFI/debian/grub.cfg" <<'CFG'
 set timeout=0
+set timeout_style=hidden
 set gfxpayload=keep
 if [ "$grub_platform" = pc ]; then
     if cpuid -l; then true; else
@@ -65,11 +71,34 @@ if [ "$grub_platform" = pc ]; then
     fi
 fi
 search --no-floppy --fs-uuid --set=root 4279-5465
-echo "BytesOS starts. This can take a minute from a slow port."
-linux /plug/kernel quiet loglevel=3 consoleblank=0 panic=30 oops=panic PLUGARGS
-initrd /plug/system
-boot
+function bytesos {
+    echo "BytesOS starts. This can take a minute from a slow port."
+    linux /plug/kernel quiet loglevel=3 consoleblank=0 panic=30 oops=panic PLUGARGS
+    initrd /plug/system
+    boot
+}
+menuentry "BytesOS" --hotkey=ESCAPE { bytesos; }
+if [ "$lockdown" = y ]; then
+    menuentry "Bytes Kernel (first try), only without Secure Boot" --hotkey=b {
+        echo "The Bytes Kernel cannot start while Secure Boot is on, it is not signed."
+        sleep 5
+        bytesos
+    }
+else
+    menuentry "Bytes Kernel (first try)" --hotkey=b {
+        if [ "$grub_platform" = efi ]; then
+            chainloader /plug/bytes-kernel
+        else
+            set gfxpayload=1024x768x32,1024x768x24,1024x768x16,800x600x32,800x600x24,800x600x16,640x480x32,640x480x24,640x480x16,auto
+            linux /plug/bytes-kernel
+        fi
+        boot
+        sleep 10    # it could not start here
+        reboot
+    }
+fi
 CFG
+sed -i "s/ESCAPE/$(printf '\033')/" "$w/files/EFI/debian/grub.cfg"
 sed -i "s/ PLUGARGS/${PLUG_ARGS:+ $PLUG_ARGS}/" "$w/files/EFI/debian/grub.cfg"
 cat >"$w/files/README.txt" <<'TXT'
 BytesOS, the plug
@@ -97,7 +126,7 @@ search --no-floppy --fs-uuid --set=root 4279-5465
 configfile /EFI/debian/grub.cfg
 CFG
 grub-mkimage -O i386-pc -d "$pc/usr/lib/grub/i386-pc" -p /EFI/debian -c "$w/early.cfg" -o "$w/core" \
-    biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm cpuid test sleep halt
+    biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm cpuid test sleep halt reboot
 python3 - "$w" "$pc/usr/lib/grub/i386-pc/boot.img" <<'PY'
 import struct, sys
 w, boot = sys.argv[1:]
