@@ -14,8 +14,8 @@ static u64 half_tenth(void)                     // how many ticks in 50 ms, by t
         out(0x42, 59659 & 255);                 // it counts 1193182 times in a second
         out(0x42, 59659 >> 8);
         u64 from = now();
-        for (u32 i = 0; !(in(0x61) & 0x20); i++)
-                if (i == 1000000)
+        while (!(in(0x61) & 0x20))
+                if (now() - from > 1UL << 30)   // a quarter of a second on the fastest processor: it does not run
                         return 0;
         return now() - from;
 }

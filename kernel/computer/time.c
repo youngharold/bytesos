@@ -116,7 +116,14 @@ void time_on(u64 ticks)                         // so many of our clock in 50 ms
         alarm_speed = (u64)(~0U - look(0x390)) * 1024 / 10000;
         set(0x380, 0);
         set(0x320, ALARM);
-        if (!alarm_speed) {
+        in_time = 0;                            // and does it call us?
+        if (alarm_speed)
+                alarm(now_us() + 1000);
+        asm volatile("sti");
+        for (from = now_us(); alarm_speed && !*(volatile u32 *)&in_time && now_us() < from + 100000;)
+                asm volatile("pause");
+        asm volatile("cli");
+        if (!in_time) {
                 print("NO ALARM IN THIS PROCESSOR\n");
                 restart();
         }

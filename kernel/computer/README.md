@@ -9,7 +9,7 @@ You need clang, or GCC on a computer with such a processor, and python3. For the
 
 1. `PRESS=4 ./build.sh` makes `out/kernel.efi`, about 1.5 MB, almost all of it the logo. The same file starts both ways.
 2. `./run.sh` starts it by UEFI, `OLD=1 ./run.sh` by an old BIOS. The log is `out/run.txt`. With `PICTURE_AT=6` the screen after 6 seconds is `out/run.ppm`. `KEYS="sendkey spc"` types on its keyboard.
-3. `./test.sh` does everything at once in about a minute: 90 checks in 21 virtual computers.
+3. `./test.sh` does everything at once in about a minute: 95 checks in 23 virtual computers.
 
 There is no linker for this processor on many machines, so [efi.py](efi.py) puts the compiled parts together, 99 lines.
 
@@ -19,6 +19,9 @@ There is no linker for this processor on many machines, so [efi.py](efi.py) puts
 | UEFI | the firmware starts us as one of its programs, [main.c](main.c) |
 | An old BIOS | a loader puts us into the memory and jumps to [old-start.S](old-start.S). Its table says where the screen is. The file has the documented head that every loader for old computers knows (the "boot protocol" of Linux, 32 bits), so GRUB starts it with the command `linux`. We measure the clock with the oldest timer there is. On a processor with only 32 bits the computer starts again without a word |
 
+## On a real computer
+[The plug](../../docs/plug.md#the-first-try-of-our-own-kernel) carries this kernel, built with `TRY=1`: it runs for 60 seconds instead of 5, and what it writes into the log is on the lower half of the screen as well. This is the only version of BytesOS that shows more than the logo, because there is no other way to hear from an old computer. Tap B while the plug starts.
+
 ## Keys and mouse
 [keys.c](keys.c) speaks with the old keyboard chip (i8042). Built-in keyboards of laptops hang on it, and most of their touchpads, which speak like a simple mouse. Space or Enter is a finger on the button, so is a click on it. Esc ends everything. Most firmware lets a USB keyboard look like an old one only until we send it away, so USB comes later. Where the chip does not call us, we look every 10 ms.
 
@@ -26,7 +29,7 @@ There is no linker for this processor on many machines, so [efi.py](efi.py) puts
 | | |
 | --- | --- |
 | Clock | many processors before about 2008 change the speed of their clock, or do not promise that it is even. Then we use the clock of the firmware (ACPI, 3.58 MHz) |
-| Map with five levels | when the firmware uses one, we keep the five levels |
+| Map with five levels | when the firmware uses one, we keep the five levels. Tried with a start of our own that switches them on, because the virtual firmware uses four |
 | Processor cannot mark data | then "nothing in here is ever run" does not count. The check of the programs is the first wall, it does not need that |
 | Screen | from 640 x 400 on, 2, 3 or 4 bytes for a dot. The logo gets smaller, the button moves up |
 | Memory | tried with 64 MB (old BIOS) and 128 MB (UEFI) |
