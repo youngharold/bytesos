@@ -103,14 +103,23 @@ func TestPages(t *testing.T) {
 				{"Network", "the plug, cable (e1000e), Wi-Fi chip 8086:0085"}, {"Battery", "81 %, holds 55 % of what it did when new"},
 				{"AI on it", "room for a model of 5.0 GB, roughly 2.1 word pieces a second (estimated)"}}}
 			s.open(visit{page: "plug"})
-			s.door, s.learned = &Way{Code: "4821"}, true
+			s.door, s.learned = &Way{Code: "482 113"}, true
 			return s
 		},
 		"plug-open": func() *Screen {
 			s := sample(false)
 			s.plug = Plug{Ready: true, Card: "plug0", Heard: true}
 			s.computer = &Computer{Locked: true, Rows: [][2]string{{"Computer", "Dell Latitude E6430, BIOS from 2013"}}}
-			s.door = &Way{Code: "4821", stop: func() {}}
+			s.door = &Way{Code: "482 113", stop: func() {}}
+			s.open(visit{page: "plug"})
+			return s
+		},
+		"plug-erase": func() *Screen {
+			s := sample(false)
+			s.plug = Plug{Ready: true, Card: "plug0", Heard: true}
+			s.computer = &Computer{Locked: true, raw: []byte(`{"disks":[{"name":"sda","model":"HGST HTS7250","gb":250,"kind":"hard disk","contents":"Windows, start area or FAT"}]}`)}
+			s.reading = &Wish{Disk: "sda", Model: "HGST HTS7250", GB: 250}
+			s.door = &Way{Code: "482 113", stop: func() {}, wish: s.reading}
 			s.open(visit{page: "plug"})
 			return s
 		},

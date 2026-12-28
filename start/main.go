@@ -284,6 +284,10 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 				s.way = s.way[:1]
 			}
 			s.own = readOwn("/")
+			if q := s.door.asks(); q != nil && q != s.told {
+				last, s.resting, s.told = time.Now(), false, q
+				s.way = []visit{{page: "home"}, {page: "plug"}}
+			}
 			before := s.plug
 			if s.plug = readPlug("/"); s.plug.Card != before.Card || s.plug.Off != before.Off {
 				s.switching = time.Time{}
@@ -295,6 +299,9 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 				if before.Card != "" {
 					s.door.forget()
 				}
+			} else if !s.gone.IsZero() && time.Since(s.gone) > 2*time.Minute { // not the change to another BytesOS
+				s.gone = time.Time{}
+				s.door.forget()
 			} else if !finding {
 				finding = true
 				go func(card string) {
@@ -317,9 +324,10 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 					continue
 				}
 				log.Print("the computer is gone")
+				s.gone = time.Now()
 				os.Remove(onCable)
 			} else {
-				missed = 0
+				missed, s.gone = 0, time.Time{}
 				if s.computer == nil {
 					log.Print("a computer runs BytesOS")
 					s.learn(o)

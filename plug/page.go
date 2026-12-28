@@ -26,6 +26,9 @@ func rows(r Report) (all [][2]string) {
 		mem += fmt.Sprintf(", reads %.1f GB in a second", r.ReadGBs)
 	}
 	add("Memory", "%s", mem)
+	if r.Own != "" {
+		add("BytesOS", "is installed on this computer, on %s", r.Own)
+	}
 	if len(r.Disks) == 0 {
 		add("Disks", "none found")
 	}
@@ -81,7 +84,7 @@ func rows(r Report) (all [][2]string) {
 }
 
 // page is what the computer's own screen shows, 80 letters wide
-func page(r Report, done, met bool, code string) string {
+func page(r Report, done, met bool, code, doing string) string {
 	var b strings.Builder
 	b.WriteString("\n  \x1b[1;35mBytesOS\x1b[0m\n\n")
 	if !done {
@@ -105,9 +108,14 @@ func page(r Report, done, met bool, code string) string {
 		}
 	}
 	b.WriteString("\n")
-	if r.Locked {
+	switch {
+	case doing != "":
+		b.WriteString("  \x1b[1;35mHome puts BytesOS on the disk " + doing + ". Please leave it switched on.\x1b[0m\n")
+	case r.Locked && r.Changed != "":
+		b.WriteString("  The disk " + r.Changed + " was changed. All disks are locked again.\n")
+	case r.Locked:
 		b.WriteString("  All disks are locked. Nothing on them was changed.\n")
-	} else {
+	default:
 		b.WriteString("  A DISK COULD NOT BE LOCKED. Nothing was written to it, but take care.\n")
 	}
 	if met {

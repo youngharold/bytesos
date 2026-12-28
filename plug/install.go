@@ -1,0 +1,213 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+)
+
+// Installing puts the same bytes on a disk from which the plug starts a
+// computer, so whatever started from the plug starts from the disk as well.
+// Behind them is a part for what this computer keeps for itself.
+//
+// The first sector of the disk is the switch. It is cleared before anything
+// else and written last, when everything behind it was read back and is right.
+// A power cut in between leaves a disk that does not start at all, and the plug
+// can do the job again. It never leaves half a system.
+
+const (
+	sector     = 512
+	firstPart  = 2048 // where the part with the system begins, as on the plug
+	recordRoom = 1 << 20
+	smallest   = 1 << 30
+	markAt     = 0x1b8
+	tableAt    = 0x1be
+)
+
+var mark = []byte("BYTS")
+
+type disk interface {
+	io.ReaderAt
+	io.WriterAt
+	Sync() error
+	// Forget makes the next reading come from the disk and not from memory
+	Forget() error
+}
+
+// Own is what an installed computer keeps: who it is, and whom it obeys.
+type Own struct {
+	Key  string `json:"key"`
+	Home string `json:"home"`
+}
+
+func install(d disk, size int64, image io.ReaderAt, length int64, own Own) error {
+	first := make([]byte, sector)
+	if _, err := image.ReadAt(first, 0); err != nil {
+		return err
+	}
+	parts, err := partitions(first)
+	if err != nil || len(parts) != 1 || parts[0].from != firstPart || (parts[0].from+parts[0].sectors)*sector != length {
+		return errors.New("that is no drive of BytesOS")
+	}
+	if size < smallest {
+		return errors.New("the disk is too small")
+	}
+	clearAt := func(at, n int64) error { _, err := d.WriteAt(make([]byte, n), at); return err }
+	// The old table has a copy at the end of the disk
+	if err := errors.Join(clearAt(0, sector), d.Sync(), clearAt(sector, 33*sector), clearAt(size-33*sector, 33*sector)); err != nil {
+		return err
+	}
+	b := make([]byte, 1<<20)
+	each := func(do func(at int64, b []byte) error) error {
+		for at := int64(sector); at < length; at += int64(len(b)) {
+			c := b[:min(int64(len(b)), length-at)]
+			if _, err := image.ReadAt(c, at); err != nil && err != io.EOF {
+				return err
+			}
+			if err := do(at, c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := each(func(at int64, b []byte) error { _, err := d.WriteAt(b, at); return err }); err != nil {
+		return err
+	}
+	keep := (length + 1<<20 - 1) >> 20 << 20
+	if err := errors.Join(clearAt(keep, recordRoom), putOwn(d, keep, own), d.Sync(), d.Forget()); err != nil {
+		return err
+	}
+	c := make([]byte, len(b))
+	if err := each(func(at int64, b []byte) error {
+		if _, err := d.ReadAt(c[:len(b)], at); err != nil {
+			return err
+		}
+		if !bytes.Equal(b, c[:len(b)]) {
+			return fmt.Errorf("the disk gives back something else near byte %d", at)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if got, err := getOwn(d, keep); err != nil || got != own {
+		return fmt.Errorf("the disk does not keep the key: %v", err)
+	}
+	// 0xef: a disk that starts a computer the new way needs this type
+	first[tableAt+4] = 0xef
+	rest := min((size-keep)/sector, 1<<32-1)
+	p := first[tableAt+16:]
+	copy(p, []byte{0, 0xfe, 0xff, 0xff, 0xda, 0xfe, 0xff, 0xff})
+	binary.LittleEndian.PutUint32(p[8:], uint32(keep/sector))
+	binary.LittleEndian.PutUint32(p[12:], uint32(rest))
+	if _, err := d.WriteAt(first, 0); err != nil {
+		return err
+	}
+	if err := errors.Join(d.Sync(), d.Forget()); err != nil {
+		return err
+	}
+	if _, err := d.ReadAt(c[:sector], 0); err != nil || !bytes.Equal(c[:sector], first) {
+		return fmt.Errorf("the disk does not keep its first sector: %v", err)
+	}
+	return nil
+}
+
+type part struct {
+	kind          byte
+	from, sectors int64
+}
+
+// partitions reads the table in the first sector of a disk of ours
+func partitions(first []byte) (all []part, err error) {
+	if len(first) != sector || first[510] != 0x55 || first[511] != 0xaa || !bytes.Equal(first[markAt:markAt+4], mark) {
+		return nil, errors.New("not one of ours")
+	}
+	for i := range 4 {
+		e := first[tableAt+16*i:]
+		if e[4] != 0 {
+			all = append(all, part{e[4], int64(binary.LittleEndian.Uint32(e[8:])), int64(binary.LittleEndian.Uint32(e[12:]))})
+		}
+	}
+	return all, nil
+}
+
+// ownOf says who this computer is, when BytesOS is installed on the disk.
+func ownOf(d io.ReaderAt) (Own, error) {
+	first := make([]byte, sector)
+	if _, err := d.ReadAt(first, 0); err != nil {
+		return Own{}, err
+	}
+	parts, err := partitions(first)
+	if err != nil {
+		return Own{}, err
+	}
+	if len(parts) != 2 || parts[1].kind != 0xda {
+		return Own{}, errors.New("nothing is installed there")
+	}
+	return getOwn(d, parts[1].from*sector)
+}
+
+// What a computer keeps is written into one of two places, in turns. A power cut
+// can only hit the one that is not in use.
+const place = 64 << 10
+
+var recordMark = []byte("BytesOS own 1\n\x00\x00")
+
+func putOwn(d disk, at int64, own Own) error {
+	_, turn, _ := latest(d, at)
+	turn++
+	j, err := json.Marshal(own)
+	if err != nil {
+		return err
+	}
+	b := append([]byte(nil), recordMark...)
+	b = binary.LittleEndian.AppendUint64(b, turn)
+	b = binary.LittleEndian.AppendUint32(b, uint32(len(j)))
+	b = append(b, j...)
+	s := sha256.Sum256(b)
+	b = append(b, s[:]...)
+	b = append(b, make([]byte, (sector-len(b)%sector)%sector)...)
+	if len(b) > place {
+		return errors.New("too much to keep")
+	}
+	if _, err := d.WriteAt(b, at+int64(turn%2)*place); err != nil {
+		return err
+	}
+	return d.Sync()
+}
+
+func getOwn(d io.ReaderAt, at int64) (own Own, err error) {
+	j, turn, err := latest(d, at)
+	if err != nil {
+		return own, err
+	}
+	if turn == 0 {
+		return own, errors.New("nothing is kept there")
+	}
+	return own, json.Unmarshal(j, &own)
+}
+
+func latest(d io.ReaderAt, at int64) (j []byte, turn uint64, err error) {
+	for i := range int64(2) {
+		b := make([]byte, place)
+		if _, e := d.ReadAt(b, at+i*place); e != nil {
+			err = e
+			continue
+		}
+		h := len(recordMark)
+		n := int(binary.LittleEndian.Uint32(b[h+8:]))
+		if !bytes.HasPrefix(b, recordMark) || n < 0 || h+12+n+32 > len(b) {
+			continue
+		}
+		if s := sha256.Sum256(b[:h+12+n]); !bytes.Equal(s[:], b[h+12+n:h+12+n+32]) {
+			continue
+		}
+		if t := binary.LittleEndian.Uint64(b[h:]); t > turn {
+			j, turn = b[h+12:h+12+n], t
+		}
+	}
+	return
+}

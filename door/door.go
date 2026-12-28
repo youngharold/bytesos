@@ -3,12 +3,12 @@
 // Package door is how the devices of a house talk to each other when more than
 // a report is at stake. Every device has a key of its own and no other proof.
 // Two that know each other's keys can talk, nobody else can, and nobody on the
-// way can listen. Two that do not know each other yet show a person the same
-// code.
+// way can listen.
 package door
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -20,6 +20,8 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -49,7 +51,12 @@ func Load(file string) (ed25519.PrivateKey, error) {
 		return nil, err
 	}
 	// In one step: half a key would lock this device out for good
-	if err := os.WriteFile(file+".new", []byte(base64.RawURLEncoding.EncodeToString(key.Seed())+"\n"), 0o600); err != nil {
+	f, err := os.OpenFile(file+".new", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	_, err = fmt.Fprintln(f, base64.RawURLEncoding.EncodeToString(key.Seed()))
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return nil, err
 	}
 	return key, os.Rename(file+".new", file)
@@ -66,21 +73,63 @@ func Known(name string) func(ed25519.PublicKey) bool {
 	return func(k ed25519.PublicKey) bool { return name != "" && Name(k) == name }
 }
 
-// Code is what both sides show a person who should say whether these two mean
-// each other.
-func Code(one, other ed25519.PublicKey) string {
-	if bytes.Compare(one, other) > 0 {
-		one, other = other, one
-	}
+// Two devices that do not know each other yet show a person the same code. With
+// the keys alone, somebody in between could try keys of their own until the code
+// fits, which takes a tenth of a second. So the computer first commits itself to
+// a random number, then the phone says one of its own, and only then the
+// computer shows what it had. Whoever is in between has one chance in a million
+// each time, and cannot try in secret.
+
+// Random is what each side adds to the code.
+func Random() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func digest(what string, computer, phone ed25519.PublicKey, more ...string) []byte {
 	h := sha256.New()
-	h.Write([]byte("BytesOS code\n"))
-	h.Write(one)
-	h.Write(other)
-	return fmt.Sprintf("%04d", binary.BigEndian.Uint64(h.Sum(nil))%10000)
+	fmt.Fprintf(h, "BytesOS %s\n%s\n%s\n", what, Name(computer), Name(phone))
+	for _, m := range more {
+		fmt.Fprintf(h, "%d %s\n", len(m), m)
+	}
+	return h.Sum(nil)
+}
+
+// Commit is what the computer says before it knows the phone's number.
+func Commit(computer, phone ed25519.PublicKey, own string) string {
+	return base64.RawURLEncoding.EncodeToString(digest("commitment", computer, phone, own))
+}
+
+// Code is what both sides show: six digits.
+func Code(computer, phone ed25519.PublicKey, own, other string) string {
+	n := binary.BigEndian.Uint64(digest("code", computer, phone, own, other)) % 1e6
+	return fmt.Sprintf("%03d %03d", n/1000, n%1000)
+}
+
+// Straight is a client that goes to the device at the other end and nowhere
+// else, whatever that one answers.
+func Straight(dial func(ctx context.Context) (net.Conn, error)) *http.Client {
+	return &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("it sends us elsewhere") },
+		Transport:     Transport(dial),
+	}
+}
+
+// Transport is the way to that one device
+func Transport(dial func(ctx context.Context) (net.Conn, error)) *http.Transport {
+	return &http.Transport{
+		Proxy: nil, DisableCompression: true, IdleConnTimeout: 20 * time.Second, MaxResponseHeaderBytes: 8 << 10,
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("only through the door")
+		},
+		DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
+	}
 }
 
 // Config is for both ends. may is asked about the key of the other one, before
-// a single byte goes through.
+// a single byte goes through. It must only compare: at that moment the other one
+// has not yet proved that the key belongs to it.
 func Config(key ed25519.PrivateKey, may func(ed25519.PublicKey) bool) (*tls.Config, error) {
 	// Nobody looks at the dates: an old computer often does not know the year
 	t := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "BytesOS"},

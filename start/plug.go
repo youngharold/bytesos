@@ -182,19 +182,44 @@ func readComputer(r io.Reader) (*Computer, error) {
 	}
 	for i := range c.Rows {
 		for k := range c.Rows[i] {
-			t := strings.Map(func(r rune) rune {
-				if unicode.IsPrint(r) {
-					return r
-				}
-				return ' '
-			}, c.Rows[i][k])
-			if len(t) > 300 {
-				t = strings.ToValidUTF8(t[:300], "")
-			}
-			c.Rows[i][k] = t
+			c.Rows[i][k] = printable(c.Rows[i][k])
 		}
 	}
 	return c, nil
+}
+
+func printable(t string) string {
+	t = strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return ' '
+	}, t)
+	if len(t) > 300 {
+		t = strings.ToValidUTF8(t[:300], "")
+	}
+	return t
+}
+
+// disk says what the computer itself told about the disk that home asks for.
+func (c *Computer) disk(w *Wish) (is, on string) {
+	var r struct {
+		Disks []struct {
+			Name, Model, Kind, Contents string
+			GB                          int
+		}
+	}
+	json.Unmarshal(c.raw, &r)
+	for _, d := range r.Disks {
+		if d.Name == w.Disk && d.Model == w.Model && d.GB == w.GB {
+			is, on = printable(fmt.Sprintf("%d GB %s, %s (%s)", d.GB, d.Kind, d.Model, d.Name)), printable(d.Contents)
+			if on == "" {
+				on = "nothing that I know"
+			}
+			return
+		}
+	}
+	return "", ""
 }
 
 // command starts one of the system's own programs, which goes on by itself.
@@ -306,6 +331,21 @@ func (s *Screen) plugPage(c *canvas) {
 	}
 	moving := !s.switching.IsZero() && s.now.Sub(s.switching) < 6*time.Second
 	switch {
+	case s.computer != nil && s.door.asks() != nil && s.door.asks() == s.reading:
+		w := s.reading
+		y = s.head(c, "Erase this disk?", "home asks", paint["down"]) + 120
+		is, on := s.computer.disk(w)
+		if is == "" {
+			write(white, "Home asks for a disk that this computer does not have.")
+			s.second(c, "Close", func(*Screen) { w.say(false) })
+			return
+		}
+		write(white, "Home wants to put BytesOS on "+is+".")
+		write(white, "On it now: "+on+".")
+		write(paint["down"], "Everything on this disk will be gone for good.")
+		// Not where the finger was that opened this page
+		button("Yes, erase it", func(*Screen) { w.say(true) })
+		s.second(c, "No, leave it", func(*Screen) { w.say(false) })
 	case s.computer != nil:
 		k, say := paint["ok"], "disks locked"
 		if !s.computer.Locked {
@@ -324,7 +364,7 @@ func (s *Screen) plugPage(c *canvas) {
 			}
 			y += 10
 		}
-		code, open := s.door.state()
+		code, who, open := s.door.state()
 		note := ""
 		if s.learned {
 			note = "Noted for the next one like it. Nothing is sent."
@@ -335,13 +375,15 @@ func (s *Screen) plugPage(c *canvas) {
 		c.text("small", margin, c.h-pick(c.w < c.h, 520, 340), grey, c.cut("small", note, wide))
 		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
 		switch {
+		case s.door.asks() != nil:
+			s.second(c, "Home asks about a disk", func(s *Screen) { s.reading = s.door.asks() })
 		case open:
 			s.second(c, "Close the door", func(s *Screen) { s.door.forget() })
 		case code != "":
 			s.second(c, "It shows "+code+" too: let home in", func(s *Screen) {
 				at, err := atHome(s.plug.Card)
 				if err == nil {
-					err = s.door.open(at, code)
+					err = s.door.open(at, who)
 				}
 				if err != nil {
 					log.Print("door: ", err)
@@ -411,6 +453,10 @@ func (s *Screen) plugPage(c *canvas) {
 			write(white, "3. Switch it on. If a menu shows, choose BytesOS.")
 		}
 		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
+		if _, _, open := s.door.state(); open { // it was here a moment ago
+			s.second(c, "Close the door", func(s *Screen) { s.door.forget() })
+			return
+		}
 		s.change(c, "I am not in its menu", "alone")
 	}
 }

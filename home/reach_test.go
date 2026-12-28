@@ -1,0 +1,107 @@
+package main
+
+import (
+	"compress/gzip"
+	"crypto/ed25519"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"bytesos/door"
+)
+
+func TestReach(t *testing.T) {
+	dir := t.TempDir()
+	load := func(n string) ed25519.PrivateKey {
+		k, err := door.Load(filepath.Join(dir, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	home, phone := load("home"), load("phone-key")
+	reached := false
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer other.Close()
+	conf, _ := door.Config(phone, door.Known(door.Name(door.Public(home))))
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	s := &http.Server{TLSConfig: conf, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/hello":
+			io.WriteString(w, "BytesOS\n")
+		case "/log":
+			http.Redirect(w, r, other.URL+"/admin", 302)
+		case "/report":
+			io.WriteString(w, `{"disks":[{"name":"sda","model":"HGST","gb":250,"kind":"hard disk","contents":"Windows"}]}`)
+		case "/machine":
+			z := gzip.NewWriter(w)
+			io.WriteString(z, "all of it")
+			if len(got) > 0 {
+				z.Close()
+			}
+		case "/wish", "/disk":
+			b, _ := io.ReadAll(r.Body)
+			q := r.URL.Query()
+			got = append(got, r.Method+r.URL.Path+" "+q.Get("disk")+" "+q.Get("model")+" "+q.Get("gb")+" "+string(b))
+		}
+	})}
+	go s.ServeTLS(l, "", "")
+	defer s.Close()
+	key := filepath.Join(dir, "home")
+	do := func(phone string, what ...string) (string, error) {
+		var b strings.Builder
+		err := run(&b, l.Addr().String(), phone, key, what)
+		return b.String(), err
+	}
+	name := door.Name(door.Public(phone))
+	if _, err := do("", "hello"); err == nil || !strings.Contains(err.Error(), "-phone "+name+" once") {
+		t.Error("the first time: ", err)
+	}
+	if _, err := do(door.Name(door.Public(home)), "hello"); err == nil {
+		t.Error("took another phone")
+	}
+	if _, err := os.Stat(key + ".phone"); err == nil {
+		t.Error("remembers one that was never there")
+	}
+	if o, err := do(name, "hello"); err != nil || o != "BytesOS\n" {
+		t.Error(o, err)
+	}
+	if o, err := do("", "hello"); err != nil || o != "BytesOS\n" {
+		t.Error("does not remember it: ", o, err)
+	}
+	if _, err := do("", "log"); err == nil || reached {
+		t.Error("goes where it is sent: ", err)
+	}
+	file := filepath.Join(dir, "m.tgz")
+	if _, err := do("", "machine", file); err == nil {
+		t.Error("half a description")
+	}
+	if all, _ := filepath.Glob(file + "*"); len(all) > 0 {
+		t.Error("and it is kept: ", all)
+	}
+	image := filepath.Join(dir, "plug.img")
+	os.WriteFile(image, []byte("BYTES"), 0o600)
+	if _, err := do("", "install", "sdb", image); err == nil || len(got) > 0 {
+		t.Error("a disk that is not there: ", got, err)
+	}
+	if _, err := do("", "install", "sda", image); err != nil || len(got) != 2 || got[0] != "POST/wish sda HGST 250 " || got[1] != "PUT/disk sda HGST 250 BYTES" {
+		t.Errorf("%q %v", got, err)
+	}
+	if _, err := do("", "machine", file); err != nil {
+		t.Error(err)
+	}
+	var b strings.Builder
+	letters{&b}.Write([]byte("a\x1b]0;x\ab\n\tä"))
+	if b.String() != "a?]0;x?b\n\tä" {
+		t.Errorf("%q", b.String())
+	}
+}

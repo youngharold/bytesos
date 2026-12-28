@@ -128,7 +128,7 @@ func TestLook(t *testing.T) {
 		t.Errorf("%+v %+v", r.Battery, r.Network)
 	}
 	r.ReadGBs = 17.3
-	p := strings.NewReplacer("\x1b[1;35m", "", "\x1b[0m", "").Replace(page(r, true, true, "4821"))
+	p := strings.NewReplacer("\x1b[1;35m", "", "\x1b[0m", "").Replace(page(r, true, true, "482 113", ""))
 	for _, l := range strings.Split(p, "\n") {
 		if len(l) > 80 {
 			t.Errorf("wider than 80: %q", l)
@@ -139,7 +139,18 @@ func TestLook(t *testing.T) {
 	}
 	t.Log(p)
 	put("sys/block/sda/ro", "0")
-	if r = look(root); r.Locked || !strings.Contains(page(r, true, false, "4821"), "NOT LOCKED") {
+	if !strings.Contains(p, "482 113") {
+		t.Error("the code is not on the screen")
+	}
+	if p := page(r, true, true, "", "sda"); !strings.Contains(p, "on the disk sda") || strings.Contains(p, "Nothing on them was changed") {
+		t.Error("does not say what happens to the disk: ", p)
+	}
+	did := r
+	did.Changed = "sda"
+	if p := page(did, true, true, "", ""); r.Locked && !strings.Contains(p, "sda was changed") || strings.Contains(p, "Nothing on them was changed") {
+		t.Error("says that nothing was changed: ", p)
+	}
+	if r = look(root); r.Locked || !strings.Contains(page(r, true, false, "482 113", ""), "NOT LOCKED") {
 		t.Error("an open disk is not reported")
 	}
 }

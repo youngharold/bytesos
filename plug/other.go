@@ -5,6 +5,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -64,6 +65,21 @@ func pretend(card, file string) error {
 		fmt.Printf("a new system has arrived: %d and %d bytes\n", k.Size(), s.Size())
 		return nil
 	}}
+	// Its disk is a file that is gone afterwards
+	d.onDisk = func(name, model string, gb int, do func(d disk, size int64) error) error {
+		f, err := os.CreateTemp("", "pretended-disk")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(f.Name())
+		defer f.Close()
+		if err := errors.Join(f.Truncate(smallest), do(paper{f}, smallest)); err != nil {
+			return err
+		}
+		own, err := ownOf(f)
+		fmt.Printf("BytesOS is on %s, %s, %d GB, and obeys %.6s\n", name, model, gb, own.Home)
+		return err
+	}
 	d.seen = func() { fmt.Println("the code is", d.code()) }
 	log := func() []byte { return []byte("pretended\n") }
 	return serve(card, report, all, func() { fmt.Println("the phone has read the report") }, func(own *net.IPAddr, end <-chan bool) {
@@ -72,3 +88,7 @@ func pretend(card, file string) error {
 }
 
 func health(string) (wear, bool) { return wear{}, false }
+
+type paper struct{ *os.File }
+
+func (paper) Forget() error { return nil }

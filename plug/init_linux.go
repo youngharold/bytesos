@@ -64,7 +64,7 @@ func main() {
 			fmt.Fprint(screen, "\x1b]PDb07cf0\x1b[H\x1b[2J\x1b[?25l"+strings.ReplaceAll(s, "\n", "\r\n"))
 		}
 	}
-	show(page(Report{}, false, false, ""))
+	show(page(Report{}, false, false, "", ""))
 
 	h := newHardware()
 	h.settle(12 * time.Second)
@@ -82,7 +82,8 @@ func main() {
 		default:
 		}
 	}
-	d := &doorway{root: "/", next: startNext, seen: fresh}
+	h.redraw = fresh
+	d := &doorway{root: "/", next: startNext, seen: fresh, onDisk: h.onDisk}
 	if _, k, err := ed25519.GenerateKey(rand.Reader); err == nil { // another one at every start
 		d.key = k
 	}
@@ -96,11 +97,15 @@ func main() {
 		r := look("/")
 		r.ReadGBs = memorySpeed(r.MemoryMB)
 		r.Locked = r.Locked && h.refuse() == nil
+		r.Own, _ = installed()
+		if o := h.did.Load(); o != nil {
+			r.Changed = *o
+		}
 		b := forPhone(r)
 		if now.Swap(&b) == nil {
 			close(ready)
 		}
-		show(page(r, true, met.Load(), d.code()))
+		show(page(r, true, met.Load(), d.code(), h.doing()))
 		tell(append(b, '\n'))
 	wait:
 		for {
@@ -114,11 +119,11 @@ func main() {
 				case 'r':
 					leave(syscall.LINUX_REBOOT_CMD_RESTART)
 				case 'l':
-					show(page(Report{}, false, false, ""))
+					show(page(Report{}, false, false, "", ""))
 					break wait
 				}
 			case <-first:
-				show(page(r, true, met.Load(), d.code()))
+				show(page(r, true, met.Load(), d.code(), h.doing()))
 			case <-h.changed:
 				h.settle(3 * time.Second)
 				break wait
@@ -230,7 +235,11 @@ func startNext(kernel, system string) error {
 }
 
 func leave(how int) {
-	syscall.Reboot(how)
+	err := syscall.Reboot(how)
+	if how == rebootKexec { // it goes on as it was
+		note("the new system does not start: %v", err)
+		return
+	}
 	select {}
 }
 
@@ -275,6 +284,9 @@ type hardware struct {
 	last    time.Time // when something new was seen
 	changed chan bool
 	quiet   bool
+	opened  atomic.Pointer[string] // the one disk that may be written now
+	did     atomic.Pointer[string] // the last one that was
+	redraw  func()
 }
 
 func newHardware() *hardware {
@@ -432,11 +444,19 @@ func (h *hardware) load(name string) {
 	}
 }
 
+// doing says which disk is being written.
+func (h *hardware) doing() string {
+	if o := h.opened.Load(); o != nil {
+		return *o
+	}
+	return ""
+}
+
 // lock makes every disk read only in the kernel itself
 func (h *hardware) lock() {
 	all, _ := os.ReadDir("/sys/block")
 	for _, e := range all {
-		if text("/sys/block", e.Name(), "ro") == "1" {
+		if o := h.opened.Load(); o != nil && *o == e.Name() || text("/sys/block", e.Name(), "ro") == "1" {
 			continue
 		}
 		if f, err := os.Open("/dev/" + e.Name()); err == nil {

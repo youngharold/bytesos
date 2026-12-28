@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net/http/httptest"
@@ -28,6 +31,14 @@ func TestDoorway(t *testing.T) {
 	put("proc/cpuinfo", "Core i5")
 	put("proc/kcore", "MEMORY")
 	put("proc/1/environ", "MEMORY")
+	put("proc/9/environ", "MEMORY")
+	put("sys/class/dmi/id/product_serial", "SECRET")
+	put("sys/class/dmi/id/product_name", "Latitude")
+	put("sys/firmware/acpi/tables/MSDM", "SECRET")
+	put("sys/firmware/efi/efivars/Wifi-1", "SECRET")
+	put("sys/firmware/efi/efivars/SecureBoot-1", "on")
+	put("sys/devices/a/resource0", "SECRET")
+	put("sys/devices/a/config", strings.Repeat("c", 64)+"SECRET")
 	put("sys/devices/a/vendor", "0x8086")
 	put("etc/shadow", "SECRET")
 	put("run/x", "")
@@ -46,18 +57,30 @@ func TestDoorway(t *testing.T) {
 		return nil
 	}}
 	h := d.handler(func() []byte { return []byte("{}") }, func() []byte { return []byte("Linux version") }, func(w io.Writer) error { return nil })
+	from := func(k ed25519.PrivateKey) *tls.ConnectionState {
+		c, err := door.Config(k, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, err := x509.ParseCertificate(c.Certificates[0].Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &tls.ConnectionState{PeerCertificates: []*x509.Certificate{x}}
+	}
 	ask := func(method, what string, body string) (int, string) {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(method, what, strings.NewReader(body)))
+		w, r := httptest.NewRecorder(), httptest.NewRequest(method, what, strings.NewReader(body))
+		r.TLS = from(k)
+		h.ServeHTTP(w, r)
 		return w.Code, w.Body.String()
 	}
 	file := func(p string) (int, string) { return ask("GET", "/file?path="+url.QueryEscape(p), "") }
-	for p, want := range map[string]string{"/proc/cpuinfo": "Core i5", "/sys/a/vendor": "0x8086", "/sys": "a -> devices/a\ndevices/\nway-out"} {
+	for p, want := range map[string]string{"/proc/cpuinfo": "Core i5", "/sys/a/vendor": "0x8086", "/sys/class/dmi/id/product_name": "Latitude", "/sys/firmware/efi/efivars/SecureBoot-1": "on", "/sys/devices/a/config": "cccc", "/sys/firmware/efi/efivars": "SecureBoot", "/sys": "a -> devices/a\nclass/\ndevices/\nfirmware/\nway-out"} {
 		if c, b := file(p); c != 200 || !strings.HasPrefix(b, want) {
 			t.Errorf("%s: %d %q", p, c, b)
 		}
 	}
-	for _, p := range []string{"/etc/shadow", "/proc/kcore", "/proc/1/environ", "/sys/way-out", "/sys/devices/out/shadow", "/sys/../etc/shadow", "/proc/../etc/shadow", "", "/", "/procedure", "/sys/nothing", "../../../../etc/passwd"} {
+	for _, p := range []string{"/etc/shadow", "/proc/kcore", "/proc/1/environ", "/proc/9/environ", "/proc/9", "/sys/class/dmi/id/product_serial", "/sys/firmware/acpi/tables/MSDM", "/sys/firmware/efi/efivars/Wifi-1", "/sys/devices/a/resource0", "/sys/way-out", "/sys/devices/out/shadow", "/sys/../etc/shadow", "/proc/../etc/shadow", "", "/", "/procedure", "/sys/nothing", "../../../../etc/passwd"} {
 		if c, b := file(p); c == 200 || strings.Contains(b, "SECRET") || strings.Contains(b, "MEMORY") {
 			t.Errorf("%q: %d %q", p, c, b)
 		}
@@ -93,7 +116,7 @@ func TestHandOver(t *testing.T) {
 	dir := t.TempDir()
 	system := filepath.Join(dir, "system")
 	os.WriteFile(system, []byte("12345"), 0o600)
-	old := &doorway{key: k, phone: door.Public(k)}
+	old := &doorway{key: k, phone: door.Public(k), shown: "482 113"}
 	if err := old.handOver(system); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +131,7 @@ func TestHandOver(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "door.next"), bytes.TrimRight(b[i:i+n], "\x00"), 0o600)
 	young := &doorway{root: dir}
 	young.takeOver()
-	if !young.key.Equal(k) || !young.phone.Equal(old.phone) || young.code() != old.code() {
+	if !young.key.Equal(k) || !young.phone.Equal(old.phone) || young.code() != "482 113" {
 		t.Error("the next system is somebody else")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "door.next")); err == nil {
@@ -133,14 +156,51 @@ func TestFirstPhone(t *testing.T) {
 		t.Error("a code without a phone")
 	}
 	a, b := door.Public(one.key), door.Public(two.key)
-	if !d.lets(a) || d.lets(b) || !d.lets(a) {
+	if !d.lets(a) || !d.lets(b) {
+		t.Error("nobody was here yet")
+	}
+	// Whoever only says that it has a key is not the first one
+	if !d.first(b) || d.first(a) || d.lets(a) || !d.lets(b) || !d.first(b) || (&doorway{}).first(nil) {
 		t.Error("the first one must be in, and nobody else")
 	}
+	if len(seen) > 0 || d.code() != "" {
+		t.Error("a code before both have said their number")
+	}
+	me, mine := door.Public(d.key), door.Random()
+	if _, err := d.meet(mine); err == nil {
+		t.Error("shows its number before it has promised one")
+	}
+	promise, err := d.meet("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := d.meet(""); err != nil || p != promise {
+		t.Error("two promises: ", err)
+	}
+	own, err := d.meet(mine)
+	if err != nil || door.Commit(me, b, own) != promise {
+		t.Error("a broken promise: ", err)
+	}
 	<-seen
-	if c := d.code(); c != door.Code(a, door.Public(d.key)) || bytes.Equal(a, b) {
+	if c := d.code(); c != door.Code(me, b, own, mine) {
 		t.Error("another code than the phone shows: ", c)
 	}
-	if len(seen) > 0 {
-		t.Error("the screen is drawn again for nothing")
+	// Nobody finds out what another number would have given
+	if _, err := d.meet(door.Random()); err == nil {
+		t.Error("a second number for the same promise")
+	}
+	if o, err := d.meet(mine); err != nil || o != own || len(seen) > 0 {
+		t.Error("the same once more: ", err)
+	}
+	for range 4 {
+		p, err := d.meet("")
+		if err != nil || p == promise {
+			t.Error("a new talk: ", err)
+		}
+		d.meet(mine)
+		<-seen
+	}
+	if _, err := d.meet(""); err == nil {
+		t.Error("it can be tried for ever")
 	}
 }

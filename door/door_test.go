@@ -35,8 +35,19 @@ func TestKey(t *testing.T) {
 		t.Error("took a damaged key")
 	}
 	a, b := Public(one), Public(key(t, "b"))
-	if c := Code(a, b); len(c) != 4 || c != Code(b, a) || c == Code(a, Public(key(t, "c"))) && c == Code(a, Public(key(t, "d"))) {
+	n, m := Random(), Random()
+	c := Code(a, b, n, m)
+	if len(c) != 7 || c != Code(a, b, n, m) || len(n) != 43 || n == m {
 		t.Error("the code: ", c)
+	}
+	same := 0
+	for range 200 { // whatever changes, the code is another one
+		if c == Code(a, b, n, Random()) || c == Code(a, b, Random(), m) || c == Code(b, a, n, m) {
+			same++
+		}
+	}
+	if same > 1 || Commit(a, b, n) == Commit(a, b, m) || Commit(a, b, n) == Commit(b, a, n) {
+		t.Error("too often the same: ", same)
 	}
 }
 

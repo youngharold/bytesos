@@ -55,6 +55,9 @@ type Screen struct {
 	computer  *Computer    // the one that was started from here
 	door      *Way         // from home to it, nil without a key of home
 	knocked   time.Time    // at its door, for the code
+	gone      time.Time    // since when it does not answer, while the door may be open
+	reading   *Wish        // the question of home that is on the screen
+	told      *Wish        // the one the screen was switched on for
 	pressing  string       // the maker whose key is being pressed
 	pressAt   time.Time    // since when
 	learned   bool         // a capsule about the computer on the cable is kept

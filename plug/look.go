@@ -30,6 +30,8 @@ type Report struct {
 	HeatC    int      `json:"heat_c,omitempty"`
 	Settings string   `json:"bios_settings,omitempty"` // the driver through which they can be read
 	Locked   bool     `json:"disks_locked"`
+	Own      string   `json:"own_disk,omitempty"`     // BytesOS is installed on this one
+	Changed  string   `json:"changed_disk,omitempty"` // since this start
 }
 
 type Disk struct {
