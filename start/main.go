@@ -108,12 +108,16 @@ func main() {
 // ends, the picture stays as it is, and it gets another chance later.
 func feel(program string, turns chan<- string) {
 	for pause := time.Minute; ; pause = min(2*pause, time.Hour) {
+		from := time.Now()
 		err := lines(program, func(s string) {
 			switch s {
 			case "up", "left", "down", "right":
 				turns <- s
 			}
 		})
+		if time.Since(from) > time.Hour {
+			pause = time.Minute // it ran well for long, so this is a new problem
+		}
 		log.Printf("%s: %v, next try in %s", program, err, pause)
 		time.Sleep(pause)
 	}

@@ -13,6 +13,8 @@ Each step is finished when it has run on real hardware and its results are writt
 | 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | designed |
 | 7b | An agent that knows the BIOS of old computers, and [an open book](../computers/README.md) of what it learned | designed |
 | 7c | Finding faults in a computer and repairing it after a yes, [white hat only](plug.md#white-hat-only) | designed |
+| 7d | From phone to phone: a phone with BytesOS puts it on another one over the cable. Only on phones that their owner has unlocked, and one model after the other. The first question is whether the Nexus can play the computer's part on the cable | idea |
+| 7e | [Many old phones, one large model](pool.md), over Wi-Fi | calculated |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |

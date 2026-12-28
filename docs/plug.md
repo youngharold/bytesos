@@ -94,6 +94,15 @@ This tool can start any computer it is plugged into and look into its disks. So 
 - Very old ones cannot start from USB at all, and those with a 32-bit processor need a kernel of their own. Neither is planned for the first version.
 - How many computers accept a phone as a drive has to be tried. Others have done it for years with Android, for example [phonestick](https://github.com/JinbaIttai/phonestick). [kintsugi-usb](https://github.com/jmagly/kintsugi-usb) shows the other way: a large stick that carries several agents and models itself.
 
+## What we test with
+First a virtual computer, because it can be broken and started again a hundred times. Then a few real old laptops and desktops that nobody uses any more: no virtual one shows how the BIOS of a real maker behaves. The order is the same for each:
+
+1. Only look: does it take the phone as a keyboard and as a drive, does it start, are its disks untouched?
+2. Then the BIOS settings: read, change one, change it back.
+3. Then, on those whose disks hold nothing of value, install and hand over.
+
+Each one becomes the first real entry of its model in the book.
+
 ## Steps
 Each one is finished when it has run and its result is written down.
 
