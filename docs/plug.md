@@ -27,6 +27,15 @@ This is needed once. As soon as BytesOS runs, it tells the computer itself where
 
 Computers with Secure Boot start only signed systems. For them the plug uses the signed start files and the signed kernel of Debian, with our system on top, so that this setting can stay as it is.
 
+### An agent that knows the BIOS
+Every maker hides the same few settings in another place. The agent learns them, one computer at a time, and every computer after that is easier.
+
+- **From the inside, as text.** Once BytesOS runs, many business computers from Dell, HP and Lenovo let Linux read and change their BIOS settings directly. The drivers are part of the kernel. The agent reads all settings, keeps a copy, and changes only what BytesOS needs: where to start from, starting again after a power cut, waking up over the network, saving power.
+- **From the outside, by looking.** Where that does not work, somebody has to look at the screen. A camera in front of it is enough: the model at home reads the picture, and the phone presses the keys. One step, one look, one step, and it leaves without saving when it is not sure where it is.
+- **It remembers.** What worked is written into [the book of computers](../computers/README.md): maker, model, version of the BIOS, keys, names of the settings. The book is open. A computer that somebody else has met before starts at the first try.
+
+It never tries to get around a BIOS password, never writes a new BIOS, and asks before it changes a setting that protects the computer, Secure Boot first of all.
+
 The phone presses keys only after a tap on its own screen, only while the computer starts, and shows each key it presses.
 
 ## What happens
@@ -70,6 +79,8 @@ Each one is finished when it has run and its result is written down.
 | 1 | The phone shows a drive and turns into a network card | another computer sees both, the bytes on the drive are right |
 | 2 | A small system for computers: kernel, first program, locked disks, a report | a virtual computer, started in the old way, the new way and with Secure Boot on |
 | 2b | Starting without the BIOS menu: the file for Windows and Linux, the phone as a keyboard | a virtual computer first, then real ones of several makers |
+| 2c | BIOS settings: read all, copy, change one, change it back | the first Dell, HP or Lenovo we get |
+| 2d | The same by looking at the screen | the virtual computer first, its BIOS has a menu too |
 | 3 | Code, yes, and the way from home through the phone | a wrong code and a second computer are both refused |
 | 4 | The first real old computer | its disk has the same checksum before and after |
 | 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job |

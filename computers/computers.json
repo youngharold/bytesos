@@ -1,0 +1,8 @@
+[
+  {"maker": "Dell", "menu": ["F12"], "setup": ["F2"], "seen": 0, "source": ["https://gist.github.com/patrickgill/2915d7cf4520d967d96c2a96be1831eb", "https://wiki.ultramarine-linux.org/en/setup/bioskeys"]},
+  {"maker": "HP", "menu": ["F9", "Esc"], "setup": ["F10", "Esc"], "seen": 0, "source": ["https://gist.github.com/patrickgill/2915d7cf4520d967d96c2a96be1831eb", "https://wiki.ultramarine-linux.org/en/setup/bioskeys"]},
+  {"maker": "Lenovo", "menu": ["F12"], "setup": ["F1"], "seen": 0, "source": ["https://gist.github.com/patrickgill/2915d7cf4520d967d96c2a96be1831eb"]},
+  {"maker": "ASUS", "menu": ["Esc", "F8"], "setup": ["F2", "Del"], "seen": 0, "source": ["https://gist.github.com/patrickgill/2915d7cf4520d967d96c2a96be1831eb", "https://wiki.ultramarine-linux.org/en/setup/bioskeys"]},
+  {"maker": "Acer", "menu": ["F12", "F9", "Esc"], "setup": ["F2", "Del"], "seen": 0, "source": ["https://wiki.ultramarine-linux.org/en/setup/bioskeys"]},
+  {"maker": "Toshiba", "menu": ["F12"], "setup": ["F2", "F1"], "seen": 0, "source": ["https://gist.github.com/patrickgill/2915d7cf4520d967d96c2a96be1831eb"]}
+]
