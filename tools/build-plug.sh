@@ -3,6 +3,7 @@
 # old way (BIOS), the new way (UEFI) and with Secure Boot on.
 set -eu
 cd "$(dirname "$0")/.."
+export GOTOOLCHAIN=local GOPROXY=off
 img=${PLUG_BUILDER:-bytesos-plug:1}; go=${GOROOT:+$GOROOT/bin/}go
 docker image inspect "$img" >/dev/null 2>&1 || docker build -t "$img" - <tools/plug.Dockerfile
 mkdir -p out build/plug

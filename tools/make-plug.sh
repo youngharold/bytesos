@@ -16,6 +16,7 @@ want = re.compile(r"""^kernel/(
   drivers/(ata|nvme/host|virtio|usb/host|usb/common|usb/core|hid/usbhid|acpi|thermal/intel)/ |
   drivers/scsi/(sd_mod|virtio_scsi|mpt3sas/|megaraid/|aacraid/|hpsa|vmw_pvscsi) |
   drivers/(block/virtio_blk|cpufreq/acpi-cpufreq|hid/hid(-generic)?\.|net/virtio_net) |
+  drivers/(watchdog/(iTCO_wdt|sp5100_tco|wdat_wdt)|mfd/lpc_ich|i2c/busses/i2c-i801)\. |
   drivers/(hwmon/(coretemp|k10temp|drivetemp)|mmc/core/|mmc/host/sdhci(-pci|-acpi)?\.|mmc/host/cqhci) |
   drivers/net/usb/(cdc_ncm|cdc_ether|rndis_host|usbnet)\. |
   drivers/net/phy/(realtek|broadcom|bcm|marvell|smsc|micrel|intel) |
@@ -55,9 +56,17 @@ cp "$pc/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed" "$w/files/EFI/BOOT/gr
 cat >"$w/files/EFI/debian/grub.cfg" <<'CFG'
 set timeout=0
 set gfxpayload=keep
+if [ "$grub_platform" = pc ]; then
+    if cpuid -l; then true; else
+        echo "This computer has a 32-bit processor. BytesOS needs a 64-bit one for now."
+        echo "Nothing on it was changed. Switch it off and take this drive out."
+        sleep 600
+        halt
+    fi
+fi
 search --no-floppy --fs-uuid --set=root 4279-5465
 echo "BytesOS starts. This can take a minute from a slow port."
-linux /plug/kernel quiet loglevel=3 consoleblank=0 PLUGARGS
+linux /plug/kernel quiet loglevel=3 consoleblank=0 panic=30 oops=panic PLUGARGS
 initrd /plug/system
 boot
 CFG
@@ -88,7 +97,7 @@ search --no-floppy --fs-uuid --set=root 4279-5465
 configfile /EFI/debian/grub.cfg
 CFG
 grub-mkimage -O i386-pc -d "$pc/usr/lib/grub/i386-pc" -p /EFI/debian -c "$w/early.cfg" -o "$w/core" \
-    biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm
+    biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm cpuid test sleep halt
 python3 - "$w" "$pc/usr/lib/grub/i386-pc/boot.img" <<'PY'
 import struct, sys
 w, boot = sys.argv[1:]

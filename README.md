@@ -37,6 +37,7 @@ Measured on a Nexus 6P. The details are in the [results of Second Shift](https:/
 | Start screen | works by finger, turns with the phone, 6 MB, no other software |
 | Battery | charges only to the limit you set, so that it lasts for years |
 | [The plug](docs/plug.md) | the phone shows itself to a computer as a drive, a keyboard and a network card. Virtual computers start BytesOS from the same drive in about 15 seconds, and their disks stay locked. No real old computer has tried it yet |
+| [Work for an old computer](docs/work.md) | a computer that runs BytesOS from its own disk takes programs from your home and runs them locked in. A virtual one with a processor of 2008 answers questions with a small AI model |
 | Agent | first step: answers questions about the house with a language model on another computer at home. It can only look |
 
 ## What is planned

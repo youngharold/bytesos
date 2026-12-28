@@ -42,6 +42,14 @@ const help = `reach  works on a computer that was started from the plug, through
   reach update KERNEL SYSTEM  the same, and keep it, on a computer on which
                               BytesOS is installed. If home does not reach the
                               new one, the one before comes back by itself
+  reach work                  which programs of home run on it. BytesOS must be
+                              installed there, also for the next five
+  reach work NAME JOB.json    send a program with its files and start it
+  reach work NAME             how it is, and what it has written last
+  reach ai MODEL.gguf         the job "ai": a small AI model, with the program
+                              and the limits that fit this very computer
+  reach end NAME              end it
+  reach open NAME 127.0.0.1:8091   speak to it through a port of this machine
   reach install DISK PLUG.IMG put BytesOS on one of its disks, for example sda.
                               EVERYTHING ON THAT DISK IS GONE THEN. The phone
                               asks first, and somebody there has to say yes
@@ -225,6 +233,35 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 			return err
 		}
 		return os.Rename(do[1]+".new", do[1])
+	case do[0] == "work" && len(do) == 3:
+		b, err := os.ReadFile(do[2])
+		if err != nil {
+			return err
+		}
+		return putWork(ask, do[1], b, filepath.Dir(do[2]), letters{os.Stderr})
+	case do[0] == "ai" && len(do) == 2:
+		var cpu, report strings.Builder
+		if err := errors.Join(ask("GET", "/file?path=/proc/cpuinfo", nil, 0, &cpu), ask("GET", "/report", nil, 0, &report)); err != nil {
+			return err
+		}
+		me, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		b, err := aiJob(cpu.String(), report.String(), filepath.Dir(me), do[1])
+		if err != nil {
+			return err
+		}
+		return putWork(ask, "ai", b, "/", letters{os.Stderr})
+	case do[0] == "work" && len(do) < 3:
+		return showWork(ask, strings.Join(do[1:], ""), text)
+	case do[0] == "end" && len(do) == 2:
+		return ask("DELETE", "/work?name="+url.QueryEscape(do[1]), nil, 0, text)
+	case do[0] == "open" && len(do) == 3:
+		if err := ask("GET", "/work?name="+url.QueryEscape(do[1]), nil, 0, io.Discard); err != nil {
+			return err
+		}
+		return openWork(c.Transport, do[1], do[2], os.Stderr)
 	case do[0] == "system" && len(do) == 3:
 		return send("/system", url.Values{}, [][2]string{{"kernel", do[1]}, {"system", do[2]}}, text)
 	case do[0] == "update" && len(do) == 3 && on != "":

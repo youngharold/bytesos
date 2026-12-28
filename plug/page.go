@@ -125,6 +125,9 @@ func page(r Report, done, met bool, code, doing string) string {
 	default:
 		b.WriteString("  A DISK COULD NOT BE LOCKED. Nothing was written to it, but take care.\n")
 	}
+	if len(r.Works) > 0 {
+		b.WriteString("  \x1b[1;35mIt works for home: " + strings.Join(r.Works, ", ") + ".\x1b[0m\n")
+	}
 	if met {
 		b.WriteString("  The phone on the cable shows the same.")
 		if code != "" {

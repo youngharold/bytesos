@@ -16,7 +16,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +38,9 @@ const (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == lockedIn {
+		lockIn()
+	}
 	if os.Getpid() != 1 {
 		b, _ := json.MarshalIndent(look("/"), "", "  ")
 		fmt.Println(string(b))
@@ -72,6 +74,9 @@ func main() {
 	// Read only as well: from here on nobody can change what the BIOS starts next
 	syscall.Mount("efivarfs", "/sys/firmware/efi/efivars", "efivarfs", syscall.MS_RDONLY, "")
 
+	began, frozen := time.Now(), strings.Contains(" "+text("/proc/cmdline")+" ", " plug.freeze ") // for tools/freeze-test.sh
+	go alive(func() bool { return !frozen || time.Since(began) < 20*time.Second })
+
 	if placeNow() == "" {
 		h.decide()
 	}
@@ -95,6 +100,8 @@ func main() {
 		d.key = k
 	}
 	d.takeOver()
+	var shop *workshop
+	var speed float64
 	var lasting atomic.Pointer[doorway]
 	go cable(func() []byte { return *now.Load() }, func() {
 		if !met.Swap(true) {
@@ -103,13 +110,24 @@ func main() {
 	}, d, &lasting)
 	for {
 		r := look("/")
-		r.ReadGBs = memorySpeed(r.MemoryMB)
+		if speed == 0 { // once, it needs a lot of memory for a moment
+			speed = memorySpeed(r.MemoryMB)
+		}
+		r.ReadGBs = speed
 		r.Locked = r.Locked && h.refuse() == nil
 		r.Place = placeNow()
 		var own Own
 		if r.Own, own, _ = ownHome("/sys", "/dev"); r.Own != "" {
 			if l, err := own.lasting(d); err == nil {
 				l.keep = h.keep
+				if shop == nil {
+					var err error
+					if shop, err = newWorkshop(fresh); err != nil {
+						note("no programs for home: %v", err)
+						shop = nil
+					}
+				}
+				l.work = shop
 				l.seen = func() { // home was here
 					select {
 					case reached <- true:
@@ -126,6 +144,7 @@ func main() {
 		if now.Swap(&b) == nil {
 			close(ready)
 		}
+		r.Works = shop.names()
 		show(page(r, true, met.Load(), d.code(), h.doing()))
 		tell(append(b, '\n'))
 	wait:
@@ -149,6 +168,7 @@ func main() {
 					break wait
 				}
 			case <-first:
+				r.Works = shop.names()
 				show(page(r, true, met.Load(), d.code(), h.doing()))
 			case <-h.changed:
 				h.settle(3 * time.Second)
@@ -258,10 +278,7 @@ func startNext(kernel, system, place string) error {
 		return err
 	}
 	defer s.Close()
-	words := slices.DeleteFunc(strings.Fields(text("/proc/cmdline")), func(w string) bool {
-		return strings.HasPrefix(w, "plug.place=") || strings.HasPrefix(w, "panic=")
-	})
-	line := append([]byte(strings.Join(append(words, "plug.place="+place, "panic=20"), " ")), 0)
+	line := append([]byte(nextLine(text("/proc/cmdline"), place)), 0)
 	if _, _, e := syscall.Syscall6(sysKexecFileLoad, k.Fd(), s.Fd(), uintptr(len(line)), uintptr(unsafe.Pointer(&line[0])), 0, 0); e != 0 {
 		return fmt.Errorf("the kernel does not take it: %w", e)
 	}
@@ -273,10 +290,19 @@ func startNext(kernel, system, place string) error {
 }
 
 func leave(how int) {
+	if how != syscall.LINUX_REBOOT_CMD_POWER_OFF {
+		go func() { // the kernel asks every driver to stop, and one that hangs would keep all of them waiting
+			time.Sleep(time.Minute)
+			os.WriteFile("/proc/sysrq-trigger", []byte("b"), 0)
+		}()
+	}
+	if how == rebootKexec {
+		letGo("/sys", 10*time.Second)
+	}
 	err := syscall.Reboot(how)
-	if how == rebootKexec { // it goes on as it was
+	if how == rebootKexec { // without its drivers this one is of no use any more
 		note("the new system does not start: %v", err)
-		return
+		syscall.Reboot(syscall.LINUX_REBOOT_CMD_RESTART)
 	}
 	select {}
 }

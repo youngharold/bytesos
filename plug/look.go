@@ -35,6 +35,7 @@ type Report struct {
 	Own      string   `json:"own_disk,omitempty"`     // BytesOS is installed on this one
 	Place    string   `json:"place,omitempty"`        // of the system that runs, see placeNow
 	Changed  string   `json:"changed_disk,omitempty"` // since this start
+	Works    []string `json:"-"`                      // the programs of home that run now
 }
 
 // ID says that a disk is still the same one, at the same start of this
@@ -151,6 +152,17 @@ func processor(s string) (name string, cores, threads int) {
 		cores = threads
 	}
 	return strings.Join(strings.Fields(name), " "), cores, threads
+}
+
+// available is the memory that can be used now, in MB
+func available(s string) int {
+	for _, l := range strings.Split(s, "\n") {
+		if f := strings.Fields(l); len(f) > 1 && f[0] == "MemAvailable:" {
+			n, _ := strconv.Atoi(f[1])
+			return n / 1024
+		}
+	}
+	return memory(s)
 }
 
 func memory(s string) int {

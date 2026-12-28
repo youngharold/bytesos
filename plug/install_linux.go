@@ -225,7 +225,15 @@ func (h *hardware) prove(reached <-chan bool) {
 		return
 	}
 	name, own, err := ownHome("/sys", "/dev")
+	for range 60 { // an old disk takes its time
+		if name != "" && err == nil {
+			break
+		}
+		time.Sleep(time.Second)
+		name, own, err = ownHome("/sys", "/dev")
+	}
 	if name == "" || err != nil {
+		note("this system lies on a disk that is not there: %v", err)
 		return
 	}
 	wait := 15 * time.Minute
