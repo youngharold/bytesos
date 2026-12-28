@@ -3,16 +3,8 @@
 // for this, so we close the power switches of each core ourselves. The order of the steps
 // is a fact about this chip, see README.md.
 #include "kernel.h"
-
-// core_on: what every core sets for itself first
-start   core_on
-        mov     x18, #0
-        adr     x0, vectors                     // from here on a fault ends in a report
-        msr     vbar_el1, x0
-        mov     x0, #0xfc                       // wake a waiting processor every few milliseconds
-        msr     cntkctl_el1, x0
-        isb
-        ret
+#define L2_POWER 0xf900d014
+#define CORE_0   0xf908b000                      // the power switches of a core, 0x10000 to the next
 
 // cores: start cores 1 to 3 and wait until each has told that it is there
 start   cores
@@ -38,7 +30,7 @@ start   cores
         mov     w3, #3                          // of this phone speaks 32 bits
         stp     w1, w2, [x5]
         str     w3, [x5, #8]
-        dc      cvac, x5
+        dc      civac, x5
         dsb     sy
         li      x0, 0x02000111
         mov     x1, #6
@@ -47,6 +39,7 @@ start   cores
         mov     x4, #1                          // of the first group
         mov     x6, #0
         smc     #0
+        mov     x18, #0
         mov     w19, w0
         number  "firmware says", x19
         cbnz    x19, 8f
@@ -102,6 +95,7 @@ start   cores
         mov     x2, x19
         mov     x6, #0
         smc     #0
+        mov     x18, #0
         cbnz    x0, 7f
         tbz     w1, #0, 7f
         and     w3, w1, #~1
@@ -110,6 +104,7 @@ start   cores
         mov     x2, x19
         mov     x6, #0
         smc     #0
+        mov     x18, #0
 7:      ldp     x23, x24, [sp, #48]
         ldp     x21, x22, [sp, #32]
         ldp     x19, x20, [sp, #16]
@@ -127,12 +122,13 @@ steps:  .byte   0x14, 0x01, 1,  0x14, 0x03, 1   // a few switches first, then th
 
 // small: here cores 1 to 3 begin, without map, caches or stack
 small:  msr     daifset, #15
+        msr     spsel, #1
         bl      core_on
         bl      map_on
         mrs     x19, mpidr_el1
         and     x19, x19, #3
         at      x0, stacks
-        mov     x1, #(5 * 4096)
+        mov     x1, #ROOM
         madd    x0, x19, x1, x0
         add     x1, x0, x1
         mov     sp, x1
@@ -146,8 +142,8 @@ small:  msr     daifset, #15
 1:
 #endif
         bl      together
-2:      wfe
-        b       2b
+        bl      others                          // main.c, it does not come back
+        b       .
 
 // arrive: core x0 with the stack x1 is there
 arrive: at      x2, records
@@ -166,7 +162,7 @@ arrive: at      x2, records
 
 // together: the test. All cores add up the same memory and count on the same counter. If
 // one of them saw old memory, a sum or the count would be wrong
-        .equ    ROUNDS, 100000
+#define ROUNDS 100000
 start   together
         stp     x29, x30, [sp, #-32]!
         stp     x19, x20, [sp, #16]
