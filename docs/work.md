@@ -1,0 +1,49 @@
+# An old computer that works for you
+
+A computer that runs BytesOS from its own disk can take over jobs: a program that your home sends, locked in, that answers only to your home. The first job we care about is a small AI model.
+
+```sh
+out/reach -on latitude ai small.gguf              # a small AI model works there
+out/reach -on latitude open ai 127.0.0.1:8091     # speak to it from this machine, in a browser
+                                                  # at http://ai.localhost:8091
+out/reach -on latitude work                       # what runs there
+out/reach -on latitude work ai                    # how it is, and what it wrote last
+out/reach -on latitude end ai
+```
+
+`ai` looks at the processor and the memory of that very computer first, and takes the program and the limits that fit. [llama.cpp](https://github.com/ggml-org/llama.cpp) does the work, built by `tools/build-llama-pc.sh` in two versions: for processors from about 2009 on (SSE4.2), and from about 2013 on (AVX2). Older ones can do other jobs, but no AI yet.
+
+Any other job is a small file, sent with `work NAME JOB.json`. Paths are seen from where that file lies:
+
+```json
+{
+  "files": {"llama-server": "../out/llama-pc-v2", "model.gguf": "../models/small.gguf"},
+  "run": ["llama-server", "-m", "/job/model.gguf", "--host", "/talk/door.sock"],
+  "memory_mb": 900,
+  "percent": 80,
+  "again": true
+}
+```
+
+`percent` is the part of all processors together that it may use, and `again` starts it once more when it ends.
+
+## What happens
+1. **Parts travel once.** Every file is known by its SHA-256 sum. What the computer has already is not sent again, what arrives damaged is thrown away, and what no job has used for an hour makes room.
+2. **It is locked in** before its first instruction.
+3. **Home speaks to it through one socket** in its folder, `/talk/door.sock`. The way there is the [same door](plug.md) as for everything else: one key, nothing else is open on the network.
+
+Everything lies in memory. After a new start the computer is empty again, and home sends the job once more. A place on the disk comes later.
+
+## The room of a program
+A program that home sends may be broken, or written in a hurry by a small model. So it is treated like a stranger. Four walls stand behind each other, and all of them are built into the kernel:
+
+| Wall | What it does |
+| --- | --- |
+| What it sees | A world of its own with its files, which it cannot change, a small `/tmp`, and four harmless devices. No disk, no other program, no network. About the machine it learns little: the kernel's version, how many processors and how much memory there are |
+| What it may use | Memory, processors and the number of children have a limit. Whoever wants more memory than its limit is ended. Memory is promised only once, so the others keep theirs |
+| What it may ask | A list of about 160 questions to the kernel, for files, memory, time and threads. Everything else is refused: mounting, new worlds, other programs, modules, the network, the clock |
+| What it is | A user without any right, and it cannot get one. It can start only what home has sent, no file that it has written itself |
+
+`tools/work-test.sh` installs BytesOS on a virtual computer and sends it one good program and several bad ones. They try to get out in every way we know, eat all of the memory, have thousands of children, never rest, fill the folder that both sides see, or put a link where their socket should be. `tools/model-test.sh` lets a virtual computer with a processor of 2008 run a real model and asks it a question.
+
+What these walls do not stop: a mistake in the kernel itself, and programs that guess something from how long things take. That is why home sends only programs it wants, and why the disks stay locked in the kernel as well.

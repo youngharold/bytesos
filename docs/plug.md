@@ -67,7 +67,7 @@ Home can reach a computer that was started from the plug only through the phone,
 - **It is written down on the phone,** everything home does, before it is done. What cannot be written down is not done. Only the question whether the door is open leaves no line.
 - **It closes by itself** two minutes after the plug was pulled, when the phone stops being the plug, when another computer is on the cable, and after four hours.
 
-**Another BytesOS in its memory** is how a missing driver gets there. Home builds a new kernel and system, sends them through the door, and the computer changes to it without its BIOS, about twenty seconds later. It keeps its key, so nobody has to walk back and say yes again. With Secure Boot on, its kernel accepts only a signed kernel. The system that comes with it is not signed, so Secure Boot says nothing about it.
+**Another BytesOS in its memory** is how a missing driver gets there. Home builds a new kernel and system, sends them through the door, and the computer changes to it without its BIOS, about twenty seconds later. It keeps its key, so nobody has to walk back and say yes again. Before the change, the network cards and the USB ports are stopped: a network card that still listens writes the next packet into memory that belongs to the new system by then, and the new system breaks in its first seconds. We found that in our tests, see `plug/letgo.go`. With Secure Boot on, its kernel accepts only a signed kernel. The system that comes with it is not signed, so Secure Boot says nothing about it.
 
 One thing must be clear before anybody taps yes: **a new system can do everything, also unlock the disks.** The lock belongs to the system that runs, not to the hardware. So the yes on the phone means that you trust the home whose key is in it.
 
@@ -139,7 +139,7 @@ This tool can start any computer it is plugged into and look into its disks. Tha
 - **Looking comes first.** Disks are locked in the kernel before anything else runs. Opening one for writing is a right of its own, for one disk and one job.
 - **No key to the house in the computer.** While it runs from the plug, it gets neither the Wi-Fi password nor a login. The way in goes from home to the phone to the computer, never the other way.
 - **A new key for every start from the plug.** It lives in memory and is gone when the computer is switched off. A computer that has taken over makes its own.
-- **The model is not on the plug.** The agent runs on a machine at home. An old computer that turns out to be strong enough can run a model of its own later.
+- **The model is not on the plug.** The agent runs on a machine at home. An old computer that turns out to be strong enough [works for its home](work.md) and can run a model there.
 - **Small.** The aim is less than 64 MB for everything, so that it starts quickly from a slow port and fits into a computer with 512 MB.
 
 ## On the disk
@@ -153,6 +153,8 @@ Whatever started a computer from the plug starts it from its own disk too, so th
 
 **An update can go wrong without harm.** The system that the phone put on the disk is never changed from afar. A newer one goes into a place behind it and is tried once. If home does not reach it within 15 minutes, or it does not even start, the one before comes back by itself. A newer one that was fine and later fails three starts in a row makes room for the first system.
 
+**It comes back by itself.** When the kernel has a fault, the computer starts again after half a minute. When everything stands still, a small clock in the chipset does the same: most computers since about 2004 have one, and BytesOS winds it every five seconds. `tools/freeze-test.sh` stops a virtual computer in this way.
+
 **Without the phone** it belongs to one home. Home asks on its own network who is there, and only a computer that belongs to it answers. It opens the door to this one key and stays silent to everybody else: no other port is open. It takes no address from the router and knows no way to the internet. The address that every network card gives itself is enough for two machines on the same network. Today this works over a network cable; Wi-Fi comes later.
 
 ```sh
@@ -162,7 +164,7 @@ out/reach -on latitude system KERNEL SYSTEM   # try another BytesOS in its memor
 out/reach -on latitude update KERNEL SYSTEM   # the same, and keep it when it is fine
 ```
 
-A new system in the memory is gone after the next start. Putting it on the disk for good needs the phone and a yes, until there are two places for a system and an update cannot leave a dark computer.
+A new system in the memory is gone after the next start. The first system comes onto a disk only through the phone and with a yes.
 
 `tools/install-test.sh` does all of it with three virtual computers.
 
@@ -171,7 +173,7 @@ A new system in the memory is gone after the next start. Putting it on the disk 
 - Whether every BIOS accepts the phone as a keyboard in the first seconds has to be tried. Old ones are known to be picky.
 - An installed computer that starts the new way (UEFI) is found by the file name that every BIOS should look for. Some real ones are known to want an entry of their own. We will see that on the first ones.
 - Computers from before about 2012 start the old way (BIOS), later ones the new way (UEFI). The drive needs both.
-- Very old ones cannot start from USB at all, and those with a 32-bit processor need a kernel of their own. Neither is planned for the first version.
+- Very old ones cannot start from USB at all, and those with a 32-bit processor need a kernel of their own. Neither is planned for the first version. A 32-bit computer says so on its screen and changes nothing.
 - How many computers accept a phone as a drive has to be tried. Others have done it for years with Android, for example [phonestick](https://github.com/JinbaIttai/phonestick). [kintsugi-usb](https://github.com/jmagly/kintsugi-usb) shows the other way: a large stick that carries several agents and models itself.
 
 ## What we test with
@@ -199,6 +201,7 @@ Each one is finished when it has run and its result is written down.
 | 4b | Find a fault that we made on purpose, explain it, repair it, take the repair back | the virtual computer, with ten different faults | planned |
 | 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job | works: 400 power cuts on a pretended disk, and three virtual computers whose power went in the middle of the work. The plug finished it, and they started from their own disk, also with Secure Boot on. Their other disk was as before |
 | 6 | Its own network, rehearsal and handover | three starts without the phone, one after a power cut | works with virtual computers: home finds it by its name, strangers hear nothing, a new system starts in its memory over the network, and it comes back after three power cuts. The rehearsal is not yet done by BytesOS itself |
-| 6b | Two places for a system on the disk, updates over the network | power cut at any moment of an update: the old one or the new one starts | planned |
+| 6b | Two places for a system on the disk, updates over the network | power cut at any moment of an update: the old one or the new one starts | works with virtual computers: an update runs after half a minute, a broken one makes room for the one before after about a minute, and with a damaged place the first system stays |
+| 6c | It [works for its home](work.md): programs that home sends run there, locked in | a program that tries everything to get out | works with virtual computers: about 70 ways out are shut, and a program that eats all of the memory, has thousands of children or never rests leaves the others alone |
 | 7 | The same on the first real old computer, then the phone is unplugged | it does its job for a week without help | planned |
 | 8 | A stick with a Wi-Fi adapter, for people without such a phone | a computer without the phone | planned |

@@ -245,7 +245,11 @@ func TestServe(t *testing.T) {
 	if json.Unmarshal(b, &got) != nil || got.Maker != "Dell" || len(got.Rows) < 6 || got.Rows[0][1] != "Dell Latitude" {
 		t.Errorf("%s", b)
 	}
-	<-met
+	select {
+	case <-met:
+	case <-time.After(5 * time.Second):
+		t.Fatal("it was not this one that answered. Does another test run here at the same time?")
+	}
 	if res, err := http.Get("http://" + net.JoinHostPort(own.IP.String()+"%25"+name, "4242") + "/machine"); err == nil {
 		if _, err = io.ReadAll(res.Body); err == nil {
 			t.Error("half a description looks like a whole one")

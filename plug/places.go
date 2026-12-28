@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 )
 
 // An installed computer always starts the system that the phone put on its disk.
@@ -163,4 +165,14 @@ func readPlace(d io.ReaderAt, at int64, head []byte, to []string) error {
 		from += (n + sector - 1) / sector * sector
 	}
 	return nil
+}
+
+// nextLine is the start line of the next system. When the kernel has a fault, it
+// must not stand there and wait for a person: it starts the computer again, and
+// then the system before this one comes back.
+func nextLine(now, place string) string {
+	words := slices.DeleteFunc(strings.Fields(now), func(w string) bool {
+		return strings.HasPrefix(w, "plug.place=") || strings.HasPrefix(w, "panic=") || strings.HasPrefix(w, "oops=")
+	})
+	return strings.Join(append(words, "plug.place="+place, "panic=20", "oops=panic"), " ")
 }

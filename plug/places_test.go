@@ -117,3 +117,10 @@ func TestNext(t *testing.T) {
 		t.Error(n)
 	}
 }
+
+func TestNextLine(t *testing.T) {
+	a := nextLine("quiet panic=30 oops=panic plug.place=disk plug.report=ttyS0\n", "memory")
+	if a != "quiet plug.report=ttyS0 plug.place=memory panic=20 oops=panic" || nextLine(a, "memory") != a {
+		t.Fatal(a)
+	}
+}

@@ -41,6 +41,9 @@ type doorway struct {
 	// onDisk opens one disk for one job
 	onDisk func(name, id string, do func(d disk, size int64) error) error
 
+	// work is for programs of home, only on a computer on which BytesOS is installed
+	work *workshop
+
 	mu    sync.Mutex
 	phone ed25519.PublicKey
 	busy  sync.Mutex
@@ -226,6 +229,9 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 		}
 		io.WriteString(w, "it starts\n")
 	})
+	if d.work != nil {
+		d.work.handle(mux, &d.busy)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !d.first(door.Other(r.TLS)) {
 			http.Error(w, "another phone was here first", http.StatusForbidden)
@@ -278,8 +284,8 @@ func (d *doorway) take(r *http.Request) error {
 	defer os.RemoveAll(dir)
 	part := func(name string, most int64) (string, error) { return receive(r, dir, name, most) }
 	// It lies in memory three times for a moment
-	if n := memory(text(d.root, "proc/meminfo")); n > 0 && r.ContentLength > int64(n)<<20/4 {
-		return fmt.Errorf("it is too large for a computer with %d MB", n)
+	if n := available(text(d.root, "proc/meminfo")); n > 0 && r.ContentLength > int64(n)<<20/4 {
+		return fmt.Errorf("it is too large, only %d MB of memory are free", n)
 	}
 	kernel, err := part("kernel", mostKernel)
 	if err != nil {
@@ -431,7 +437,7 @@ func (d *doorway) serveOn(l net.Listener, h http.Handler, end <-chan bool) error
 		return err
 	}
 	// A new system is large and an old port slow, so only the beginning has a limit
-	s := http.Server{Handler: h, TLSConfig: conf, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 8 << 10,
+	s := http.Server{Handler: h, TLSConfig: conf, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 8 << 10, ErrorLog: quiet,
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){}}
 	go func() { <-end; s.Close() }()
 	return s.ServeTLS(l, "", "")
