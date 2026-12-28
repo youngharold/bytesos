@@ -1,0 +1,20 @@
+#!/bin/bash
+# The finished helper.exe in Wine and the finished phone program, each in a
+# container of its own, on a network that looks like the cable: the helper has to
+# find the phone's card by its address, call, compare digits and work.
+# Needs Docker and an image with Wine (WINE_IMAGE), after build.sh.
+set -eu
+cd "$(dirname "$0")/../out/helper"
+img=${WINE_IMAGE:-bytesos-wine:1}; n=bytesos-cable-$$; out=$(mktemp -d)
+trap 'docker rm -f $n-phone $n-pc >/dev/null 2>&1; docker network rm $n >/dev/null 2>&1; rm -rf "$out"' EXIT
+docker network create --internal --ipv6 $n >/dev/null
+say() { for s in "$@"; do sleep 1; echo "$s"; done; }
+(sleep 2; say y "look system" "look space" "look load" "look nonsense" "fix autostart x off" "fix network" n report; sleep 1; echo end) |
+    docker run --rm -i --name $n-phone --network $n --mac-address 02:62:79:74:65:02 -v "$PWD:/h:ro" "$img" sh -c 'sleep 2; timeout 45 /h/phone -card eth0 -records /tmp/r; ls /tmp/r; zcat /tmp/r/*' >"$out/phone" 2>&1 &
+sleep 1
+(sleep 4; echo y; sleep 20) | docker run --rm -i --name $n-pc --network $n --mac-address 02:62:79:74:65:01 -v "$PWD:/h:ro" "$img" \
+    timeout 45 wine /h/helper-arm64.exe >"$out/pc" 2>&1 &
+wait
+echo "=== phone"; tr -d '\r' <"$out/phone"; echo "=== computer"; tr -d '\r' <"$out/pc"
+a=$(tr -d '\r' <"$out/phone" | grep -oE '^ +[0-9]{4}$' | tr -d ' '); b=$(tr -d '\r' <"$out/pc" | grep -oE '^ +[0-9] [0-9] [0-9] [0-9]$' | tr -d ' ')
+[ -n "$a" ] && [ "$a" = "$b" ] && grep -q 'free of' "$out/phone" && grep -q Finished "$out/pc" && echo "GOOD: the same digits, answers and a goodbye" || { echo "NOT GOOD"; exit 1; }

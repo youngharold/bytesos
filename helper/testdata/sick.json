@@ -1,0 +1,332 @@
+{
+ "now": "2026-12-28T15:00:00Z",
+ "person": "S-1-5-21-1000-2000-3000-1001",
+ "names": false,
+ "web": "no",
+ "wmi": {
+  "Win32_OperatingSystem": [
+   {
+    "Caption": "Microsoft Windows 11 Famille",
+    "BuildNumber": "26200",
+    "LastBootUpTime": "20261201080000.000000+060",
+    "TotalVisibleMemorySize": "8245760",
+    "FreePhysicalMemory": "612000"
+   }
+  ],
+  "Win32_ComputerSystem": [
+   {
+    "Manufacturer": "Example",
+    "Model": "Example Laptop 15",
+    "NumberOfLogicalProcessors": 8
+   }
+  ],
+  "Win32_LogicalDisk": [
+   {
+    "DeviceID": "C:",
+    "Size": "254476812288",
+    "FreeSpace": "3221225472"
+   },
+   {
+    "DeviceID": "D:",
+    "Size": "999653638144",
+    "FreeSpace": "536870912000"
+   }
+  ],
+  "MSFT_PhysicalDisk": [
+   {
+    "DeviceId": "0",
+    "FriendlyName": "EXAMPLE SSD 256GB",
+    "MediaType": 4,
+    "BusType": 17,
+    "HealthStatus": 0,
+    "Size": "256000000000"
+   },
+   {
+    "DeviceId": "1",
+    "FriendlyName": "EXAMPLE HDD 1TB",
+    "MediaType": 3,
+    "BusType": 11,
+    "HealthStatus": 1,
+    "Size": "1000000000000"
+   },
+   {
+    "DeviceId": "2",
+    "FriendlyName": "BytesOS Plug",
+    "MediaType": 0,
+    "BusType": 7,
+    "HealthStatus": 0,
+    "Size": "67108864"
+   }
+  ],
+  "MSFT_StorageReliabilityCounter": [
+   {
+    "DeviceId": "0",
+    "Wear": 12,
+    "Temperature": 41,
+    "PowerOnHours": 9120,
+    "ReadErrorsUncorrected": null,
+    "WriteErrorsUncorrected": null
+   },
+   {
+    "DeviceId": "1",
+    "Wear": 0,
+    "Temperature": 38,
+    "PowerOnHours": 31000,
+    "ReadErrorsUncorrected": "17",
+    "WriteErrorsUncorrected": "0"
+   }
+  ],
+  "MSStorageDriver_FailurePredictStatus": [
+   {
+    "PredictFailure": false
+   },
+   {
+    "PredictFailure": true
+   }
+  ],
+  "Win32_PnPEntity": [
+   {
+    "Name": "Contrôleur Ethernet",
+    "PNPDeviceID": "PCI\\VEN_10EC&DEV_8168&SUBSYS_84321043&REV_15\\4&SERIAL&0&00E1",
+    "ConfigManagerErrorCode": 28
+   },
+   {
+    "Name": "Webcam",
+    "PNPDeviceID": "USB\\VID_1234&PID_ABCD\\SERIAL0001",
+    "ConfigManagerErrorCode": 22
+   },
+   {
+    "Name": "Printer",
+    "PNPDeviceID": "USB\\VID_1234&PID_ABCE\\SERIAL0002",
+    "ConfigManagerErrorCode": 45
+   }
+  ],
+  "AntiVirusProduct": [
+   {
+    "displayName": "Windows Defender",
+    "pathToSignedProductExe": "windowsdefender://"
+   }
+  ],
+  "MSFT_MpComputerStatus": [
+   {
+    "AntivirusEnabled": true,
+    "RealTimeProtectionEnabled": true,
+    "AntivirusSignatureAge": 21,
+    "QuickScanAge": 90
+   }
+  ],
+  "MSFT_MpThreat": [
+   {
+    "ThreatID": "2147735503",
+    "ThreatName": "PUA:Win32/Example",
+    "IsActive": true
+   }
+  ],
+  "MSFT_MpThreatDetection": [
+   {
+    "ThreatID": "2147735503",
+    "ThreatStatusID": 1,
+    "ActionSuccess": false,
+    "InitialDetectionTime": "20261220120000.000000+060",
+    "Resources": [
+     "file:_C:\\Users\\PRIVATE-PERSON\\Downloads\\setup.exe"
+    ]
+   }
+  ],
+  "Win32_NetworkAdapterConfiguration": [
+   {
+    "Index": 3,
+    "Description": "Example Wi-Fi",
+    "MACAddress": "0A:00:00:00:00:01",
+    "DHCPEnabled": true,
+    "IPAddress": [
+     "192.168.7.23",
+     "fe80::1"
+    ],
+    "DefaultIPGateway": [
+     "192.168.7.1"
+    ],
+    "DNSServerSearchOrder": [
+     "192.168.7.1"
+    ]
+   },
+   {
+    "Index": 9,
+    "Description": "UsbNcm Host Device",
+    "MACAddress": "02:62:79:74:65:01",
+    "DHCPEnabled": true,
+    "IPAddress": [
+     "169.254.3.4"
+    ],
+    "DefaultIPGateway": null,
+    "DNSServerSearchOrder": null
+   }
+  ],
+  "Win32_PingStatus": [
+   {
+    "StatusCode": 0,
+    "ResponseTime": 3
+   }
+  ],
+  "Win32_PerfFormattedData_PerfOS_Processor": [
+   {
+    "PercentProcessorTime": "93"
+   }
+  ],
+  "Win32_PerfFormattedData_PerfProc_Process": [
+   {
+    "Name": "browser",
+    "PercentProcessorTime": "200",
+    "WorkingSetPrivate": "943718400"
+   },
+   {
+    "Name": "browser#1",
+    "PercentProcessorTime": "100",
+    "WorkingSetPrivate": "838860800"
+   },
+   {
+    "Name": "updater",
+    "PercentProcessorTime": "400",
+    "WorkingSetPrivate": "157286400"
+   },
+   {
+    "Name": "small",
+    "PercentProcessorTime": "0",
+    "WorkingSetPrivate": "5242880"
+   }
+  ],
+  "Win32_Battery": [
+   {
+    "EstimatedChargeRemaining": 81
+   }
+  ],
+  "SystemRestore": []
+ },
+ "tell": {
+  "CreateRestorePoint": {
+   "ReturnValue": 0
+  },
+  "RenewDHCPLease": {
+   "ReturnValue": 0
+  }
+ },
+ "run": {
+  "wevtutil qe System": {
+   "text": "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Kernel-Power'/><EventID Qualifiers='0'>41</EventID><Version>0</Version><Level>1</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-27T19:12:01.1234567Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData><Data Name='BugcheckCode'>0</Data><Data Name='BugcheckParameter1'>0x0</Data><Data Name='SleepInProgress'>1</Data><Data Name='PowerButtonTimestamp'>134184518417137222</Data></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='disk'/><EventID Qualifiers='0'>7</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-27T18:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData><Data>\\Device\\Harddisk0\\DR0</Data></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='disk'/><EventID Qualifiers='0'>7</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-26T18:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData><Data>\\Device\\Harddisk0\\DR0</Data></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-DistributedCOM'/><EventID Qualifiers='0'>10016</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-26T18:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Some-Other-Source'/><EventID Qualifiers='0'>777</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-26T18:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-WindowsUpdateClient'/><EventID Qualifiers='0'>20</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-20T18:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData></EventData></Event>",
+   "code": 0
+  },
+  "wevtutil qe Application": {
+   "text": "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Application Error'/><EventID Qualifiers='0'>1000</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-21T10:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData><Data Name='AppName'>photos.exe</Data><Data Name='AppVersion'>1.0</Data></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Application Error'/><EventID Qualifiers='0'>1000</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-22T10:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData><Data Name='AppName'>photos.exe</Data><Data Name='AppVersion'>1.0</Data></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Application Error'/><EventID Qualifiers='0'>1000</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-23T10:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData><Data Name='AppName'>photos.exe</Data><Data Name='AppVersion'>1.0</Data></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Application Error'/><EventID Qualifiers='0'>1000</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-24T10:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData><Data Name='AppName'>photos.exe</Data><Data Name='AppVersion'>1.0</Data></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Application Error'/><EventID Qualifiers='0'>1000</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-25T10:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData><Data Name='AppName'>photos.exe</Data><Data Name='AppVersion'>1.0</Data></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Application Error'/><EventID Qualifiers='0'>1000</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-26T10:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData><Data Name='AppName'>photos.exe</Data><Data Name='AppVersion'>1.0</Data></EventData></Event><Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Application Hang'/><EventID Qualifiers='0'>1002</EventID><Version>0</Version><Level>2</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x80000000000000</Keywords><TimeCreated SystemTime='2026-12-20T10:00:00.0000000Z'/><EventRecordID>14421</EventRecordID><Correlation/><Execution ProcessID='4' ThreadID='8'/><Channel>System</Channel><Computer>PRIVATE-NAME</Computer><Security UserID='S-1-5-18'/></System><EventData><Data>C:\\Program Files\\Old\\oldmail.exe</Data><Data>5.1</Data></EventData></Event>",
+   "code": 0
+  },
+  "ipconfig /flushdns": {
+   "text": "",
+   "code": 0
+  },
+  "*/CheckHealth": {
+   "text": "\r\nDeployment Image Servicing and Management tool\r\nVersion: 10.0.26100.1\r\n\r\nImage Version: 10.0.26200.1\r\n\r\nThe component store is repairable.\r\nThe operation completed successfully.\r\n",
+   "code": 0
+  },
+  "*/RestoreHealth": {
+   "text": "\r\n[==                         4.5%                           ] \r\n[===========================62.3%====                      ] \r\n[==========================100.0%==========================] The restore operation completed successfully.\r\nThe operation completed successfully.\r\n",
+   "code": 0
+  },
+  "sfc /scannow": {
+   "text": "\r\nDébut de l’analyse du système. Cette opération peut nécessiter un certain temps.\r\n\r\nLa vérification 45% est terminée.\r\nLa vérification 100% est terminée.\r\n\r\nLa protection des ressources Windows a trouvé des fichiers endommagés et a pu les réparer.\r\n",
+   "code": 0
+  },
+  "MpCmdRun -SignatureUpdate": {
+   "text": "Signature update finished.",
+   "code": 0
+  },
+  "MpCmdRun -Scan": {
+   "text": "Scan starting...\r\nScan finished.",
+   "code": 0
+  }
+ },
+ "files": {
+  "powercfg /batteryreport": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<BatteryReport xmlns=\"http://schemas.microsoft.com/battery/2012\"><ReportInformation><ReportVersion>1.0</ReportVersion></ReportInformation><Batteries><Battery><Id>EXAMPLE</Id><Manufacturer>EXAMPLE</Manufacturer><SerialNumber>PRIVATE-SERIAL</SerialNumber><DesignCapacity>45030</DesignCapacity><FullChargeCapacity>16500</FullChargeCapacity><CycleCount>811</CycleCount></Battery></Batteries></BatteryReport>"
+ },
+ "registry": {
+  "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion": {
+   "DisplayVersion": "25H2"
+  },
+  "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore": {
+   "RPSessionInterval": 1
+  },
+  "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired": {},
+  "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run": {
+   "SecurityHealth": "C:\\Windows\\system32\\SecurityHealthSystray.exe",
+   "ExampleUpdater": "\"C:\\Program Files\\Example\\updater.exe\" /quiet"
+  },
+  "HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run": {
+   "OldTool": "C:\\Program Files (x86)\\Old\\old.exe"
+  },
+  "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run32": {
+   "OldTool": "hex:0300000000c0a1b2c3d4db01"
+  },
+  "HKU\\S-1-5-21-1000-2000-3000-1001\\Software\\Microsoft\\Windows\\CurrentVersion\\Run": {
+   "Chat": "C:\\Users\\PRIVATE-PERSON\\AppData\\Local\\Chat\\chat.exe --hidden"
+  },
+  "HKU\\S-1-5-21-1000-2000-3000-1001\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run": {
+   "Chat": "hex:020000000000000000000000"
+  },
+  "HKU\\S-1-5-21-1000-2000-3000-1001\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings": {
+   "ProxyEnable": 1,
+   "ProxyServer": "127.0.0.1:8080"
+  }
+ },
+ "services": {
+  "Spooler": "running"
+ },
+ "history": [
+  {
+   "id": "11111111-aaaa",
+   "title": "2026-12 Mise à jour cumulative pour Windows 11 (KB5099999)",
+   "when": "2026-12-20T18:00:00Z",
+   "result": 4,
+   "code": 2147942512
+  },
+  {
+   "id": "11111111-aaaa",
+   "title": "2026-12 Mise à jour cumulative pour Windows 11 (KB5099999)",
+   "when": "2026-12-13T18:00:00Z",
+   "result": 4,
+   "code": 2148468767
+  },
+  {
+   "id": "22222222-bbbb",
+   "title": "Security Intelligence Update",
+   "when": "2026-12-07T18:00:00Z",
+   "result": 2,
+   "code": 0
+  },
+  {
+   "id": "33333333-cccc",
+   "title": "Driver Example",
+   "when": "2026-12-06T18:00:00Z",
+   "result": 4,
+   "code": 2149842967
+  },
+  {
+   "id": "33333333-cccc",
+   "title": "Driver Example",
+   "when": "2026-12-07T10:00:00Z",
+   "result": 2,
+   "code": 0
+  }
+ ],
+ "offered": [
+  {
+   "id": "11111111-aaaa",
+   "title": "2026-12 Mise à jour cumulative pour Windows 11 (KB5099999)",
+   "mb": 812
+  },
+  {
+   "id": "44444444-dddd",
+   "title": "Something with terms",
+   "mb": 3,
+   "terms": true
+  }
+ ]
+}
