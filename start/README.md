@@ -19,7 +19,7 @@ One program without other libraries. It draws straight to the screen, reads the 
 tools/build-start.sh                  # out/start for a 64-bit ARM device
 start -config example.json
 ```
-It needs a screen at `/dev/fb0` with 32 bits per point. `turn` says where the device's own top points: `left`, `right` or `up`. Leave `agent` out if there is no model. Any program that offers the usual `/v1/chat/completions` will do.
+It needs a screen at `/dev/fb0` with 32 bits per point. `turn` says where the device's own top points: `left`, `right`, `up` or `down`. With `feel`, the picture turns by itself: it names a program that prints one of these words whenever the device is held another way. Leave `agent` out if there is no model. Any program that offers the usual `/v1/chat/completions` will do.
 
 Pictures of all pages, without a device:
 ```

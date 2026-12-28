@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,7 +80,7 @@ func TestPages(t *testing.T) {
 		"rest":     func() *Screen { s := sample(false); s.resting = true; return s },
 		"rest-bad": func() *Screen { s := sample(true); s.resting = true; return s },
 	} {
-		for _, turn := range []int{topLeft, topRight, upright} {
+		for _, turn := range []int{topLeft, topRight, upright, topDown} {
 			s := make()
 			c, err := newCanvas(1440, 2560, turn)
 			if err != nil {
@@ -103,7 +104,7 @@ func TestPages(t *testing.T) {
 				t.Errorf("%s, turn %d: the page is empty", name, turn)
 			}
 			t.Logf("%s: %.1f %% of the points are lit", name, 100*float64(ink)/float64(c.w*c.h))
-			if dir := os.Getenv("PICTURES"); dir != "" && turn != topRight {
+			if dir := os.Getenv("PICTURES"); dir != "" && (turn == topLeft || turn == upright) {
 				f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%s-%d.png", name, turn)))
 				if err != nil {
 					t.Fatal(err)
@@ -117,12 +118,37 @@ func TestPages(t *testing.T) {
 
 // A finger must meet what the eye sees, however the device is held.
 func TestTurn(t *testing.T) {
-	for _, turn := range []int{topLeft, topRight, upright} {
+	for _, turn := range []int{topLeft, topRight, upright, topDown} {
 		c, _ := newCanvas(1440, 2560, turn)
 		for _, p := range [][2]int{{0, 0}, {c.w - 1, 0}, {0, c.h - 1}, {c.w - 1, c.h - 1}, {123, 456}} {
 			i := c.base + p[0]*c.sx + p[1]*c.sy
 			if x, y := c.seen(i%c.nw, i/c.nw); x != p[0] || y != p[1] {
 				t.Errorf("turn %d: %v is seen at %d, %d", turn, p, x, y)
+			}
+		}
+	}
+}
+
+// A page that was turned must look like one that was always held that way.
+func TestTurnWhileRunning(t *testing.T) {
+	for _, page := range []string{"home", "device", "log", "ask"} {
+		s := sample(false)
+		if page != "home" {
+			s.open(visit{page: page})
+		}
+		c, _ := newCanvas(1440, 2560, topRight)
+		s.draw(c)
+		for _, turn := range []int{upright, topLeft, topDown, topRight, topLeft, upright} {
+			c.face(turn)
+			s.draw(c)
+			places := len(s.places)
+			fresh, _ := newCanvas(1440, 2560, turn)
+			s.draw(fresh)
+			if !slices.Equal(c.pix, fresh.pix) || places != len(s.places) {
+				t.Errorf("%s, turn %d: not the same as a fresh picture", page, turn)
+			}
+			if x, y := c.seen(700, 1300); x < 0 || y < 0 || x >= c.w || y >= c.h {
+				t.Errorf("%s, turn %d: a finger is outside, at %d, %d", page, turn, x, y)
 			}
 		}
 	}

@@ -16,4 +16,5 @@ var errNotHere = errors.New("this runs on Linux only")
 func openPanel(dev, tty string) (*panel, error)      { return nil, errNotHere }
 func (p *panel) show(pix []uint32) error             { return errNotHere }
 func (p *panel) close()                              {}
+func lines(program string, take func(string)) error  { return errNotHere }
 func openTouch(w, h int) (*os.File, *fingers, error) { return nil, nil, errNotHere }

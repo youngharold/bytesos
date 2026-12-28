@@ -59,6 +59,7 @@ const (
 	upright = iota
 	topLeft
 	topRight
+	topDown
 )
 
 type rgb struct{ r, g, b uint8 }
@@ -86,16 +87,25 @@ func newCanvas(nw, nh, turn int) (*canvas, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &canvas{letters: l, w: nh, h: nw, nw: nw, nh: nh, turn: turn, dim: 1, pix: make([]uint32, nw*nh)}
+	c := &canvas{letters: l, nw: nw, nh: nh, dim: 1, pix: make([]uint32, nw*nh)}
+	c.face(turn)
+	return c, nil
+}
+
+// face turns the canvas. What is on it belongs to the old direction, so the
+// next picture has to start with clear.
+func (c *canvas) face(turn int) {
+	c.turn = turn
 	switch turn {
 	case topLeft:
-		c.base, c.sx, c.sy = nw-1, nw, -1
+		c.w, c.h, c.base, c.sx, c.sy = c.nh, c.nw, c.nw-1, c.nw, -1
 	case topRight:
-		c.base, c.sx, c.sy = (nh-1)*nw, -nw, 1
+		c.w, c.h, c.base, c.sx, c.sy = c.nh, c.nw, (c.nh-1)*c.nw, -c.nw, 1
+	case topDown:
+		c.w, c.h, c.base, c.sx, c.sy = c.nw, c.nh, c.nw*c.nh-1, -1, -c.nw
 	default:
-		c.w, c.h, c.sx, c.sy = nw, nh, 1, nw
+		c.w, c.h, c.base, c.sx, c.sy = c.nw, c.nh, 0, 1, c.nw
 	}
-	return c, nil
 }
 
 // seen turns a point of the screen into one of the canvas.
@@ -105,6 +115,8 @@ func (c *canvas) seen(px, py int) (x, y int) {
 		return py, c.nw - 1 - px
 	case topRight:
 		return c.nh - 1 - py, px
+	case topDown:
+		return c.nw - 1 - px, c.nh - 1 - py
 	}
 	return px, py
 }

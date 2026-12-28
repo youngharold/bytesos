@@ -19,7 +19,8 @@ import (
 type Config struct {
 	Name  string `json:"name"`
 	Zone  string `json:"zone"`
-	Turn  string `json:"turn"`  // where the device's own top points: left, right, up
+	Turn  string `json:"turn"`  // where the device's own top points: left, right, up, down
+	Feel  string `json:"feel"`  // a program that says so whenever it changes, one word a line
 	House string `json:"house"` // address of the watcher's status.json
 	Rest  int    `json:"rest"`  // seconds without a finger until the screen rests
 	Agent *Agent `json:"agent"`
@@ -50,7 +51,7 @@ func readConfig(file string) (Config, error) {
 }
 
 func turnOf(s string) int {
-	return map[string]int{"left": topLeft, "right": topRight}[s]
+	return map[string]int{"left": topLeft, "right": topRight, "down": topDown}[s]
 }
 
 func main() {
@@ -96,7 +97,26 @@ func main() {
 		}()
 	}
 	log.Printf("screen %dx%d, turned %s", p.w, p.h, conf.Turn)
-	run(conf, p, c, touches)
+	turns := make(chan string, 1)
+	if conf.Feel != "" {
+		go feel(conf.Feel, turns)
+	}
+	run(conf, p, c, touches, turns)
+}
+
+// feel passes on what the program for the motion sensor says. If that program
+// ends, the picture stays as it is, and it gets another chance later.
+func feel(program string, turns chan<- string) {
+	for pause := time.Minute; ; pause = min(2*pause, time.Hour) {
+		err := lines(program, func(s string) {
+			switch s {
+			case "up", "left", "down", "right":
+				turns <- s
+			}
+		})
+		log.Printf("%s: %v, next try in %s", program, err, pause)
+		time.Sleep(pause)
+	}
 }
 
 type news struct {
@@ -109,7 +129,7 @@ type reply struct {
 	err  error
 }
 
-func run(conf Config, p *panel, c *canvas, touches <-chan finger) {
+func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan string) {
 	s := &Screen{conf: conf, now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
 	house, answers := make(chan news, 1), make(chan reply, 1)
 	asking := false
@@ -199,6 +219,17 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger) {
 				}(s.house, s.own)
 			default:
 			}
+			show()
+		case t := <-turns:
+			if turnOf(t) == c.turn {
+				continue
+			}
+			log.Printf("turned %s", t)
+			c.face(turnOf(t))
+			// Somebody holds it. A finger that is still down belongs to the
+			// old picture.
+			last = time.Now()
+			s.resting, s.pressed, g, skip = false, nil, gesture{}, true
 			show()
 		case n := <-house:
 			asking = false

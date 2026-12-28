@@ -2,10 +2,14 @@
 package main
 
 import (
+	"bufio"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"unsafe"
 )
@@ -102,6 +106,30 @@ func (p *panel) close() {
 		p.tty.Close()
 	}
 	p.f.Close()
+}
+
+// lines runs a program and hands over each line it prints. The program ends with
+// this one, so that the next one finds the sensor free.
+func lines(program string, take func(string)) error {
+	runtime.LockOSThread() // the signal below comes when this thread ends
+	defer runtime.UnlockOSThread()
+	c := exec.Command(program)
+	c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	c.Stderr = os.Stderr
+	out, err := c.StdoutPipe()
+	if err == nil {
+		err = c.Start()
+	}
+	if err != nil {
+		return err
+	}
+	for r := bufio.NewScanner(out); r.Scan(); {
+		take(r.Text())
+	}
+	if err = c.Wait(); err == nil {
+		err = errors.New("ended")
+	}
+	return err
 }
 
 // openTouch finds the first device that knows where a finger is.
