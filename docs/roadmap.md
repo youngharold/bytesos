@@ -20,6 +20,6 @@ Each step is finished when it has run on real hardware and its results are writt
 - How do we measure useful AI work per watt so that a phone and a computer can be compared? First idea: energy for one finished task, from the question to the answer, including the machine that runs the model.
 - How much memory does a browser leave on a phone with 3 GB?
 - How smooth is an extra display over Wi-Fi on four small cores?
-- Which model is good enough for simple commands and small enough for the phone itself?
+- Which model is good enough for simple commands and small enough for the phone itself? The first measurements are in [small models](small-models.md).
 - What does an agent need to look after a whole machine, and what must it never be allowed to do?
 - Which programs do people need before they can leave their old system?

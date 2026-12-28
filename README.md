@@ -45,6 +45,7 @@ Nothing of this is built yet. The order is in the [roadmap](docs/roadmap.md).
 - [Goals](docs/goals.md): what we measure every decision against
 - [How it fits together](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
+- [Small models on the device itself](docs/small-models.md): what an old phone can do, measured
 - [Devices](devices/README.md): what runs where, and how to add one
 - [Joining in](CONTRIBUTING.md)
 
