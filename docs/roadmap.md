@@ -10,7 +10,7 @@ Each step is finished when it has run on real hardware and its results are writt
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
 | 5 | Node and hub: a second device joins | planned |
 | 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, doing is planned |
-| 7 | BytesOS on an old computer, from a USB stick, without touching the disk | planned |
+| 7 | BytesOS on an old computer without touching its disk: the phone is the USB stick and the network card, see [the plug](plug.md) | designed |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |
