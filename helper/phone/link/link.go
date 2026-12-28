@@ -26,7 +26,7 @@ import (
 const (
 	Port       = 4243
 	MaxMessage = 64 << 10 // no message is longer, in either direction
-	hello      = "BytesOS helper 1"
+	hello      = "BytesOS helper 2"
 	Quiet      = 15 * time.Second // so long without a word, and the other one is gone
 	PersonTime = 5 * time.Minute  // for somebody to compare the digits
 )
@@ -44,7 +44,7 @@ const (
 
 // Link is one talk between two programs, from the first word to the last.
 type Link struct {
-	Code string // four digits, the same on both screens
+	Code string // six digits like "482 113", the same on both screens
 
 	conn      net.Conn
 	read      *bufio.Reader
@@ -59,7 +59,7 @@ type Link struct {
 // Meet makes a fresh key with whoever is on the other end. Two people at two
 // screens then compare Code. This is the numeric comparison of Bluetooth: the
 // phone first promises its number and shows it only when it has the other one,
-// so that somebody in between has a single try with a chance of 1 in 10,000.
+// so that somebody in between has a single try with a chance of 1 in a million.
 func Meet(conn net.Conn, phone bool) (*Link, error) {
 	conn.SetDeadline(time.Now().Add(10 * time.Second))
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -124,7 +124,8 @@ func Meet(conn net.Conn, phone bool) (*Link, error) {
 		all.Write(b)
 	}
 	sum := all.Sum(nil)
-	l := &Link{conn: conn, read: bufio.NewReader(conn), quiet: Quiet, Code: fmt.Sprintf("%04d", binary.BigEndian.Uint64(sum)%10000)}
+	n := binary.BigEndian.Uint64(sum) % 1e6
+	l := &Link{conn: conn, read: bufio.NewReader(conn), quiet: Quiet, Code: fmt.Sprintf("%03d %03d", n/1000, n%1000)}
 	toPhone, err := direction(secret, sum, "to the phone")
 	if err != nil {
 		return nil, err
@@ -148,7 +149,7 @@ func promise(phoneKey, computerKey, number []byte) []byte {
 }
 
 func direction(secret, salt []byte, name string) (cipher.AEAD, error) {
-	k, err := hkdf.Key(sha256.New, secret, salt, "BytesOS helper 1 "+name, 32)
+	k, err := hkdf.Key(sha256.New, secret, salt, "BytesOS helper 2 "+name, 32)
 	if err != nil {
 		return nil, err
 	}

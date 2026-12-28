@@ -335,6 +335,7 @@ func (h *helper) look(ctx context.Context, x *action) link.Found {
 	for i := range f.Items {
 		f.Items[i].Text = h.hideName(f.Items[i].Text)
 	}
+	f.Clean() // once more: a line may have become longer
 	if i := slices.IndexFunc(h.found, func(o link.Found) bool { return o.What == f.What }); i >= 0 {
 		h.found[i] = f
 	} else {

@@ -19,6 +19,6 @@ sleep 1
     sh -c "timeout 55 wine /h/$exe; ls -d /w/drive_c/windows/*emp/bytesos-* 2>/dev/null && echo SOMETHING STAYS" >"$out/pc" 2>&1 &
 wait
 echo "=== phone"; tr -d '\r' <"$out/phone"; echo "=== computer"; tr -d '\r' <"$out/pc"
-a=$(tr -d '\r' <"$out/phone" | grep -oE '^ +[0-9]{4}$' | tr -d ' '); b=$(tr -d '\r' <"$out/pc" | grep -oE '^ +[0-9] [0-9] [0-9] [0-9]$' | tr -d ' ')
+a=$(tr -d '\r' <"$out/phone" | grep -oE '^ +[0-9]{3} [0-9]{3}$' | tr -d ' '); b=$(tr -d '\r' <"$out/pc" | grep -oE '^ +[0-9]{3} [0-9]{3}$' | tr -d ' ')
 [ -n "$a" ] && [ "$a" = "$b" ] && grep -q 'free of' "$out/phone" && grep -q '== How to answer' "$out/phone" && grep -q 'THIS IS A SCRIPT' "$out/phone" &&
     grep -q '| Get-Date' "$out/pc" && grep -q Finished "$out/pc" && ! grep -q "SOMETHING STAYS" "$out/pc" && echo "GOOD: the same digits, answers and a goodbye" || { echo "NOT GOOD"; exit 1; }

@@ -17,10 +17,10 @@ import (
 	"bytesos/phone/link"
 )
 
-// Visit is one computer on the cable, from the four digits to the goodbye. Its
+// Visit is one computer on the cable, from the digits to the goodbye. Its
 // methods may be called from several places at once; they wait for each other.
 type Visit struct {
-	Code    string // four digits, the same as on the computer's screen
+	Code    string // six digits like "482 113", the same as on the computer's screen
 	Actions []link.Action
 
 	l     *link.Link

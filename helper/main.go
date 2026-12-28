@@ -61,7 +61,7 @@ func visit(h *helper, conn net.Conn, w *window, k person) error {
 	if err != nil {
 		return err
 	}
-	w.plain("  Both screens show four digits. Here they are:\n\n      %c %c %c %c\n\n  Does the phone show the same? Type Y for yes, N for no, then Enter: ", l.Code[0], l.Code[1], l.Code[2], l.Code[3])
+	w.plain("  Both screens show six digits. Here they are:\n\n      %s\n\n  Does the phone show the same? Type Y for yes, N for no, then Enter: ", l.Code)
 	if err := l.Same(func() bool { return k.yes(ctx) }); err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +49,7 @@ func linked(t testing.TB) (computer, phone *Link, wire net.Conn) {
 	if c.err != nil || p.err != nil {
 		t.Fatal(c.err, p.err)
 	}
-	if c.l.Code != p.l.Code || len(c.l.Code) != 4 {
+	if c.l.Code != p.l.Code || !regexp.MustCompile(`^\d{3} \d{3}$`).MatchString(c.l.Code) {
 		t.Fatalf("digits %q and %q", c.l.Code, p.l.Code)
 	}
 	e := make(chan error, 1)

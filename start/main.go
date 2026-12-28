@@ -146,7 +146,8 @@ type reply struct {
 }
 
 func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan string) {
-	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), plug: readPlug("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
+	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
+	s.readCable("/")
 	var err error
 	if s.door, err = newWay("/", conf.Door); err != nil {
 		log.Print("no door: ", err)
@@ -182,7 +183,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		// Wake up on the full minute for the clock, more often while somebody
 		// is here, and every second only while the agent thinks
 		rest := time.Duration(conf.Rest) * time.Second
-		if s.plug.Card != "" { // somebody is walking to a computer and back
+		if s.plug.Card != "" || s.helper.Card != "" { // somebody is walking to a computer and back
 			rest = max(rest, 10*time.Minute)
 		}
 		wait := now.Truncate(time.Minute).Add(time.Minute + 20*time.Millisecond).Sub(now)
@@ -193,7 +194,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		if !s.asking.IsZero() {
 			wait = min(wait, time.Second)
 		}
-		if s.plug.Card != "" || s.plug.Off && !s.resting || time.Since(s.switching) < 8*time.Second {
+		if s.plug.Card != "" || s.helper.Card != "" || s.plug.Off && !s.resting || time.Since(s.switching) < 8*time.Second {
 			wait = min(wait, 2*time.Second)
 		}
 		select {
@@ -278,10 +279,11 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 				last, s.resting, s.told = time.Now(), false, q
 				s.way = []visit{{page: "home"}, {page: "plug"}}
 			}
-			before := s.plug
-			if s.plug = readPlug("/"); s.plug.Card != before.Card || s.plug.Off != before.Off {
+			before, card := s.plug, s.helper.Card
+			if s.readCable("/"); s.plug.Card != before.Card || s.plug.Off != before.Off || s.helper.Card != card {
 				s.switching = time.Time{}
 			}
+			s.tend()
 			s.loose = s.plug.Off && (s.loose || !s.plug.Power)
 			if s.plug.Card == "" {
 				s.computer = nil
@@ -304,9 +306,14 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			}
 			look()
 			show()
+		case f := <-s.help.later:
+			if f(s); s.help.wake {
+				s.help.wake, s.resting, last = false, false, time.Now()
+			}
+			show()
 		case o := <-found:
 			finding = false
-			if s.plug = readPlug("/"); s.plug.Card == "" { // an answer from before it was stopped
+			if s.readCable("/"); s.plug.Card == "" { // an answer from before it was stopped
 				continue
 			}
 			if o == nil {
