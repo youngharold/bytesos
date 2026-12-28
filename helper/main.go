@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -48,17 +49,20 @@ const greeting = `
 
 `
 
-// visit is one talk with one phone. same asks the person at this computer
-// whether both screens show the same digits.
-func visit(h *helper, conn net.Conn, w *window, same func() bool) error {
+// visit is one talk with one phone. The person at this computer is asked whether
+// both screens show the same digits.
+func visit(h *helper, conn net.Conn, w *window, k person) error {
 	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), link.PersonTime)
+	defer cancel()
+	h.agree = func(ctx context.Context) bool { return k.scripts(ctx, w) }
 	defer h.clear()
 	l, err := link.Meet(conn, false)
 	if err != nil {
 		return err
 	}
 	w.plain("  Both screens show four digits. Here they are:\n\n      %c %c %c %c\n\n  Does the phone show the same? Type Y for yes, N for no, then Enter: ", l.Code[0], l.Code[1], l.Code[2], l.Code[3])
-	if err := l.Same(same); err != nil {
+	if err := l.Same(func() bool { return k.yes(ctx) }); err != nil {
 		return err
 	}
 	w.plain("\n")
@@ -87,19 +91,90 @@ func lookAtAll(h *helper, out io.Writer) error {
 	return nil
 }
 
-// yes reads the answer of a person: only a clear yes counts. Enter alone is no
-// answer.
-func yes(in io.Reader) bool {
-	for l := bufio.NewScanner(in); l.Scan(); {
-		switch strings.ToLower(strings.TrimSpace(l.Text())) {
-		case "":
-			continue
-		case "y", "yes", "j", "ja", "o", "oui", "s", "si", "sí":
-			return true
+// person is whoever sits at this computer
+type person interface {
+	yes(ctx context.Context) bool                // whether both screens show the same digits
+	scripts(ctx context.Context, w *window) bool // whether scripts may be used
+}
+
+// keyboard is what that person types
+type keyboard struct {
+	sync.Mutex
+	lines []typed
+	come  chan bool
+	over  chan bool // there is nothing more to come
+}
+
+type typed struct {
+	line string
+	at   time.Time
+}
+
+func listenTo(in io.Reader) *keyboard {
+	k := &keyboard{come: make(chan bool, 1), over: make(chan bool)}
+	go func() {
+		defer close(k.over)
+		for l := bufio.NewScanner(in); l.Scan(); {
+			k.Lock()
+			if len(k.lines) < 100 {
+				k.lines = append(k.lines, typed{strings.TrimSpace(l.Text()), time.Now()})
+			}
+			k.Unlock()
+			select {
+			case k.come <- true:
+			default:
+			}
 		}
-		return false
+	}()
+	return k
+}
+
+// after waits for the next line that was typed after a question was asked. What
+// somebody has typed before is no answer to it.
+func (k *keyboard) after(ctx context.Context, asked time.Time) (string, bool) {
+	next := func() (string, bool) {
+		k.Lock()
+		defer k.Unlock()
+		for len(k.lines) > 0 {
+			l := k.lines[0]
+			if k.lines = k.lines[1:]; !l.at.Before(asked) {
+				return l.line, true
+			}
+		}
+		return "", false
 	}
-	return false
+	for {
+		if s, ok := next(); ok {
+			return s, true
+		}
+		select {
+		case <-k.come:
+		case <-k.over: // perhaps with a last line
+			return next()
+		case <-ctx.Done():
+			return "", false
+		}
+	}
+}
+
+// yes: only a clear yes counts. Enter alone is no answer.
+func (k *keyboard) yes(ctx context.Context) bool {
+	asked := time.Now()
+	for {
+		s, ok := k.after(ctx, asked)
+		if s != "" || !ok {
+			return slices.Contains([]string{"y", "yes", "j", "ja", "o", "oui", "s", "si", "sí"}, strings.ToLower(s))
+		}
+	}
+}
+
+// scripts asks for a whole word, so that nobody allows this by chance
+func (k *keyboard) scripts(ctx context.Context, w *window) bool {
+	w.plain("%s", askScripts)
+	asked := time.Now()
+	s, _ := k.after(ctx, asked)
+	w.plain("\n")
+	return strings.EqualFold(s, "scripts")
 }
 
 func ended(err error) string {

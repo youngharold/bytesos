@@ -41,5 +41,5 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	w.say(ended(visit(h, conn, w, func() bool { return yes(os.Stdin) })))
+	w.say(ended(visit(h, conn, w, listenTo(os.Stdin))))
 }

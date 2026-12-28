@@ -130,6 +130,71 @@ func TestRealPrograms(t *testing.T) {
 	}
 }
 
+// This test program is also the program in the box: it starts another one, which
+// would write a file after two seconds, and ends itself or waits
+func TestRealBox(t *testing.T) {
+	switch os.Getenv("BOX") {
+	case "wait":
+		time.Sleep(time.Minute)
+	case "late":
+		time.Sleep(2 * time.Second)
+		os.WriteFile(os.Getenv("BOX_FILE"), nil, 0o600)
+		os.Exit(0)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if do := os.Getenv("BOX"); do != "" {
+		c := exec.Command(self, "-test.run", "^TestRealBox$")
+		c.Env = append(os.Environ(), "BOX=late")
+		c.Stdout = os.Stdout // it even holds the pipe
+		if err := c.Start(); err != nil {
+			os.Exit(9)
+		}
+		os.Stdout.WriteString("begun\n")
+		if do == "stay" {
+			time.Sleep(time.Minute)
+		}
+		os.Exit(3)
+	}
+	for do, code := range map[string]uint32{"leave": 3, "stay": 0} {
+		file := filepath.Join(t.TempDir(), "late")
+		t.Setenv("BOX", do)
+		t.Setenv("BOX_FILE", file)
+		most := time.Second
+		if do == "leave" {
+			most = 20 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), most)
+		began := time.Now()
+		o, err := together(ctx, self, "-test.run", "^TestRealBox$")
+		took := time.Since(began)
+		cancel()
+		if (do == "stay") != (err != nil) || o.Code != code || !strings.Contains(o.Text, "begun") || took > 10*time.Second {
+			t.Error(do, o, err, took)
+		}
+		time.Sleep(3 * time.Second)
+		if _, err := os.Stat(file); err == nil {
+			t.Error(do, "what it had started went on")
+		}
+		t.Log(do, took)
+	}
+}
+
+// PowerShell itself. Wine only has an empty one.
+func TestRealScript(t *testing.T) {
+	if windows.NewLazySystemDLL("ntdll.dll").NewProc("wine_get_version").Find() == nil {
+		t.Skip("no PowerShell in Wine")
+	}
+	file := filepath.Join(t.TempDir(), "script.ps1")
+	os.WriteFile(file, []byte("Write-Output ('a' + [char]252)\nWrite-Error 'b'\nexit 4"), 0o600)
+	var c windowsComputer
+	if o, err := c.script(soon(t), file); err != nil || o.Code != 4 || !strings.Contains(o.Text, "a\u00fc") || !strings.Contains(o.Text, "b") {
+		t.Error(o, err)
+	}
+}
+
 func TestRealService(t *testing.T) {
 	var c windowsComputer
 	if s := c.service("Spooler"); s != "running" && s != "stopped" && s != "" {

@@ -16,11 +16,12 @@ import (
 )
 
 const (
-	lookTime = 2 * time.Minute  // no look takes longer
-	askTime  = 15 * time.Minute // Microsoft's list of updates can take long, so can counting files
-	fixTime  = 8 * time.Hour    // a full search for viruses can take most of it
-	planTime = 10 * time.Minute // so long a person can think before the yes
-	mostOpen = 20               // plans that wait for a yes
+	lookTime  = 2 * time.Minute  // no look takes longer
+	agreeTime = 2 * time.Minute  // so long a person at the computer can think about scripts
+	askTime   = 15 * time.Minute // Microsoft's list of updates can take long, so can counting files
+	fixTime   = 8 * time.Hour    // a full search for viruses can take most of it
+	planTime  = 10 * time.Minute // so long a person can think before the yes
+	mostOpen  = 20               // plans that wait for a yes
 )
 
 // helper is one visit at one computer
@@ -35,7 +36,13 @@ type helper struct {
 	busy    atomic.Bool // a repair is running
 	leaving atomic.Bool // somebody wants the helper to end after it
 
-	points int // restore points made in this visit
+	points      int                        // restore points made in this visit
+	deep        bool                       // the looks also say exact numbers and versions, see everything.go
+	scripts     bool                       // somebody at this computer has allowed scripts for this visit, see script.go
+	covered     bool                       // there is a restore point from before the first script
+	agree       func(context.Context) bool // asks that person. nil: there is nobody to ask
+	names       []string                   // to take out of texts, see findNames
+	scriptsBack map[int]link.Script        // what takes a script back
 
 	guard sync.Mutex // see rescue.go
 	kept  []string   // folders for the way back, gone when the helper ends
@@ -50,7 +57,7 @@ type waiting struct {
 
 func newHelper(c computer, show func(string)) *helper {
 	return &helper{c: c, now: time.Now, show: show, undo: map[int]func(context.Context, func(int, string)) result{},
-		plans: map[string]waiting{}, held: map[int]func(){}}
+		plans: map[string]waiting{}, held: map[int]func(){}, scriptsBack: map[int]link.Script{}}
 }
 
 // serve does what the phone asks for, one thing after the other, until the phone
@@ -73,13 +80,15 @@ func (h *helper) serve(l *link.Link) error {
 			}
 		}
 	}()
-	var running, fixing bool
+	var running, fixing, alone bool // alone: it goes on when the phone is gone
 	stop := func() {}
 	finished := make(chan link.Answer)
 	leave := func(err error) error {
-		stop()
+		if !alone {
+			stop()
+		}
 		if running {
-			if fixing {
+			if fixing || alone {
 				h.show("The phone is gone. I finish what I have begun, then I end.")
 			}
 			<-finished
@@ -89,7 +98,7 @@ func (h *helper) serve(l *link.Link) error {
 	for {
 		select {
 		case b := <-finished:
-			running, fixing = false, false // before the phone knows, because it may ask the next thing at once
+			running, fixing, alone = false, false, false // before the phone knows, because it may ask the next thing at once
 			if err := l.Send(b); err != nil {
 				l.Send(link.Answer{N: b.N, Kind: "answer", Why: link.NotSent})
 			}
@@ -113,21 +122,30 @@ func (h *helper) serve(l *link.Link) error {
 				l.Send(link.Answer{N: a.N, Kind: "answer", Why: "I am still busy with something else"})
 				continue
 			}
-			// A look can be broken off at any time, a repair only where that does no harm
-			most, breakable := lookTime, true
-			switch a.Do {
-			case "plan":
-				most = askTime
-			case "yes":
-				most, breakable = fixTime, h.plans[a.Plan].breakable
+			// A look can be broken off at any time. A repair ends early only where that
+			// does no harm, and a list of steps between two of them: that is what halt
+			// is for.
+			most := map[string]time.Duration{"plan": askTime, "steps": askTime, "everything": askTime, "scripts": agreeTime, "yes": fixTime}[a.Do]
+			if most == 0 {
+				most = lookTime
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), most)
-			running, fixing = true, !breakable
-			if stop = func() {}; breakable {
-				stop = cancel
+			halt, halted := context.WithCancel(ctx)
+			running, stop = true, cancel
+			if a.Do == "yes" {
+				p := h.plans[a.Plan]
+				fixing, alone, stop = !p.breakable, p.alone, halted
 			}
 			go func() {
-				b := h.answer(ctx, a, h.steps(l, a.N))
+				b := h.answer(ctx, halt, a, h.steps(l, a.N), func(b link.Answer) {
+					b.N, b.Kind = a.N, "part"
+					b.Clean()
+					if l.Send(b) != nil && b.Done != nil { // too long: without what is less important
+						b.Done.Check, b.Done.Output = nil, ""
+						l.Send(b)
+					}
+				})
+				halted()
 				cancel()
 				b.N, b.Kind = a.N, "answer"
 				b.Clean()
@@ -155,7 +173,7 @@ func (h *helper) steps(l *link.Link, n int) func(int, string) {
 	}
 }
 
-func (h *helper) answer(ctx context.Context, a link.Ask, step func(int, string)) (b link.Answer) {
+func (h *helper) answer(ctx, halt context.Context, a link.Ask, step func(int, string), part func(link.Answer)) (b link.Answer) {
 	defer func() {
 		if e := recover(); e != nil { // what a computer says can always be stranger than expected
 			b = link.Answer{Why: "Something unexpected happened in the helper"}
@@ -182,15 +200,21 @@ func (h *helper) answer(ctx context.Context, a link.Ask, step func(int, string))
 			return link.Answer{Why: "The look was broken off"}
 		}
 		b.Found = &f
-	case "plan":
-		x := find(a.Name, true)
-		if x == nil {
-			return link.Answer{Why: "I have no such repair"}
+	case "everything":
+		h.show("Gathering everything about this computer that a larger model may need. The phone shows it before it goes anywhere.")
+		h.everything(ctx, step, func(f link.Found) { part(link.Answer{Found: &f}) })
+		if ctx.Err() != nil {
+			return link.Answer{Why: "It was broken off, or took too long"}
 		}
-		if err := h.check(x, a.With); err != nil {
-			return link.Answer{Why: err.Error()}
+	case "scripts":
+		if !h.scripts && (h.agree == nil || !h.agree(ctx)) {
+			h.show("Scripts stay off.")
+			return link.Answer{Why: "Nobody at the computer has allowed scripts"}
 		}
-		p, err := x.plan(h, ctx, a.With)
+		h.scripts = true
+		h.show("Scripts are allowed until I end. Each one is shown here and needs its own yes on the phone.")
+	case "plan", "steps", "script":
+		p, err := h.plan(ctx, a)
 		if ctx.Err() == context.DeadlineExceeded {
 			err = errors.New("Windows did not answer in time")
 		}
@@ -205,13 +229,9 @@ func (h *helper) answer(ctx context.Context, a link.Ask, step func(int, string))
 		if len(h.plans) >= mostOpen {
 			return link.Answer{Why: "Too many plans are waiting for a yes"}
 		}
-		p.ID, p.Name = strings.ToLower(rand.Text()[:12]), x.Name
+		p.ID = strings.ToLower(rand.Text()[:12])
 		h.plans[p.ID] = waiting{p, h.now().Add(planTime)}
-		h.show("Proposed on the phone, nothing is done yet: " + x.Does)
-		for _, l := range append(p.Lines, p.Screen...) { // so that this screen shows it too, whatever the phone does
-			h.show("  " + link.Clean(l, link.MaxLine))
-		}
-		h.show("  Way back: " + link.Clean(p.Back, link.MaxLine))
+		h.showPlan(p.Plan)
 		b.Plan = &p.Plan
 	case "yes":
 		w, ok := h.plans[a.Plan]
@@ -219,12 +239,78 @@ func (h *helper) answer(ctx context.Context, a link.Ask, step func(int, string))
 		if !ok || h.now().After(w.until) {
 			return link.Answer{Why: "This plan is not valid any more. Ask for a new one"}
 		}
-		d := h.carryOut(ctx, w.plan, step)
+		var d link.Done
+		if w.list != nil {
+			d = h.oneByOne(ctx, halt, w.plan, step, func(d link.Done) { part(link.Answer{Done: &d}) })
+		} else {
+			d = h.carryOut(ctx, halt, w.plan, step)
+		}
 		b.Done = &d
 	default:
 		b.Why = "I do not know what that means"
 	}
 	return
+}
+
+// plan says what would be done, for one repair, a list of steps or a script
+func (h *helper) plan(ctx context.Context, a link.Ask) (p plan, err error) {
+	switch a.Do {
+	case "steps":
+		return h.planList(ctx, a.Steps)
+	case "script":
+		if a.Script == nil {
+			return p, errors.New("There is no script")
+		}
+		return h.planScript(*a.Script, "script")
+	}
+	x := find(a.Name, true)
+	if x == nil {
+		return p, errors.New("I have no such repair")
+	}
+	if err := h.check(x, a.With); err != nil {
+		return p, err
+	}
+	p, err = x.plan(h, ctx, a.With)
+	if p.Name == "" {
+		p.Name = x.Name
+	}
+	return
+}
+
+// showPlan puts the whole proposal on this computer's screen too, whatever the
+// phone shows
+func (h *helper) showPlan(p link.Plan) {
+	h.show("Proposed on the phone, nothing is done yet: " + title(p.Name))
+	tell := func(p link.Plan, in string) {
+		for _, l := range slices.Concat(p.Lines, p.Screen) {
+			h.show(in + link.Clean(l, link.MaxLine))
+		}
+		if p.Script != nil {
+			h.show(in + "Word for word:")
+			for _, l := range strings.Split(p.Script.Text, "\n") { // plain letters only, see link.Script
+				h.show(in + "| " + l)
+			}
+		}
+		if p.Back != "" {
+			h.show(in + "Way back: " + link.Clean(p.Back, link.MaxLine))
+		}
+	}
+	tell(p, "  ")
+	for i, s := range p.Steps {
+		what := title(s.Name)
+		if s.Look {
+			what = "only a look, " + s.Name
+		}
+		h.show(fmt.Sprintf("  %d. %s", i+1, what))
+		tell(s, "     ")
+	}
+}
+
+func title(name string) string {
+	if x := find(name, true); x != nil {
+		return x.Does
+	}
+	return map[string]string{"steps": "several steps, one after the other", "script": "A SCRIPT THAT A MODEL HAS WRITTEN"}[name]
 }
 
 func (h *helper) look(ctx context.Context, x *action) link.Found {
@@ -269,11 +355,27 @@ func (h *helper) check(x *action, with map[string]string) error {
 	return nil
 }
 
-func (h *helper) carryOut(ctx context.Context, p plan, step func(int, string)) link.Done {
-	h.show("A yes on the phone: " + find(p.Name, true).Does)
+// carryOut does what a person has agreed to. halt ends early only what is made
+// for it.
+func (h *helper) carryOut(ctx, halt context.Context, p plan, step func(int, string)) link.Done {
+	h.show("A yes on the phone: " + title(p.Name))
 	h.busy.Store(true)
 	defer h.busy.Store(false)
 	defer h.c.awake()()
+	if p.breakable {
+		ctx = halt
+	}
+	look := func() *link.Found {
+		short, cancel := context.WithTimeout(ctx, lookTime)
+		defer cancel()
+		f := h.look(short, find(p.look, false))
+		return &f
+	}
+	var before *link.Found
+	if p.look != "" && p.compare {
+		step(0, "looking how it is before")
+		before = look()
+	}
 	r := func() (r result) {
 		defer func() {
 			if e := recover(); e != nil {
@@ -284,19 +386,26 @@ func (h *helper) carryOut(ctx context.Context, p plan, step func(int, string)) l
 		return p.do(ctx, step)
 	}()
 	d := r.Done
-	d.Record, d.Name, d.Undo = len(h.done)+1, p.Name, r.undo != nil
+	d.Record, d.Name, d.Undo = len(h.done)+1, p.Name, r.undo != nil || r.script != nil
 	if d.Back == "" {
 		d.Back = p.Back
 	}
 	if r.undo != nil {
 		h.undo[d.Record] = r.undo
 	}
+	if r.script != nil {
+		h.scriptsBack[d.Record] = *r.script
+	}
 	if p.look != "" && ctx.Err() == nil {
 		step(99, "looking again")
-		look, cancel := context.WithTimeout(ctx, lookTime)
-		f := h.look(look, find(p.look, false))
-		cancel()
-		d.Check = &f
+		d.Check = look()
+		if before != nil && worse[d.Check.State] > worse[before.State] && d.State != link.Bad {
+			d.State = link.Careful
+			d.Lines = append(d.Lines, fmt.Sprintf("But %s looks worse than before.", p.look))
+		}
+	}
+	for i := range d.Lines {
+		d.Lines[i] = h.hide(context.Background(), d.Lines[i])
 	}
 	h.done = append(h.done, d)
 	for _, l := range d.Lines {
@@ -307,6 +416,21 @@ func (h *helper) carryOut(ctx context.Context, p plan, step func(int, string)) l
 
 func (h *helper) planUndo(_ context.Context, with map[string]string) (p plan, err error) {
 	n, _ := strconv.Atoi(with["record"])
+	taken := func(r result) result {
+		if r.State == link.Good {
+			delete(h.undo, n)
+			delete(h.scriptsBack, n)
+			h.done[n-1].Undo, h.done[n-1].Back = false, fmt.Sprintf("Taken back with number %d.", len(h.done)+1)
+		}
+		return r
+	}
+	if s, ok := h.scriptsBack[n]; ok { // a script as well, so it is shown like every other
+		if p, err = h.planScript(s, "undo"); err == nil {
+			do := p.do
+			p.do = func(ctx context.Context, step func(int, string)) result { return taken(do(ctx, step)) }
+		}
+		return
+	}
 	back := h.undo[n]
 	if back == nil {
 		return p, errors.New("I cannot take this one back")
@@ -318,12 +442,7 @@ func (h *helper) planUndo(_ context.Context, with map[string]string) (p plan, er
 		p.look = was.Check.What
 	}
 	p.do = func(ctx context.Context, step func(int, string)) result {
-		r := back(ctx, step)
-		if r.State == link.Good {
-			delete(h.undo, n)
-			h.done[n-1].Undo, h.done[n-1].Back = false, fmt.Sprintf("Taken back with number %d.", len(h.done)+1)
-		}
-		return r
+		return taken(back(ctx, step))
 	}
 	return
 }

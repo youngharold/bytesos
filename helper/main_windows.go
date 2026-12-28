@@ -43,10 +43,7 @@ func main() {
 	w.plain("%s", greeting)
 	conn, err := callPhone(w)
 	if err == nil {
-		err = visit(h, conn, w, func() bool {
-			windows.FlushConsoleInputBuffer(windows.Handle(os.Stdin.Fd())) // only what is typed after the question counts
-			return yes(os.Stdin)
-		})
+		err = visit(h, conn, w, listenTo(os.Stdin))
 	}
 	h.clear()
 	w.say(ended(err))
@@ -137,7 +134,11 @@ func callPhone(w *window) (net.Conn, error) {
 		}
 		port := strconv.Itoa(link.Port)
 		d := net.Dialer{Timeout: 3 * time.Second}
-		conn, err := d.Dial("tcp6", net.JoinHostPort(link.PhoneAddress+"%"+strconv.Itoa(card.index), port))
+		conn, err := net.Conn(nil), errors.New("no address yet")
+		if card.own6 != nil {
+			d.LocalAddr = &net.TCPAddr{IP: card.own6, Zone: strconv.Itoa(card.index)}
+			conn, err = d.Dial("tcp6", net.JoinHostPort(link.PhoneAddress+"%"+strconv.Itoa(card.index), port))
+		}
 		if err != nil && card.own4 != nil { // a few computers have IPv6 switched off
 			d.LocalAddr = &net.TCPAddr{IP: card.own4}
 			conn, err = d.Dial("tcp4", net.JoinHostPort(link.PhoneAddress4, port))

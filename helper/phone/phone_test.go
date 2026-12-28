@@ -313,3 +313,82 @@ func TestListen(t *testing.T) {
 		}
 	}
 }
+
+// Whatever a larger model writes: only known steps with their own values come
+// through, and scripts only while they are on
+func FuzzProposal(f *testing.F) {
+	for _, s := range []string{
+		`{"cause":"x","steps":[{"do":"look","name":"disks","why":"y"},{"do":"fix","name":"scan","with":{"how":"quick"}}]}`,
+		"```json\n{\"cause\":\"x\",\"tell\":\"y\",\"steps\":[]}\n```",
+		`{"cause":"x","steps":[{"do":"script","script":{"for":"a","by":"b","text":"Get-Date","undo":"Get-Date","minutes":3,"look":"disks"}}]}`,
+		`{"cause":"x","steps":[{"do":"fix","name":"undo","with":{"record":"1"}}]}`, `{"steps":[{"do":"yes"}]}`, `[]`, `{"plan":"x"}`,
+	} {
+		f.Add([]byte(s), true)
+		f.Add([]byte(s), false)
+	}
+	f.Fuzz(func(t *testing.T, b []byte, on bool) {
+		v := &Visit{Actions: link.Known, scripts: on}
+		p, err := v.ReadProposal(b, "a model")
+		if err != nil {
+			return
+		}
+		n := 0
+		for _, s := range p.Steps {
+			switch s.Do {
+			case "look", "fix":
+				if a := v.Action(s.Name, s.Do == "fix"); a == nil || a.Name == "undo" || s.Script != nil || s.Do == "fix" && len(a.Values) != len(s.With) {
+					t.Fatal(s)
+				}
+			case "script":
+				if _, err := s.Script.Check(); err != nil || !on || s.Script.By != "a model" {
+					t.Fatal(s, err)
+				}
+			default:
+				t.Fatal(s)
+			}
+		}
+		for _, piece := range v.Begin(p).left {
+			if n += len(piece); len(piece) == 0 || len(piece) > link.MaxSteps || len(piece) > 1 && slices.ContainsFunc(piece, func(s Proposed) bool { return s.Do == "script" }) {
+				t.Fatal(piece)
+			}
+		}
+		if n != len(p.Steps) {
+			t.Fatal("steps are lost", n, len(p.Steps))
+		}
+	})
+}
+
+// The computer may answer something else than what was asked. A yes must not
+// count for that.
+func TestFits(t *testing.T) {
+	v := &Visit{Actions: link.Known, back: map[int]link.Script{2: {Text: "b", Minutes: 1}}}
+	s := &link.Script{For: "x", Text: "a", Minutes: 1}
+	steps := []link.Step{{Do: "fix", Name: "temp"}, {Do: "look", Name: "disks"}}
+	for i, x := range []struct {
+		q    link.Ask
+		p    *link.Plan
+		good bool
+	}{
+		{link.Ask{Do: "plan", Name: "temp"}, &link.Plan{Name: "temp"}, true},
+		{link.Ask{Do: "plan", Name: "temp"}, nil, false},
+		{link.Ask{Do: "plan", Name: "temp"}, &link.Plan{Name: "files"}, false},
+		{link.Ask{Do: "plan", Name: "temp"}, &link.Plan{Name: "temp", Script: s}, false},
+		{link.Ask{Do: "plan", Name: "temp"}, &link.Plan{Name: "temp", Steps: []link.Plan{{Name: "files"}}}, false},
+		{link.Ask{Do: "steps", Steps: steps}, &link.Plan{Name: "steps", Steps: []link.Plan{{Name: "temp"}, {Name: "disks", Look: true}}}, true},
+		{link.Ask{Do: "steps", Steps: steps}, &link.Plan{Name: "steps", Steps: []link.Plan{{Name: "temp"}, {Name: "disks"}}}, false},
+		{link.Ask{Do: "steps", Steps: steps}, &link.Plan{Name: "steps", Steps: []link.Plan{{Name: "temp"}}}, false},
+		{link.Ask{Do: "steps", Steps: steps}, &link.Plan{Name: "steps", Steps: []link.Plan{{Name: "temp"}, {Name: "files"}}}, false},
+		{link.Ask{Do: "script", Script: s}, &link.Plan{Name: "script", Script: &link.Script{Text: "a", Minutes: 1}}, true},
+		{link.Ask{Do: "script", Script: s}, &link.Plan{Name: "script", Script: &link.Script{Text: "c", Minutes: 1}}, false},
+		{link.Ask{Do: "script", Script: s}, &link.Plan{Name: "script", Script: &link.Script{Text: "a", Undo: "c", Minutes: 1}}, false},
+		{link.Ask{Do: "script", Script: s}, &link.Plan{Name: "script", Script: &link.Script{Text: "a", Minutes: 30}}, false},
+		{link.Ask{Do: "script", Script: s}, &link.Plan{Name: "script"}, false},
+		{link.Ask{Do: "plan", Name: "undo", With: map[string]string{"record": "2"}}, &link.Plan{Name: "undo", Script: &link.Script{Text: "b", Minutes: 1}}, true},
+		{link.Ask{Do: "plan", Name: "undo", With: map[string]string{"record": "2"}}, &link.Plan{Name: "undo"}, false},
+		{link.Ask{Do: "plan", Name: "undo", With: map[string]string{"record": "1"}}, &link.Plan{Name: "undo", Script: &link.Script{Text: "b", Minutes: 1}}, false},
+	} {
+		if err := v.fits(x.q, x.p); (err == nil) != x.good {
+			t.Error(i, err)
+		}
+	}
+}

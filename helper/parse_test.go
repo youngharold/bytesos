@@ -439,11 +439,12 @@ func FuzzLooks(f *testing.F) {
 		h.now = func() time.Time { return p.Now }
 		for i := range actions {
 			if x := &actions[i]; !x.Fix {
+				h.deep = i%2 == int(n&1)
 				r := h.look(context.Background(), x)
 				if len(r.Lines) == 0 {
 					t.Errorf("%s says nothing", x.Name)
 				}
-				for _, l := range append(r.Lines, r.Screen...) {
+				for _, l := range slices.Concat(r.Lines, r.Screen, r.More) {
 					if len(l) > link.MaxLine+3 || link.Clean(l, link.MaxLine) != l {
 						t.Errorf("%s: not fit to be shown: %q", x.Name, l)
 					}
@@ -459,7 +460,9 @@ func FuzzLooks(f *testing.F) {
 // Whatever a phone sends after the digits, nothing changes without a plan and a yes
 func FuzzPhone(f *testing.F) {
 	for _, s := range []string{`{"n":1,"do":"list"}`, `{"n":1,"do":"look","name":"system"}`, `{"n":1,"do":"plan","name":"temp"}`, `{"n":2,"do":"plan","name":"autostart","with":{"entry":"x","switch":"off"}}`,
-		`{"n":2,"do":"plan","name":"undo","with":{"record":"1"}}`, `{"n":3,"do":"yes","plan":"abc"}`, `{"n":3,"do":"plan","name":"scan","with":{"how":"quick; del"}}`} {
+		`{"n":2,"do":"plan","name":"undo","with":{"record":"1"}}`, `{"n":3,"do":"yes","plan":"abc"}`, `{"n":3,"do":"plan","name":"scan","with":{"how":"quick; del"}}`,
+		`{"n":4,"do":"everything"}`, `{"n":4,"do":"scripts"}`, `{"n":4,"do":"script","script":{"for":"x","by":"y","text":"Get-Date","minutes":1}}`,
+		`{"n":4,"do":"steps","steps":[{"do":"look","name":"disks"},{"do":"fix","name":"scan","with":{"how":"quick"}}]}`} {
 		f.Add([]byte(s))
 	}
 	c, err := newPretend("testdata/sick.json", f.TempDir())
@@ -475,9 +478,12 @@ func FuzzPhone(f *testing.F) {
 		h := newHelper(&p, func(string) {})
 		h.now = func() time.Time { return p.Now }
 		for range 2 {
-			r := h.answer(context.Background(), a, func(int, string) {})
-			if r.Why == "" && r.Actions == nil && r.Found == nil && r.Plan == nil {
+			r := h.answer(context.Background(), context.Background(), a, func(int, string) {}, func(link.Answer) {})
+			if r.Why == "" && r.Actions == nil && r.Found == nil && r.Plan == nil && a.Do != "everything" {
 				t.Error("no answer")
+			}
+			if r.Plan != nil && r.Plan.Script != nil || h.scripts {
+				t.Error("a script although they are off", r)
 			}
 			if r.Done != nil || len(p.did) > 0 || strings.HasPrefix(r.Why, "Something unexpected") {
 				t.Error(r, p.did)

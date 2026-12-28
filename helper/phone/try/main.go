@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -38,7 +39,9 @@ func main() {
 	}
 	fmt.Println("Waiting for the helper.")
 	conn, err := l.Accept()
-	if err != nil {
+	if errors.Is(err, net.ErrClosed) {
+		log.Fatal("The cable is out, so I stopped listening.")
+	} else if err != nil {
 		log.Fatal(err)
 	}
 	l.Close() // one computer at a time
@@ -75,7 +78,8 @@ func visit(conn net.Conn, dir string) error {
 		return err
 	}
 	defer v.End()
-	fmt.Println(`Commands: all, look NAME, fix NAME [VALUE...], undo NUMBER, report, menu, end`)
+	fmt.Println(`Commands: all, look NAME, fix NAME [VALUE...], undo NUMBER, report, menu, end
+For a larger model: everything WHAT IS WRONG, scripts, answer JSON`)
 	for {
 		s, ok := line("> ")
 		w := strings.Fields(s)
@@ -88,6 +92,25 @@ func visit(conn net.Conn, dir string) error {
 					look(v, a.Name)
 				}
 			}
+		case len(w) > 0 && w[0] == "everything":
+			b, err := v.Everything(strings.TrimPrefix(s, "everything"), percent)
+			if err != nil {
+				fmt.Println(err)
+				continue
+			}
+			fmt.Println(b.Text)
+			if yes("Send this, exactly as it stands here?") { // nothing is sent from here: a person copies it
+				fmt.Printf("%d bytes.\n", len(b.Agreed("by hand")))
+			}
+		case s == "scripts":
+			fmt.Println("A script can change everything on that computer, and nobody has tried it before. Each one is shown and needs its own yes. Somebody at the computer has to allow it too.")
+			if err := v.AllowScripts(func() bool { return yes("Allow scripts for this visit?") }); err != nil {
+				fmt.Println(err)
+			} else {
+				fmt.Println("Scripts are on until the end of this visit.")
+			}
+		case len(w) > 1 && w[0] == "answer":
+			answer(v, strings.TrimPrefix(s, "answer"))
 		case s == "report":
 			fmt.Println(v.Report())
 		case s == "menu":
@@ -107,6 +130,33 @@ func visit(conn net.Conn, dir string) error {
 				fix(v, c.Name, c.With)
 			}
 		}
+	}
+}
+
+func percent(n int, s string) { fmt.Printf("  %3d %% %s\n", n, s) }
+
+// answer goes through what a larger model has proposed
+func answer(v *phone.Visit, s string) {
+	a, err := v.ReadProposal([]byte(s), "a larger model")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("It thinks: " + a.Cause)
+	if a.Tell != "" {
+		fmt.Println("It asks you: " + a.Tell)
+	}
+	for w := v.Begin(a); ; {
+		p, err := w.Next()
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		if p == nil {
+			fmt.Println("That was all.")
+			return
+		}
+		do(p)
 	}
 }
 
@@ -138,29 +188,64 @@ func fix(v *phone.Visit, name string, with map[string]string) {
 		fmt.Printf("%s: %v\n", name, err)
 		return
 	}
+	do(p)
+}
+
+func tell(p link.Plan, in string) {
 	for _, l := range p.Lines {
-		fmt.Println("  " + l)
+		fmt.Println(in + l)
 	}
 	for _, l := range p.Screen {
-		fmt.Println("  only here: " + l)
+		fmt.Println(in + "only here: " + l)
+	}
+	if p.Script != nil {
+		fmt.Println(in + "THIS IS A SCRIPT. Word for word:")
+		for _, l := range strings.Split(p.Script.Text, "\n") {
+			fmt.Println(in + "| " + l)
+		}
+	}
+	if p.Back != "" {
+		fmt.Println(in + "Way back: " + p.Back)
+	}
+}
+
+func do(p *phone.Plan) {
+	tell(p.Plan, "  ")
+	for i, s := range p.Steps {
+		if s.Look {
+			s.Name = "look " + s.Name
+		}
+		fmt.Printf("  %d. %s\n", i+1, s.Name)
+		tell(s, "     ")
 	}
 	long := "about a minute"
 	if p.Minutes > 1 {
 		long = fmt.Sprintf("about %d minutes", p.Minutes)
 	}
-	fmt.Printf("  Way back: %s\n  Takes %s.\n", p.Back, long)
+	fmt.Printf("  Takes %s.\n", long)
 	if !yes("Shall I do it?") {
 		p.No()
 		return
 	}
-	d, err := p.Yes(func(n int, s string) { fmt.Printf("  %3d %% %s\n", n, s) })
+	p.Each = done
+	d, err := p.Yes(percent)
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	fmt.Printf("%d. %s: %s\n", d.Record, d.Name, d.State)
+	done(d)
+}
+
+func done(d link.Done) {
+	if d.Record > 0 {
+		fmt.Printf("%d. ", d.Record)
+	}
+	fmt.Printf("%s: %s\n", d.Name, d.State)
 	for _, l := range d.Lines {
 		fmt.Println("  " + l)
+	}
+	if d.Output != "" {
+		fmt.Println("  It said:\n  > " + strings.ReplaceAll(d.Output, "\n", "\n  > "))
 	}
 	if d.Check != nil {
 		show(*d.Check)

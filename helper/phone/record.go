@@ -32,12 +32,14 @@ var writing sync.Map // the records of visits that go on now, by their files
 
 type entry struct {
 	Time   string   `json:"t"`
-	What   string   `json:"what"` // "met", "look", "plan", "yes", "no", "done" or "end"
+	What   string   `json:"what"` // "met", "look", "plan", "yes", "no", "done", "everything", "sent", "scripts" or "end"
 	Name   string   `json:"name,omitempty"`
 	State  string   `json:"state,omitempty"`
 	Number int      `json:"number,omitempty"`
 	Lines  []string `json:"lines,omitempty"`
 	Back   string   `json:"back,omitempty"`
+	Script string   `json:"script,omitempty"` // word for word
+	Output string   `json:"output,omitempty"`
 	Why    string   `json:"why,omitempty"`
 }
 

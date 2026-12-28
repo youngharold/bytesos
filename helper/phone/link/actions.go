@@ -9,6 +9,7 @@ var Known = []Action{
 	{Name: "disks", Does: "health of the disks inside", Reads: "WMI: what the disks say about themselves"},
 	{Name: "errors", Does: "serious errors of the last 14 days", Reads: "the logs System and Application, only numbers, times and names of programs"},
 	{Name: "updates", Does: "last update, updates that failed", Reads: "the history of Windows Update"},
+	{Name: "changes", Does: "what was installed or updated in the last 30 days", Reads: "the list of installed programs in the registry, the history of Windows Update"},
 	{Name: "devices", Does: "devices without a driver or with a fault", Reads: "WMI: the list of the Device Manager"},
 	{Name: "autostart", Does: "programs that start with Windows", Reads: "the Run keys of the registry and the Startup folders"},
 	{Name: "virus", Does: "is the protection on, what did it find", Reads: "WMI: Microsoft Defender and the Security Center"},

@@ -5,6 +5,7 @@ package link
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -231,10 +232,13 @@ func (l *Link) Send(v any) error {
 }
 
 func (l *Link) send(v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
+	var w bytes.Buffer
+	e := json.NewEncoder(&w)
+	e.SetEscapeHTML(false) // scripts are full of < and >
+	if err := e.Encode(v); err != nil {
 		return err
 	}
+	b := bytes.TrimSpace(w.Bytes())
 	if len(b) > MaxMessage {
 		return errors.New("this message is too long")
 	}
@@ -247,7 +251,7 @@ func (l *Link) send(v any) error {
 	if l.open {
 		l.conn.SetWriteDeadline(time.Now().Add(l.quiet))
 	}
-	_, err = l.conn.Write(packed)
+	_, err := l.conn.Write(packed)
 	return err
 }
 

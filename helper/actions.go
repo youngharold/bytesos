@@ -7,7 +7,7 @@ import (
 )
 
 // action is one thing the helper can do. What is not in link.Known it cannot do,
-// whoever asks for it.
+// whoever asks for it, except for scripts, see script.go.
 type action struct {
 	link.Action
 	look func(*helper, context.Context) finding
@@ -20,6 +20,7 @@ var looks = map[string]func(*helper, context.Context) finding{
 	"disks":     (*helper).lookDisks,
 	"errors":    (*helper).lookErrors,
 	"updates":   (*helper).lookUpdates,
+	"changes":   (*helper).lookChanges,
 	"devices":   (*helper).lookDevices,
 	"autostart": (*helper).lookAutostart,
 	"virus":     (*helper).lookVirus,

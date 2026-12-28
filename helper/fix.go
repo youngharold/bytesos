@@ -21,12 +21,17 @@ type plan struct {
 	do   func(ctx context.Context, step func(int, string)) result
 	look string // the look that shows afterwards whether it helped
 
-	breakable bool // it does no harm to stop in the middle
+	breakable bool   // it does no harm to stop in the middle
+	alone     bool   // but when the phone is gone it goes on
+	compare   bool   // look before as well: it must not be worse afterwards
+	point     bool   // it makes a restore point first
+	list      []plan // several steps, see steps.go
 }
 
 type result struct {
 	link.Done
-	undo func(ctx context.Context, step func(int, string)) result
+	undo   func(ctx context.Context, step func(int, string)) result
+	script *link.Script // takes a script back
 }
 
 func say(state, line string, a ...any) (r result) {
@@ -288,6 +293,9 @@ func (h *helper) point(ctx context.Context) error {
 	if !h.protection() {
 		return errors.New("restore points are switched off on this computer")
 	}
+	if h.points >= mostPoints {
+		return errTooManyPoints
+	}
 	before, err := h.lastPoint(ctx)
 	if err != nil {
 		return errors.New("Windows does not say which restore points there are")
@@ -336,6 +344,7 @@ func (h *helper) planPoint(ctx context.Context, _ map[string]string) (p plan, er
 	if h.points >= mostPoints {
 		return p, errTooManyPoints
 	}
+	p.point = true
 	p.Lines = []string{"Make a restore point, so that Windows can go back to how it is now. Photos and documents are not in it."}
 	p.Back = "None is needed. Windows deletes old restore points by itself."
 	p.Minutes = 3
@@ -358,7 +367,7 @@ func (h *helper) withPoint(p *plan, do func(context.Context, func(int, string)) 
 	if p.Back += " " + noPoint; promised {
 		p.Back = backByPoint
 	}
-	p.Back = strings.TrimSpace(p.Back)
+	p.Back, p.point = strings.TrimSpace(p.Back), promised
 	p.do = func(ctx context.Context, step func(int, string)) result {
 		if promised {
 			step(1, "making a restore point")

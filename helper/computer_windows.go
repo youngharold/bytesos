@@ -10,6 +10,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -82,6 +83,119 @@ func (windowsComputer) run(ctx context.Context, heard func(string), name string,
 	return o, err
 }
 
+// script gives a file to the PowerShell that belongs to Windows. RemoteSigned lets
+// files of this computer run; where an administrator has ruled something else for
+// all programs, that rule wins, and the script does not run. The virus scanner
+// reads it as always.
+func (windowsComputer) script(ctx context.Context, file string) (output, error) {
+	s, err := windows.GetSystemDirectory()
+	if err != nil {
+		return output{}, err
+	}
+	return together(ctx, filepath.Join(s, "WindowsPowerShell", "v1.0", "powershell.exe"),
+		"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", file)
+}
+
+// together runs a program in a box of its own (a job). When the program is done,
+// or ctx ends, everything ends that is still in the box. Only what the program has
+// asked Windows itself to start is not in it.
+func together(ctx context.Context, file string, arg ...string) (output, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return output{}, err
+	}
+	defer windows.CloseHandle(job)
+	var i windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	i.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&i)), uint32(unsafe.Sizeof(i))); err != nil {
+		return output{}, err
+	}
+	c := exec.CommandContext(ctx, file, arg...)
+	l := &listener{}
+	c.Stdout, c.Stderr = l, l
+	c.Dir = filepath.Dir(file)
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_SUSPENDED}
+	c.Cancel = func() error { return windows.TerminateJobObject(job, 1) }
+	c.WaitDelay = 5 * time.Second
+	if err := c.Start(); err != nil {
+		return output{}, err
+	}
+	// It stands still until it is in the box, so that nothing can get out before
+	p, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, uint32(c.Process.Pid))
+	if err == nil {
+		defer windows.CloseHandle(p)
+		err = windows.AssignProcessToJobObject(job, p)
+	}
+	if err == nil {
+		err = resume(uint32(c.Process.Pid))
+	}
+	if err != nil {
+		c.Process.Kill()
+		c.Wait()
+		return output{}, err
+	}
+	ended := make(chan bool)
+	go func() { // what it leaves running would hold the pipe, and Wait would wait for that
+		windows.WaitForSingleObject(p, windows.INFINITE)
+		windows.TerminateJobObject(job, 1)
+		close(ended)
+	}()
+	err = c.Wait()
+	<-ended
+	l.Lock()
+	defer l.Unlock()
+	o := output{Text: oem(l.b)}
+	var e *exec.ExitError
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	} else if errors.As(err, &e) {
+		o.Code, err = uint32(e.ExitCode()), nil
+	} else if errors.Is(err, exec.ErrWaitDelay) { // something in the box still held the pipe
+		err = nil
+	}
+	return o, err
+}
+
+func resume(process uint32) error {
+	all, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(all)
+	e := windows.ThreadEntry32{Size: uint32(unsafe.Sizeof(windows.ThreadEntry32{}))}
+	for err = windows.Thread32First(all, &e); err == nil; err = windows.Thread32Next(all, &e) {
+		if e.OwnerProcessID != process {
+			continue
+		}
+		t, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, e.ThreadID)
+		if err != nil {
+			return err
+		}
+		defer windows.CloseHandle(t)
+		_, err = windows.ResumeThread(t)
+		return err
+	}
+	return errors.New("it did not start")
+}
+
+// oem reads what PowerShell prints into a pipe: in the old letters of the
+// computer's language, not in UTF-8
+func oem(b []byte) string {
+	if len(b) == 0 || utf8.Valid(b) {
+		return decode(b)
+	}
+	const old = 1 // CP_OEMCP
+	n, err := windows.MultiByteToWideChar(old, 0, &b[0], int32(len(b)), nil, 0)
+	if err != nil || n <= 0 {
+		return decode(b)
+	}
+	u := make([]uint16, n)
+	if _, err := windows.MultiByteToWideChar(old, 0, &b[0], int32(len(b)), &u[0], n); err != nil {
+		return decode(b)
+	}
+	return windows.UTF16ToString(u)
+}
+
 // place splits "HKLM\..." into the part that Windows knows and the rest
 func place(key string) (registry.Key, string, error) {
 	root, rest, _ := strings.Cut(key, `\`)
@@ -114,6 +228,20 @@ func (windowsComputer) values(key string) map[string]value {
 		}
 	}
 	return all
+}
+
+func (windowsComputer) keys(key string) []string {
+	root, rest, err := place(key)
+	if err != nil {
+		return nil
+	}
+	k, err := registry.OpenKey(root, rest, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	names, _ := k.ReadSubKeyNames(5000)
+	return names
 }
 
 func (windowsComputer) set(key, name string, v value) error {

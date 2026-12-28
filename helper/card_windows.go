@@ -13,7 +13,8 @@ import (
 // card is the phone's network card as this computer sees it
 type card struct {
 	index int
-	own4  net.IP // this computer's old kind of address on it, if it has one
+	own6  net.IP // this computer's own address on it. The phone answers no other
+	own4  net.IP // the old kind, if it has one
 }
 
 // phoneCard finds the network card that is the phone. No other card is ever
@@ -42,8 +43,12 @@ func phoneCard() *card {
 				c.index = int(a.Ipv6IfIndex)
 			}
 			for u := a.FirstUnicastAddress; u != nil; u = u.Next {
-				if ip := u.Address.IP(); ip.To4() != nil && ip.IsLinkLocalUnicast() {
+				if ip := u.Address.IP(); !ip.IsLinkLocalUnicast() {
+					continue
+				} else if ip.To4() != nil {
 					c.own4 = append(net.IP(nil), ip...)
+				} else {
+					c.own6 = append(net.IP(nil), ip...)
 				}
 			}
 			return &c

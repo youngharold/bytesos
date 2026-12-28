@@ -1,0 +1,105 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"bytesos/phone/link"
+)
+
+const askScripts = `
+  The phone asks for something special: SCRIPTS.
+
+  The helper has its own list of repairs, and they are tried. For what is not on
+  that list a larger model can write a script. Nobody has tried it before, and it
+  can change everything on this computer. Each script is shown here and on the
+  phone, word for word, and runs only after a yes on the phone.
+
+  Allow this only if you know why it is needed. It counts until the helper ends.
+  Type the word SCRIPTS and Enter to allow it. Only Enter means no: `
+
+// planScript is the one way to do something that is not on the list. The rules
+// are in link.Script.
+func (h *helper) planScript(s link.Script, name string) (p plan, err error) {
+	if !h.scripts {
+		return p, errors.New("scripts are off. Somebody at the computer has to allow them first")
+	}
+	marks, err := s.Check()
+	if err != nil {
+		return p, err
+	}
+	if s.Look != "" && find(s.Look, false) == nil {
+		return p, errors.New("there is no such look: " + link.Clean(s.Look, 40))
+	}
+	p.Name, p.Script, p.Minutes = name, &s, s.Minutes
+	p.breakable, p.alone, p.look, p.compare = true, true, s.Look, true
+	p.Lines = append([]string{
+		fmt.Sprintf("This is a script and none of my own repairs. %s has written it, and nobody has tried it. What it is for, in the words of its writer: %s", link.Clean(s.By, 40), link.Clean(s.For, 120)),
+		fmt.Sprintf("It runs with all rights of an administrator, and I stop it after %s.", many(s.Minutes, "minute", "minutes")),
+	}, marks...)
+	if s.Undo != "" {
+		p.Back = "Its writer has also written a script that is meant to take it back. It is shown before it runs."
+		if _, err := (link.Script{For: s.For, Text: s.Undo, Minutes: s.Minutes}).Check(); err != nil {
+			return p, err
+		}
+	}
+	p.do = func(ctx context.Context, step func(int, string)) result { return h.runScript(ctx, s, step) }
+	if h.covered { // going back to before the first one takes them all back
+		p.Back = strings.TrimSpace(p.Back + " There is a restore point from before the first script: search for \"Create a restore point\" in Windows, then \"System Restore\".")
+		return p, nil
+	}
+	own, run := p.Back, p.do
+	err = h.withPoint(&p, func(ctx context.Context, step func(int, string)) result {
+		h.covered = p.point
+		return run(ctx, step)
+	})
+	if p.point {
+		p.Back = strings.TrimSpace(own + " " + backByPoint)
+	}
+	return p, err
+}
+
+func (h *helper) runScript(ctx context.Context, s link.Script, step func(int, string)) (r result) {
+	dir, err := h.keep(h.c.folder("windows temp")) // only administrators can open it, so nobody changes the script after the yes
+	if err != nil {
+		return bad("There is no safe place for the script: %v. So I changed nothing.", err)
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "script.ps1")
+	if err := os.WriteFile(file, []byte(s.Text), 0o600); err != nil {
+		return bad("The script could not be written down. So I changed nothing.")
+	}
+	step(10, "the script is running")
+	began := time.Now()
+	run, cancel := context.WithTimeout(ctx, time.Duration(s.Minutes)*time.Minute)
+	defer cancel()
+	o, err := h.c.script(run, file)
+	took := many(int(time.Since(began).Seconds()+0.5), "second", "seconds")
+	switch {
+	case ctx.Err() != nil:
+		r = bad("The script was broken off after %s. What it had begun may be half done.", took)
+	case run.Err() != nil:
+		r = bad("The script was not finished after %s, so I stopped it. What it had begun may be half done.", many(s.Minutes, "minute", "minutes"))
+	case err != nil:
+		return bad("The script did not start: %v.", err)
+	case o.Code != 0:
+		r = bad("The script ended with an error after %s, code %d. A part of it may have been done.", took, o.Code)
+	default:
+		r = good("The script ran to its end in %s. It does not say itself whether it helped.", took)
+	}
+	for _, l := range strings.Split(link.CleanText(o.Text, 4000), "\n") { // here with everything, because it is this computer's own screen
+		if l != "" {
+			h.show("  > " + l)
+		}
+	}
+	r.Output, r.Script = h.hide(ctx, link.CleanText(o.Text, link.MaxOut)), s.Text
+	if s.Undo != "" {
+		r.script = &link.Script{For: "take back: " + s.For, By: s.By, Text: s.Undo, Minutes: s.Minutes, Look: s.Look}
+	}
+	return
+}

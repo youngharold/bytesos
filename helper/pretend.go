@@ -37,6 +37,8 @@ type pretend struct {
 
 	fails bool // updates cannot be installed
 
+	Script map[string]output `json:"scripts"` // what a script says that has this word in it
+
 	then func(did string) // called after everything that was done, for what happens in between
 }
 
@@ -149,6 +151,38 @@ func (p *pretend) run(ctx context.Context, heard func(string), program string, a
 }
 
 func (p *pretend) values(key string) map[string]value { return p.Registry[key] }
+
+func (p *pretend) keys(key string) (all []string) {
+	for k := range p.Registry {
+		if rest, ok := strings.CutPrefix(k, key+`\`); ok {
+			if n, _, _ := strings.Cut(rest, `\`); !slices.Contains(all, n) {
+				all = append(all, n)
+			}
+		}
+	}
+	slices.Sort(all)
+	return
+}
+
+func (p *pretend) script(ctx context.Context, file string) (output, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return output{}, err
+	}
+	p.note("script " + string(b))
+	if p.slow != nil {
+		p.slow()
+	}
+	for k, o := range p.Script {
+		if strings.Contains(string(b), k) {
+			if k == "Start-Sleep" {
+				<-ctx.Done()
+			}
+			return o, ctx.Err()
+		}
+	}
+	return output{}, ctx.Err()
+}
 
 func (p *pretend) set(key, name string, v value) error {
 	p.note("set " + key + " " + name)

@@ -1,6 +1,6 @@
 # The helper: the phone looks after a Windows computer
 
-**Begun on December 28, 2026. Both programs run, and every look and every repair works on a pretended computer. The real program ran in Wine, over a network like the one on the cable. Nobody has started it on a real Windows yet.**
+**Begun on December 28, 2026. It has never run on a real Windows.** What is behind each sentence here, and what is only pretended, stands in [What is tried and what is not](#what-is-tried-and-what-is-not).
 
 A computer still starts Windows, but something is wrong with it. You plug the phone in. A drive appears, with one program on it. You start it, Windows asks whether it may, and the phone and the computer show the same four digits. From then on the phone shows what is wrong and proposes repairs. **Nothing is changed before a person has said yes on the phone to exactly this change.** When you pull the cable, the program ends and clears up after itself.
 
@@ -14,12 +14,13 @@ It is for somebody who sits at the computer and wants help. It cannot get past a
 3. Windows asks whether this program may make changes. It says "unknown publisher", because the program is [not signed](#what-windows-thinks-of-it). Without this yes it cannot look at disks and logs.
 4. Both screens show four digits. If they are the same, say yes on both.
 5. Look at what the phone shows. For a repair it says first what would happen, how long it takes and what the way back is. Then you decide.
-6. Say goodbye on the phone or pull the cable. Do not close the window and do not sign out while a repair runs. If it happens, Windows gives the helper about five seconds. In this time it starts the print service again, puts waiting jobs and settings back, tells Defender to stop, and clears up. A check of the Windows files is then broken off, and a folder can stay, [see below](#what-it-cannot-do-and-what-nobody-has-tried). Ctrl and C is different: a repair is finished first.
+   What the computer shows at each of these steps stands in [What the person at the computer sees](#what-the-person-at-the-computer-sees).
+6. Say goodbye on the phone or pull the cable. Do not close the window and do not sign out while a repair runs. If it happens, Windows gives the helper about five seconds. In this time it starts the print service again, puts waiting jobs and settings back, tells Defender to stop, and clears up. A check of the Windows files is then broken off, and a folder can stay, [see below](#what-it-cannot-do). Ctrl and C is different: a repair is finished first.
 
 The window on the computer shows every look, every proposal and every change while it happens.
 
 ## What it can do
-These lists are complete. The phone can only name one of these actions. What is not in the list the helper cannot do, whoever asks.
+These lists are complete. The phone can only name one of these actions. There is one way to do something that is not in the list, and it is off: [a script](#scripts-the-exception-and-off).
 
 ### Looks: they change nothing and need no yes
 
@@ -30,6 +31,7 @@ These lists are complete. The phone can only name one of these actions. What is 
 | `disks` | health of the disks inside | WMI: what the disks say about themselves |
 | `errors` | serious errors of the last 14 days | the logs System and Application, only numbers, times and names of programs |
 | `updates` | last update, updates that failed | the history of Windows Update |
+| `changes` | what was installed or updated in the last 30 days | the list of installed programs in the registry, the history of Windows Update |
 | `devices` | devices without a driver or with a fault | WMI: the list of the Device Manager |
 | `autostart` | programs that start with Windows | the Run keys of the registry and the Startup folders |
 | `virus` | is the protection on, what did it find | WMI: Microsoft Defender and the Security Center |
@@ -71,6 +73,40 @@ Three details that are easy to miss:
 - **Restore points.** Windows makes at most one a day and says "done" even when it has made none. So the helper sets the documented value `SystemRestorePointCreationFrequency` for this moment, puts it back at once, and counts whether there really is a new one. On many computers restore points are switched off. Then the plan says that there is no way back. One visit makes five at most, because new ones push old ones out. After that, repairs that need one are not proposed any more.
 - **The print queue.** Services that need the print service, like Fax, are stopped before it and started again after it. If one does not start, the result says so. A job is not put back when a newer one has taken its number.
 
+## When the small model does not know further
+The model on the phone is small. When it is stuck, a larger one can think about the problem: a stronger machine at home, or a service on the internet if the owner wants that. The phone's part makes the question and reads the answer. **It sends nothing anywhere itself.**
+
+**1. Everything about the problem, in one text.** The helper does all looks once more, and this time it adds exact numbers: the full version of Windows, the BIOS, the processor, the entries of the log with their numbers and how often they came, the versions of the drivers that are not Microsoft's, the codes of failed updates. The phone adds what the person said, what was tried in this visit, what came of it, and the list of what the helper can do. For the pretended sick computer that is 6 KB; more than 32 KB it never gets.
+
+Names, serial numbers and places of the owner's files are taken out twice. The helper takes out the names it finds on this computer: accounts, owner, computer, networks, drives, serial numbers. Then the phone takes out everything that has the form of something private: places of files outside of Windows and its programs, addresses, mail addresses, account numbers, keys, and every line about a password. **A name that stands nowhere on the computer as a name cannot be recognized.** So the phone shows the text, all of it, letter by letter as it would go, and it goes only when a finger says so. The record notes that and to whom.
+
+**2. The answer: known steps.** The larger model answers in a fixed form: what it thinks, what the person has to do, and up to 20 steps. Each step is one of the actions above, or a look. A look as a step means "go on only if this is good". Steps that follow each other are proposed together, up to eight.
+
+- The helper checks and plans every step itself, as if a person had asked for it alone. One wrong step, and the whole list is refused.
+- The phone and the computer show every step with what it changes and its way back. One yes counts for exactly this list.
+- Before a repair the helper looks, and afterwards it looks again at the same thing. It stops when a step did not work, or when something looks worse than before.
+- What is done stays, each step with its own number, and each can be taken back alone, with its own yes. The helper takes nothing back by itself.
+- "Stop" on the phone counts between two steps. When the cable is pulled, the step that runs is finished and the next is not begun.
+- `undo` and scripts cannot be in such a list.
+
+### Scripts: the exception, and off
+For what no known action covers, the larger model may write a script for PowerShell. That is another kind of thing than everything above, because nobody has tried it before and it can change everything on the computer. So it has rules of its own:
+
+- **Off at the start of every visit.** Two people switch it on, or one person at both ends: a yes on the phone, and the word `SCRIPTS` typed at the keyboard of the computer. The helper can only know that the phone has said yes, so for this it asks the computer's side as well.
+- **Shown word for word**, on both screens, marked as a script, with who wrote it and what it is meant for. The phone compares what the computer wants to run with what it has sent, and refuses if one letter differs.
+- **Its own yes, every time.** It is never part of a list. The script that takes it back, if its writer has made one, is shown and needs its own yes as well.
+- **A limit of time**, 30 minutes at most. When it is over, or somebody says stop, the script ends and with it all that it has started. When the cable is pulled the script goes on until its limit.
+- **Its output is kept**, up to 12 KB, without names and places as above, in the record and for the larger model. The computer's window shows it as it is.
+- **A restore point first**, where Windows allows them, once in a visit.
+- **Only short and plain text**: 8,000 letters, 200 lines, 200 letters a line, plain ASCII without gaps. Other letters can look like something else than they are, and PowerShell takes curly quotation marks for its own.
+- **Some things are refused**: running text that is not shown, reading passwords, switching protections on or off, deleting logs or restore points, dividing or erasing drives, changing who may use the computer, leaving something behind that starts by itself, starting something hidden, restarting. Other things are allowed and marked for the reader: deleting, the registry, services, loading something from the internet.
+
+**These refusals are a net for mistakes and not a wall.** Whoever wants to can write around such a list. What protects is that a person reads the script, and that it comes only from a model that the owner has asked. A script from a file, a web page, a pack of knowledge or anything that a computer says is never run; there is no way into the program for it. Somebody who cannot read a script should not allow one.
+
+The script goes to the PowerShell of Windows, as a file in a folder that only administrators can open, with the setting `RemoteSigned`. A stricter rule of a company wins, and then the script does not run. Defender reads it as always. It has all rights of an administrator. Running it with fewer rights is possible and not made yet.
+
+What a script leaves behind when it is broken off, or through the task planner or WMI, the helper cannot know.
+
 ## What stays private
 - Names of people and computers, serial numbers and account numbers are not read, or are left out at once.
 - Addresses, places of files and commands are sometimes needed to help. They are sent separately, for the phone's screen only. They go neither into the record nor to a model.
@@ -93,7 +129,9 @@ Why gzip: the phone's part uses nothing but Go's own library, and that writes ne
 | Computer | `02:62:79:74:65:01` | whatever Windows gives it |
 | Phone | `02:62:79:74:65:02` | `fe80::62:79ff:fe74:6502`, and `169.254.98.121` for computers without IPv6 |
 
-The helper looks for the card with the first address and uses no other. The phone listens on port 4243, on this card only. The network of the house is never used.
+The helper looks for the card with the first address and uses no other. The network of the house is never used.
+
+**Port 4243 on the phone** is open on this card only. An address alone would not be enough: Linux answers on every card for the addresses of all its cards, so a neighbour in the Wi-Fi could have reached it. So the port is tied to the card itself (`SO_BINDTODEVICE`), and it takes only callers whose address cannot come through a router. A card that does not have the phone's address above is refused. When the cable is out, or the plug is switched off, the port is closed within three seconds, and every talk over it ends. `helper/port-test.sh` tries all of this with two networks, from the Wi-Fi and from the cable. With the tie to the card taken out, as a trial, the neighbour did get through, and the test noticed.
 
 **The helper calls, the phone listens.** The other way round Windows would ask about its firewall, and the hole in it would stay after the visit.
 
@@ -110,17 +148,41 @@ What the phone can say:
 | `list` | | what can you do |
 | `look` | `name` | one look |
 | `plan` | `name`, `with` | what would this repair do |
+| `steps` | `steps`: up to 8 times `look` or `fix` with `name` and `with` | what would these do, one after the other |
+| `everything` | | all looks, with exact numbers |
+| `scripts` | | ask the person at the computer whether scripts may be used in this visit |
+| `script` | `script`: what for, by whom, the text, the way back, minutes, a look | what would this do. Refused while scripts are off |
 | `yes` | `plan` | do it, the number of the plan |
-| `stop` | | break off the look |
+| `stop` | | break off a look, a search for viruses or a script, or a list between two steps |
 | `still there` | | every three seconds |
 | `end` | | goodbye |
 
-There is no word for a command, a path or a program. A value in `with` has to be one of the words that the action lists, or the number of something that a look of this visit has found. The helper checks both again.
+Except in a script there is no word for a command, a path or a program. A value in `with` has to be one of the words that the action lists, or the number of something that a look of this visit has found. The helper checks both again.
 
-What the helper says: `still there`, `step` with percent and a line while a repair runs, and `answer` with `actions`, `found`, `plan`, `done`, or with `why` when it did not work.
+What the helper says: `still there`, `step` with percent and a line while a repair runs, `part` for each look of `everything` and each finished step of a list, and `answer` with `actions`, `found`, `plan`, `done`, or with `why` when it did not work.
 
 ## A model may propose, not agree
-A small model on the phone or at home can choose what to look at next. It gets a menu, made of the phone's own list of actions and not of words that a computer sends. Then it writes one line: `look disks`, `fix temp`, or `say` and up to three sentences. Anything else is an error and nothing happens. **It has no word for yes**, so a yes can only come from a finger. What the computer says is given to the model as facts and not as orders, because names on a computer are chosen by whoever wrote a program, and that can be a virus.
+A small model on the phone or at home can choose what to look at next. It gets a menu, made of the phone's own list of actions and not of words that a computer sends. Then it writes one line: `look disks`, `fix temp`, or `say` and up to three sentences. Anything else is an error and nothing happens. **It has no word for yes**, so a yes can only come from a finger, and none for a script. What the computer says is given to the model as facts and not as orders, because names on a computer are chosen by whoever wrote a program, and that can be a virus.
+
+## What the person at the computer sees
+So that nobody is surprised. The third column says how sure this is: *read* means in Microsoft's documentation or in a published test, *tried* means seen by us in Wine.
+
+| When | What is on the screen | |
+| --- | --- | --- |
+| The phone is plugged in | Windows makes its sound for a new device. A new drive is in the Explorer, perhaps with a small message about it. A new network card is there as well; on Windows 10 perhaps after a short "setting up a device". Windows may show "Unidentified network" or "No internet" for this card. The way to the internet does not change. Nothing starts by itself | read |
+| `helper-amd64.exe` is started | The screen goes dark, and only a yellow window is bright: "Do you want to allow this app from an unknown publisher to make changes to your device?" with the name of the file and "Publisher: Unknown". An administrator chooses Yes or No. Somebody without these rights has to type the name and password of an administrator, into Windows and not into the helper | read |
+| or, with Smart App Control on | "Smart App Control blocked an app that may be unsafe". There is no button to start it anyway. That is the end of it, and it is noted in Windows Security under Protection history | read |
+| The helper runs | A black window with text. It says who it is, that it changes something only after a yes on the phone, how to stop it, and not to close it while a repair runs | tried |
+| It has found the phone | Four digits, and the question whether the phone shows the same. `Y` and Enter for yes. Nothing goes on without it. It waits five minutes | tried |
+| The phone asks for a look | One line: "Looking: how full the drives are, …" | tried |
+| The phone asks for a repair | "Proposed on the phone, nothing is done yet:", what it would do, and the way back. For a list all steps, for a script every line of it | tried |
+| Yes on the phone | "A yes on the phone:" and the name of the repair, then what came of it | tried |
+| The phone wants to use scripts | A warning in plain words. Only the word `SCRIPTS` allows them | tried |
+| A repair takes long | The window stands still between two lines. The percents are on the phone | tried |
+| A restart is needed | The phone says so. The helper never restarts the computer | tried on the pretended computer |
+| The end | "Finished. Nothing of me stays here." If something went wrong, it says what. Five seconds later the window closes. The drive goes when the cable goes | tried |
+
+No question about the firewall may appear: the helper only calls and never listens. If one appears, that is a mistake in the helper: say no and tell us.
 
 ## What Windows thinks of it
 The program is not signed. We do not try to get around any protection of Windows.
@@ -135,16 +197,25 @@ The program is not signed. We do not try to get around any protection of Windows
 
 The helper never tells anybody to switch a protection off. If it does not start, the phone can only say why.
 
-The honest way out is a signature. All of these cost money or need an account and terms, so **it is a decision for the owner of this project**:
+### A signature: what there is, what it costs, whose name everybody sees
+A signature is the honest way out. All of these need an account, terms or money, so **it is a decision for the owner of this project**. Nothing is ordered or signed up for. Prices looked up in December 2026.
 
-- A foundation for open source, SignPath, signs for free. The publisher shown is then the foundation. It wants the program built by an automatic service from public code.
-- Microsoft's own signing service, about 10 dollars a month, for companies, and for persons in the USA and Canada.
-- A certificate from a certificate company, about 150 to 300 dollars a year.
+| Way | Cost | The name that everybody sees in the question of Windows | Conditions |
+| --- | --- | --- | --- |
+| None | nothing | "Unknown publisher" | works wherever Smart App Control is off and no company forbids it |
+| [SignPath Foundation](https://signpath.org/terms) | nothing | **"SignPath Foundation"**, not the owner | code public under an open license, built by an automatic service, a person who approves each release, a line about them on the project's page, no program made for hacking. The project applies and may be refused |
+| [Microsoft Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/faq) | 9.99 dollars a month for 5,000 signatures | **the checked legal name** of the company, or of the person | an Azure account. Companies in the USA, Canada, the EU, the United Kingdom and some other countries; single persons only in the USA and Canada |
+| [Certum for open source](https://certum.store/open-source-code-signing-code.html) | from 49 euros a year, with the key in their cloud | **"Open Source Developer" and the person's real name** | a check of identity |
+| A normal certificate | about 150 to 300 dollars a year | **the checked legal name** of the company or person | a check of identity. Since February 27, 2026 no certificate lasts longer than 459 days |
 
-With a valid signature from one of these, Smart App Control lets a program run even when Microsoft does not know it yet.
+- **A person's real name in the certificate cannot be hidden or chosen**, and it stands in every copy of the program for ever. Who does not want that has two ways: SignPath, or a company with a name of its own.
+- With a valid signature from one of these, Smart App Control lets a program run even when Microsoft does not know it yet. The question of Windows then shows the name and is no longer yellow.
+- SmartScreen can still warn about a signed program that is new, but only where the file carries the mark of a download.
+
+**What works without a signature:** everything in this text, on a Windows 10 or on a Windows 11 where Smart App Control is off. It is off on computers that were upgraded, and on many others: Windows switches it off by itself when it is in the way of what somebody uses. **What does not work without one:** computers where it is on, and those of companies that allow only signed programs. The phone can then still help in other ways: with what the person reads to it from the screen.
 
 ## How it is made so that little can go wrong
-- **No command lines from outside.** It starts five programs of Windows and Defender's, each by its full place, with words that are written in this program: `dism`, `sfc`, `wevtutil`, `ipconfig`, `powercfg`, `MpCmdRun`. No PowerShell and no `cmd`.
+- **No command lines from outside.** It starts five programs of Windows and Defender's, each by its full place, with words that are written in this program: `dism`, `sfc`, `wevtutil`, `ipconfig`, `powercfg`, `MpCmdRun`. Never `cmd`, and PowerShell only for [a script](#scripts-the-exception-and-off) that a person has allowed.
 - **Every language.** It asks Windows for numbers and names that are the same everywhere (WMI, XML of the log, the interface of Windows Update). DISM can speak English. For SFC it reads the log, which is always English, and knows Microsoft's sentences in English, German, French and Spanish as a second way.
 - **Nothing from ordinary programs.** The helper has more rights than the programs of the person at the screen, and one of those may be bad. So it throws away the environment it was started with and takes that of the computer. It finds the folders of the person from a place that only administrators can change. What programs of Windows write for it goes into a folder that only administrators can open. It opens no place on the network, because it would sign in there. For that it looks at each part of the way to a folder of the person, and leaves the folder alone if one part leads somewhere else.
 - **Nothing half.** All programs that it has started end with it. Only one helper can run at a time. The part of the drive it runs from is loaded whole, so pulling the cable does not break it.
@@ -155,7 +226,7 @@ With a valid signature from one of these, Smart App Control lets a program run e
 ```
 helper/build.sh
 ```
-builds everything into `out/helper`: the two programs for Windows (7.3 and 6.7 MB), the phone's program (3.2 MB) and the pretended helper. It needs Go 1.25.6. The helper uses `golang.org/x/sys` besides Go's own library, the phone's part uses nothing.
+builds everything into `out/helper`: the two programs for Windows (7.5 and 6.9 MB), the phone's program (3.5 MB) and the pretended helper. It needs Go 1.25.6. The helper uses `golang.org/x/sys` besides Go's own library, the phone's part uses nothing.
 
 Try it without a phone and without Windows, in two windows:
 ```
@@ -167,20 +238,35 @@ The second one pretends to be a sick computer. `-pretend testdata/healthy.json` 
 | Test | What it shows |
 | --- | --- |
 | `go test ./...` in `helper` and in `helper/phone` | whole visits with a pretended phone and a pretended computer: each look, each repair, no yes, a yes that is too old, a pulled cable, a window that is closed at the worst moment, somebody in between, a computer that does not answer, private things |
-| `helper/fuzz.sh` | eight targets get broken and random input: messages, the log of Windows, words of programs in any language, answers of WMI, lines of a model |
-| `helper/wine-test.sh` | the tests of the helper as a program for Windows, in Wine. 13 of them ask the real Windows interface |
-| `helper/cable-test.sh` | the finished program for Windows, in Wine, calls the finished phone program over a network card with the real addresses |
+| `helper/fuzz.sh` | eleven targets get broken and random input: messages, the log of Windows, words of programs in any language, answers of WMI, lines of a small model, answers of a larger one, scripts, texts full of private things |
+| `helper/wine-test.sh` | the tests of the helper as a program for Windows, in Wine. 14 of them ask the real Windows interface |
+| `helper/cable-test.sh` | the finished program for Windows, in Wine, calls the finished phone program over a network card with the real addresses. Looks, everything for a larger model, a list, a script |
+| `helper/port-test.sh` | who can reach port 4243: a phone with two network cards, a neighbour in the Wi-Fi, a cable that is pulled, a plug that is switched off |
 
-State on December 28, 2026: all 66 tests pass, also with Go's race detector. In Wine all tests of the helper pass with the ARM program. The amd64 program passes the 13 that ask the real Windows interface, and the visit over the cable. The emulator that it had to run in broke down in the others under load. The fuzz targets found one look that said nothing when no drive told its size. After that nothing broke in 41 million runs, and in another 23 million with the program as it is now.
+State on December 28, 2026: all 79 tests pass, also with Go's race detector. In Wine 63 pass with the ARM program; two cannot run there, the one that needs PowerShell and the one that reads these notes. The visit over the cable works with both programs, and the port stays shut for the Wi-Fi.
 
-An independent reviewer read the first version completely and found 25 things. The worst were an environment that a bad program could have changed, folders that others could open, and a window that is closed in the middle of a repair. A second look at the corrections found 11 more, the worst that signing out did not reach the helper, and that a search for viruses went on after the window was closed. All of them were worked in, and most have a test of their own. Nobody else has read those last corrections.
+An independent reviewer read the first version completely and found 25 things. The worst were an environment that a bad program could have changed, folders that others could open, and a window that is closed in the middle of a repair. A second look at the corrections found 11 more, the worst that signing out did not reach the helper, and that a search for viruses went on after the window was closed. All of them were worked in, and most have a test of their own.
 
-## What it cannot do, and what nobody has tried
-- **It has never run on a real Windows.** The recorded answers in `testdata` are made up from Microsoft's documentation and from examples that people have published. They were not recorded on one computer.
-- Wine has no Defender, no Windows Update, no restore points, no DISM, no SFC and no health of disks. The code for these is only checked against the documentation.
+## What is tried and what is not
+**This program has never run on a real Windows.** Nobody has seen it there, not even once.
+
+| | How it was tried |
+| --- | --- |
+| Four digits, encryption, messages, plans, the yes, the record, lists, the rules for scripts | the real code, on real computers with macOS and Linux |
+| Finding the cable's card, calling the phone, WMI, registry, services, folders, rights, signing out, ending a script with all its children | the real program in Wine. Wine imitates Windows and is not Windows |
+| **What Windows says about disks, updates, Defender, devices, errors, the battery** | **only pretended.** The answers in `testdata` are made up from Microsoft's documentation and from examples that people have published |
+| **DISM, SFC, a search with Defender, installing an update, restore points** | **only pretended.** Wine has none of them. That the helper calls them rightly is only checked against the documentation |
+| **PowerShell** | **only pretended.** Wine has an empty one that says yes to everything. That the script gets there, with its limits, is tried |
+| The question of Windows about rights, SmartScreen, Smart App Control, what is on the screen when the phone is plugged in | not tried, only read |
+| Windows 10's driver for the cable | not tried. The phone's descriptors for it are [planned](plug.md) |
+| Port 4243 | the real program for the phone, on Linux in a container with two network cards. Not on the phone yet |
+| A larger model that answers | not tried. The answers in the tests are written by hand |
+
+So the first visit to a real computer will find mistakes. Until then this is a program that is ready to be tried, and not one to give to somebody.
+
+## What it cannot do
 - That the helper does not follow a link out of the temporary files is tested on another system. Wine cannot make such links.
 - That Windows waits those five seconds when somebody closes the window or signs out comes from Microsoft's documentation. For signing out the helper has a window that nobody sees, because Windows tells a program like this nothing otherwise. In Wine it was tried that this window hears the word, and that the helper clears up after Ctrl and C.
-- The phone's side has run on a computer, not on the phone yet. The network card with the fixed addresses is [planned](plug.md).
 - Windows 10 and 11, 64 bit. Windows 7, 8 and all 32-bit versions cannot run it.
 - Autostart shows the Run keys and the Startup folders. Services, planned tasks and apps from the Store are not shown.
 - The wear of a disk is often not told by Windows, above all for disks behind a RAID or on USB.
@@ -215,8 +301,20 @@ f, err := v.Look("space")            // f.State, f.Lines, f.Fix, f.Screen
 p, err := v.Plan("temp", nil)        // show p.Lines, p.Screen, p.Back, p.Minutes
 d, err := p.Yes(func(percent int, line string) { … }) // from the finger only
 v.Report(); v.End()                  // <-v.Gone() when the cable is out
+
+// with a larger model
+b, err := v.Everything(problem, percent)  // show b.Text, all of it
+text := b.Agreed("the machine at home")   // from the finger on "send" only
+a, err := v.ReadProposal(answer, "name of the model") // show a.Cause and a.Tell
+for w := v.Begin(a); ; {
+	p, err := w.Next() // nil when all is done, an error when it stopped
+	// show p as above, and every one of p.Steps, or p.Script word for word. Then p.Yes or p.No
+}
+err = v.AllowScripts(func() bool { … })   // the finger. Then the computer is asked too
 ```
-For a model: `v.Menu()`, `phone.ForModel(f)`, `v.Choose(answer)`.
+For the small model: `v.Menu()`, `phone.ForModel(f)`, `v.Choose(answer)`.
+
+`Listen` ends by itself when the cable is out or the plug is switched off; `Accept` then says `net.ErrClosed`. Call `Listen` again until it works. `ReadProposal` is the only door for scripts: give it only what the model has answered that the owner has asked.
 
 What the phone itself has to do:
 
@@ -236,7 +334,9 @@ The ways to ask and to repair are Microsoft's own, as far as Microsoft documents
 - The log: [wevtutil](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil), and [event 41](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/event-id-41-restart), a computer that went off without being shut down.
 - Defender: [its state](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/defender/msft-mpcomputerstatus), [what it found](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/defender/msft-mpthreatdetection), [its command line](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus).
 - Autostart: [how Windows notes that an entry is switched off](https://windowsir.blogspot.com/2022/07/does-autostart-really-mean-autostart.html).
-- Protections: [Smart App Control](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview), [questions about it](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions), [switching it on again](https://textslashplain.com/2026/04/28/smart-app-control/), [SmartScreen](https://textslashplain.com/2023/08/23/smartscreen-application-reputation-in-pictures/), [UAC](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/how-it-works), [rules of companies](https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference), [the firewall](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules), [ways to sign](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options).
+- Protections: [Smart App Control](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview), [questions about it](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions), [switching it on again](https://textslashplain.com/2026/04/28/smart-app-control/), [SmartScreen](https://textslashplain.com/2023/08/23/smartscreen-application-reputation-in-pictures/), [UAC](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/how-it-works), [rules of companies](https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference), [the firewall](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules), [ways to sign](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options), [what a blocked program looks like](https://www.itechtics.com/smart-app-control/).
+- Scripts: [rules of PowerShell for files](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies), [how it is started](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_powershell_exe), [its quotation marks](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_quoting_rules), [why letters that nobody sees are dangerous](https://trojansource.codes/), [a box that ends with everything in it](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects).
+- The phone's port: [`SO_BINDTODEVICE`](https://man7.org/linux/man-pages/man7/socket.7.html), and [why Linux answers for all its addresses](https://en.wikipedia.org/wiki/Host_model).
 - [The form of a program](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format), with the marks that let Windows load it whole from a drive that can be pulled out.
 - [The description of the network card for Windows 10](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=793409292382) in Linux.
 

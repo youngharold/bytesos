@@ -44,6 +44,18 @@ func Report(at time.Time, found []Found, done []Done) string {
 			}
 			*to = append(*to, l)
 		}
+		if d.Script != "" {
+			*to = append(*to, "   This script has run:")
+			for _, l := range strings.Split(d.Script, "\n") {
+				*to = append(*to, "   | "+l)
+			}
+		}
+		if d.Output != "" {
+			*to = append(*to, "   It said:")
+			for _, l := range strings.Split(d.Output, "\n") {
+				*to = append(*to, "   > "+l)
+			}
+		}
 		if d.State != Bad && d.Back != "" {
 			*to = append(*to, "   Way back: "+d.Back)
 		}

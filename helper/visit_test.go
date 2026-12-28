@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -23,6 +25,14 @@ type try struct {
 	shown   *strings.Builder
 	ended   chan error // what the helper says at its end
 	cable   net.Conn   // the phone's end
+	allows  bool       // whether the person at the computer allows scripts
+	asked   int        // how often that person was asked about it
+}
+
+func (r *try) yes(context.Context) bool { return true }
+func (r *try) scripts(context.Context, *window) bool {
+	r.asked++
+	return r.allows
 }
 
 func file(t *testing.T, name, words string, age time.Duration, now time.Time) {
@@ -54,7 +64,7 @@ func begin(t *testing.T, recorded string) *try {
 	go func() {
 		conn, err := net.Dial("tcp", l.Addr().String())
 		if err == nil {
-			err = visit(r.h, conn, w, func() bool { return true })
+			err = visit(r.h, conn, w, r)
 		}
 		r.ended <- err
 	}()
@@ -566,8 +576,40 @@ func TestLeftovers(t *testing.T) {
 
 func TestPersonSays(t *testing.T) {
 	for s, want := range map[string]bool{"y\n": true, "\r\n\r\nY\r\n": true, "ja\n": true, "n\ny\n": false, "\n": false, "": false, "yellow\n": false, " Sí \n": true} {
-		if yes(strings.NewReader(s)) != want {
+		in, out := io.Pipe()
+		k := listenTo(in)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		answer := make(chan bool)
+		go func() { answer <- k.yes(ctx) }()
+		time.Sleep(20 * time.Millisecond) // the question is on the screen
+		io.WriteString(out, s)
+		out.Close()
+		if <-answer != want || ctx.Err() != nil {
 			t.Errorf("%q", s)
+		}
+		cancel()
+	}
+}
+
+// What was typed before the question is no answer, and scripts need the whole word
+func TestKeyboard(t *testing.T) {
+	in, out := io.Pipe()
+	defer out.Close()
+	k, w := listenTo(in), &window{Writer: io.Discard}
+	io.WriteString(out, "scripts\n")
+	time.Sleep(20 * time.Millisecond)
+	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if k.scripts(short, w) {
+		t.Error("typed before the question")
+	}
+	for s, want := range map[string]bool{"y": false, "": false, "script": false, "Scripts": true} {
+		answer := make(chan bool)
+		go func() { answer <- k.scripts(t.Context(), w) }()
+		time.Sleep(20 * time.Millisecond)
+		io.WriteString(out, s+"\n")
+		if <-answer != want {
+			t.Error(s)
 		}
 	}
 }

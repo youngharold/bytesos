@@ -14,8 +14,14 @@ import (
 
 // Menu is what the model is told it can write, one line for each.
 func (v *Visit) Menu() string {
+	return "Answer with one line from this list and nothing else.\n" + v.words(false) +
+		"say WORDS = tell the person something, in at most three sentences\n"
+}
+
+// words are the names of everything that the helper can do, without scripts and
+// without taking something back: a person does that
+func (v *Visit) words(names bool) string {
 	var b strings.Builder
-	b.WriteString("Answer with one line from this list and nothing else.\n")
 	for _, a := range v.Actions {
 		if !a.Fix {
 			fmt.Fprintf(&b, "look %s = %s\n", a.Name, a.Does)
@@ -27,15 +33,18 @@ func (v *Visit) Menu() string {
 		}
 		fmt.Fprintf(&b, "fix %s", a.Name)
 		for _, w := range a.Values {
+			b.WriteString(" ")
+			if names { // for JSON
+				b.WriteString(w.Name + "=")
+			}
 			if w.One != nil {
-				fmt.Fprintf(&b, " %s", strings.Join(w.One, "|"))
+				b.WriteString(strings.Join(w.One, "|"))
 			} else {
-				b.WriteString(" ID")
+				b.WriteString("ID")
 			}
 		}
 		fmt.Fprintf(&b, " = %s\n", a.Does)
 	}
-	b.WriteString("say WORDS = tell the person something, in at most three sentences\n")
 	return b.String()
 }
 

@@ -84,6 +84,9 @@ func (h *helper) lookSystem(ctx context.Context) (f finding) {
 	if h.waitsForRestart() {
 		f.say(link.Careful, "Windows waits for a restart to finish something.")
 	}
+	if h.deep {
+		h.deepSystem(ctx, &f)
+	}
 	return
 }
 
@@ -357,6 +360,9 @@ func (h *helper) lookErrors(ctx context.Context) (f finding) {
 			add(link.Good, link.Clean(filepath.Base(strings.ReplaceAll(name, `\`, "/")), 40)+" "+what, e)
 		}
 	}
+	if h.deep {
+		h.deepErrors(slices.Concat(system, apps), &f)
+	}
 	all := make([]*seen, 0, len(count))
 	for _, s := range count {
 		if s.state == link.Good && s.n >= 5 {
@@ -512,6 +518,9 @@ func (h *helper) lookDevices(ctx context.Context) (f finding) {
 	}
 	if len(f.Lines) == 0 {
 		f.say(link.Good, "Every device has its driver and works.")
+	}
+	if h.deep {
+		h.deepDevices(ctx, &f)
 	}
 	return
 }
