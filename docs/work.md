@@ -21,18 +21,21 @@ Any other job is a small file, sent with `work NAME JOB.json`. Paths are seen fr
   "run": ["llama-server", "-m", "/job/model.gguf", "--host", "/talk/door.sock"],
   "memory_mb": 900,
   "percent": 80,
-  "again": true
+  "again": true,
+  "keep": true
 }
 ```
 
-`percent` is the part of all processors together that it may use, and `again` starts it once more when it ends.
+`percent` is the part of all processors together that it may use, `again` starts it once more when it ends, and `keep` puts it on the computer's own disk, so that it goes on after a restart. `ai` does both.
 
 ## What happens
 1. **Parts travel once.** Every file is known by its SHA-256 sum. What the computer has already is not sent again, what arrives damaged is thrown away, and what no job has used for an hour makes room.
 2. **It is locked in** before its first instruction.
 3. **Home speaks to it through one socket** in its folder, `/talk/door.sock`. The way there is the [same door](plug.md) as for everything else: one key, nothing else is open on the network.
 
-Everything lies in memory. After a new start the computer is empty again, and home sends the job once more. A place on the disk comes later.
+Everything runs from memory. A job with `keep` also lies on the disk from which the computer starts, behind the two places for systems: first a list, then the files as plain bytes, without a file system. The list is written last and in turns into two places, so a power cut leaves the old jobs or the new ones. After a start every file is read once and must have its sum, or the job does not begin. The disk is open for the moment of writing only, and home sees what is wrong in `work`.
+
+A job could be the reason why a computer stops. So after three starts in a row that did not last five minutes, the jobs wait for one start. They also wait when the phone is on the cable, because then somebody is repairing something.
 
 ## The room of a program
 A program that home sends may be broken, or written in a hurry by a small model. So it is treated like a stranger. Four walls stand behind each other, and all of them are built into the kernel:

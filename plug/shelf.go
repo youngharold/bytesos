@@ -1,0 +1,297 @@
+package main
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+)
+
+// An installed computer can keep jobs of its home, so that they go on after a
+// restart. They lie on its disk behind the two places for systems: a list,
+// written in turns into two places as in install.go, and behind it the files as
+// plain bytes. A file is good only when its sum is right, and the new list is
+// written last, so a power cut leaves the old jobs or the new ones.
+
+const (
+	listRoom  = 1 << 20         // for each of the two
+	mostTries = 3               // starts in a row that did not last
+	lasts     = 5 * time.Minute // a start that was good
+)
+
+var listMark = []byte("BytesOS jobs 1\n\x00")
+
+type lies struct {
+	At   int64 `json:"at"` // in bytes, from the beginning of the disk
+	Size int64 `json:"size"`
+}
+
+type Kept struct {
+	Jobs  map[string]Job  `json:"jobs"`
+	Parts map[string]lies `json:"parts"` // by their sum
+	Tries int             `json:"tries,omitempty"`
+}
+
+func listAt(keep int64) record { return record{placeAt(keep, 3), listRoom, listMark} }
+
+// shelfOf is the room for the files on a disk of this size
+func shelfOf(size, keep int64) (from, to int64) {
+	return placeAt(keep, 3) + 2*listRoom, (size - 33*sector) >> 20 << 20
+}
+
+func keptOn(d io.ReaderAt, size, keep int64) (k Kept, err error) {
+	if from, to := shelfOf(size, keep); from >= to {
+		return k, errors.New("its disk is too small to keep a job")
+	}
+	_, err = listAt(keep).get(d, &k)
+	if k.Jobs == nil {
+		k.Jobs = map[string]Job{}
+	}
+	if k.Parts == nil {
+		k.Parts = map[string]lies{}
+	}
+	return k, err
+}
+
+// room finds a place for n bytes where nothing lies
+func (k Kept) room(n, from, to int64) (int64, error) {
+	for _, p := range slices.SortedFunc(maps.Values(k.Parts), func(a, b lies) int { return cmp.Compare(a.At, b.At) }) {
+		if p.At-from >= n {
+			break
+		}
+		from = max(from, (p.At+p.Size+1<<20-1)>>20<<20)
+	}
+	if to-from < n {
+		return 0, fmt.Errorf("its disk has no room for %d MB more", n>>20+1)
+	}
+	return from, nil
+}
+
+// tidy forgets the files that no job uses
+func (k Kept) tidy() {
+	used := map[string]bool{}
+	for _, j := range k.Jobs {
+		for _, sum := range j.Files {
+			used[sum] = true
+		}
+	}
+	maps.DeleteFunc(k.Parts, func(sum string, _ lies) bool { return !used[sum] })
+}
+
+func (p lies) good(d io.ReaderAt, sum string) bool {
+	h := sha256.New()
+	_, err := io.CopyBuffer(h, struct{ io.Reader }{io.NewSectionReader(d, p.At, p.Size)}, make([]byte, 1<<20))
+	return err == nil && hex.EncodeToString(h.Sum(nil)) == sum
+}
+
+func putPart(d disk, p lies, sum, file string) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b := make([]byte, 1<<20)
+	for at := int64(0); at < p.Size; at += int64(len(b)) {
+		n := min(int64(len(b)), p.Size-at)
+		if _, err := io.ReadFull(f, b[:n]); err != nil {
+			return err
+		}
+		whole := (n + sector - 1) / sector * sector
+		clear(b[n:whole])
+		if _, err := d.WriteAt(b[:whole], p.At+at); err != nil {
+			return err
+		}
+	}
+	if err := errors.Join(d.Sync(), d.Forget()); err != nil {
+		return err
+	}
+	if !p.good(d, sum) {
+		return errors.New("its disk gives back something else than what was written")
+	}
+	return nil
+}
+
+// change changes the list, when do has done its part. The caller holds keeping
+func (s *workshop) change(do func(d disk, k Kept, from, to int64) (Kept, error)) error {
+	if s.disk == nil {
+		return errors.New("it has no disk of its own")
+	}
+	return s.disk(func(d disk, size, keep int64) error {
+		k, err := keptOn(d, size, keep)
+		if err != nil {
+			return err
+		}
+		before, _ := json.Marshal(k)
+		from, to := shelfOf(size, keep)
+		if k, err = do(d, k, from, to); err != nil {
+			return err
+		}
+		if now, _ := json.Marshal(k); string(now) == string(before) {
+			return nil
+		}
+		return listAt(keep).put(d, k)
+	})
+}
+
+// store puts a job and its files on the disk
+func (s *workshop) store(name string, j Job) error {
+	s.keeping.Lock()
+	defer s.keeping.Unlock()
+	err := s.change(func(d disk, k Kept, from, to int64) (Kept, error) {
+		for _, sum := range j.Files {
+			if p, ok := k.Parts[sum]; ok {
+				if p.good(d, sum) {
+					continue
+				}
+				delete(k.Parts, sum)
+			}
+			file := filepath.Join(s.dir, "parts", sum)
+			i, err := os.Stat(file)
+			if err != nil {
+				return k, err
+			}
+			p := lies{Size: i.Size()}
+			// What the old list still uses is not touched before the new one is written
+			if p.At, err = k.room(p.Size, from, to); err != nil {
+				return k, err
+			}
+			if err := putPart(d, p, sum, file); err != nil {
+				return k, err
+			}
+			k.Parts[sum] = p
+		}
+		k.Jobs[name], k.Tries = j, 0
+		k.tidy()
+		return k, nil
+	})
+	if err == nil {
+		s.why(name, "")
+	}
+	return err
+}
+
+// forget takes a job off the disk
+func (s *workshop) forget(name string) error {
+	s.keeping.Lock()
+	defer s.keeping.Unlock()
+	if !s.isKept(name) {
+		return nil
+	}
+	err := s.change(func(_ disk, k Kept, _, _ int64) (Kept, error) {
+		delete(k.Jobs, name)
+		k.tidy()
+		return k, nil
+	})
+	if err == nil {
+		s.mu.Lock()
+		delete(s.kept, name)
+		s.mu.Unlock()
+	}
+	return err
+}
+
+// why notes that a job lies on the disk, and the reason when it does not run
+func (s *workshop) why(name, reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.kept == nil {
+		s.kept = map[string]string{}
+	}
+	s.kept[name] = reason
+}
+
+func (s *workshop) isKept(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.kept[name]
+	return ok
+}
+
+// goOn begins the jobs on the disk again after a start, unless there is a
+// reason to wait. If a job is what stops this computer, it must not do so for
+// ever: after three starts in a row that did not last, the jobs wait for one.
+func (s *workshop) goOn(wait string) {
+	s.keeping.Lock()
+	defer s.keeping.Unlock()
+	var k Kept
+	err := s.change(func(_ disk, now Kept, _, _ int64) (Kept, error) {
+		k = now
+		if wait != "" || len(k.Jobs) == 0 {
+			return now, nil
+		}
+		if now.Tries++; now.Tries > mostTries {
+			wait, now.Tries = "this computer has stopped soon after its last three starts. Send it again, or start the computer again", 0
+		}
+		return now, nil
+	})
+	names := slices.Sorted(maps.Keys(k.Jobs))
+	if err != nil && wait == "" { // nobody would count
+		wait = "its disk cannot be written: " + err.Error()
+	}
+	for _, name := range names {
+		if s.why(name, wait); wait == "" {
+			s.why(name, "it begins again in a moment")
+		}
+	}
+	defer s.news()
+	if wait != "" || len(names) == 0 {
+		return
+	}
+	for _, name := range names {
+		reason := ""
+		if err := s.back(k, name); err != nil {
+			reason = err.Error()
+			s.tell("%s does not go on: %v", name, err)
+		}
+		s.why(name, reason)
+	}
+	time.AfterFunc(lasts, s.settled)
+}
+
+// back brings the files of a job into the memory and starts it
+func (s *workshop) back(k Kept, name string) error {
+	j := k.Jobs[name]
+	err := s.read(func(d io.ReaderAt, size, keep int64) error {
+		from, to := shelfOf(size, keep)
+		for _, sum := range j.Files {
+			p, ok := k.Parts[sum]
+			if !ok || p.At < from || p.Size < 1 || p.Size > to-p.At {
+				return errors.New("a file is missing on its disk")
+			}
+			if s.has(sum) {
+				continue
+			}
+			if err := s.take(sum, p.Size, struct{ io.Reader }{io.NewSectionReader(d, p.At, p.Size)}); err != nil {
+				return fmt.Errorf("a file on its disk: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return s.start(name, j)
+}
+
+// settled says that this start was a good one, or that it ends on purpose
+func (s *workshop) settled() {
+	s.keeping.Lock()
+	defer s.keeping.Unlock()
+	if err := s.change(func(_ disk, k Kept, _, _ int64) (Kept, error) { k.Tries = 0; return k, nil }); err != nil {
+		s.tell("the jobs on the disk: %v", err)
+	}
+}
+
+func (s *workshop) tell(format string, a ...any) {
+	if s.say != nil {
+		s.say(format, a...)
+	}
+}

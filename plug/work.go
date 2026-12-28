@@ -37,6 +37,7 @@ type Job struct {
 	MemoryMB int               `json:"memory_mb"`
 	Percent  int               `json:"percent"`         // of all processors together
 	Again    bool              `json:"again,omitempty"` // start it again when it ends
+	Keep     bool              `json:"keep,omitempty"`  // and after a restart of the computer, see shelf.go
 }
 
 // Worker is what home hears about it.
@@ -50,6 +51,7 @@ type Worker struct {
 	MemoryMB int       `json:"memory_mb"`       // now
 	Seconds  float64   `json:"processor_seconds"`
 	Says     string    `json:"says,omitempty"` // the end of what it has written
+	Kept     bool      `json:"kept,omitempty"` // it lies on the disk
 }
 
 var (
@@ -83,6 +85,13 @@ type workshop struct {
 	free  func() int // MB
 	dial  func(ctx context.Context, socket string) (net.Conn, error)
 	seen  func() // something has changed
+	say   func(format string, a ...any)
+	// disk and read open the disk with this computer's own system
+	disk func(do func(d disk, size, keep int64) error) error
+	read func(do func(d io.ReaderAt, size, keep int64) error) error
+
+	keeping sync.Mutex        // one at a time changes what lies there. It comes before mu
+	kept    map[string]string // the jobs there, and the reason when one does not run
 
 	mu     sync.Mutex
 	all    map[string]*work
@@ -243,10 +252,17 @@ func (s *workshop) news() {
 }
 
 func (s *workshop) end(name string) error {
+	kept := s.isKept(name)
+	if err := s.forget(name); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	w := s.all[name]
 	if w == nil {
 		s.mu.Unlock()
+		if kept {
+			return nil
+		}
 		return errors.New("there is none with this name")
 	}
 	select {
@@ -295,7 +311,13 @@ func (s *workshop) list(says bool) (all []Worker) {
 		if says {
 			x.Says = w.says.String()
 		}
+		_, x.Kept = s.kept[name]
 		all = append(all, x)
+	}
+	for name, why := range s.kept {
+		if s.all[name] == nil {
+			all = append(all, Worker{Name: name, Kept: true, Ended: why})
+		}
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
 	return
@@ -331,6 +353,10 @@ func (s *workshop) part(r *http.Request) error {
 	if !goodSum.MatchString(sum) || r.ContentLength < 1 || r.ContentLength > mostPart {
 		return errors.New("which part, and how long is it?")
 	}
+	return s.take(sum, r.ContentLength, r.Body)
+}
+
+func (s *workshop) take(sum string, size int64, from io.Reader) error {
 	to := filepath.Join(s.dir, "parts", sum)
 	if s.has(sum) {
 		return nil
@@ -338,16 +364,16 @@ func (s *workshop) part(r *http.Request) error {
 	come := func(n int64) { s.mu.Lock(); s.coming += n; s.mu.Unlock() }
 	s.mu.Lock()
 	free := s.left()
-	fits := int(r.ContentLength>>20) <= free-spareMB
+	fits := int(size>>20) <= free-spareMB
 	if fits {
-		s.coming += r.ContentLength
+		s.coming += size
 	}
 	s.mu.Unlock()
 	if !fits {
-		return fmt.Errorf("it has %d MB, and there is room for %d", r.ContentLength>>20, max(0, free-spareMB))
+		return fmt.Errorf("it has %d MB, and there is room for %d", size>>20, max(0, free-spareMB))
 	}
 	here := int64(0)
-	defer func() { come(here - r.ContentLength) }()
+	defer func() { come(here - size) }()
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
 	}
@@ -357,7 +383,7 @@ func (s *workshop) part(r *http.Request) error {
 	}
 	defer os.Remove(f.Name())
 	h := sha256.New()
-	_, err = io.CopyN(io.MultiWriter(f, h, counter(func(n int64) { here += n; come(-n) })), r.Body, r.ContentLength)
+	_, err = io.CopyN(io.MultiWriter(f, h, counter(func(n int64) { here += n; come(-n) })), from, size)
 	if err = errors.Join(err, f.Chmod(0o555), f.Close()); err != nil {
 		return err
 	}
@@ -431,8 +457,19 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 		var j Job
 		d := json.NewDecoder(io.LimitReader(r.Body, 256<<10))
 		d.DisallowUnknownFields()
-		if !fail(w, d.Decode(&j)) && !fail(w, s.start(r.URL.Query().Get("name"), j)) {
+		name := r.URL.Query().Get("name")
+		if fail(w, d.Decode(&j)) || fail(w, s.start(name, j)) {
+			return
+		}
+		if !j.Keep {
+			if err := s.forget(name); err != nil { // the one with this name that lies there
+				s.tell("%s: %v", name, err)
+			}
 			io.WriteString(w, "it works\n")
+		} else if err := s.store(name, j); err != nil {
+			fmt.Fprintf(w, "it works, but only until the computer starts again: %v\n", err)
+		} else {
+			io.WriteString(w, "it works, also after the computer starts again\n")
 		}
 	})
 	mux.HandleFunc("DELETE /work", func(w http.ResponseWriter, r *http.Request) {

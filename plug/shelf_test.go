@@ -1,0 +1,269 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// cut is a disk whose power goes away after some writes: the last one arrives
+// only in part, and nothing after it
+type cut struct {
+	paper
+	left *int
+}
+
+var errCut = errors.New("no power")
+
+func (c cut) WriteAt(b []byte, at int64) (int, error) {
+	if *c.left <= 0 {
+		return 0, errCut
+	}
+	if *c.left--; *c.left == 0 {
+		c.paper.WriteAt(b[:len(b)/2/sector*sector], at)
+		return 0, errCut
+	}
+	return c.paper.WriteAt(b, at)
+}
+
+const shelfTestKeep = 10 << 20
+
+func onPaper(t *testing.T, s *workshop, f *os.File, size int64, left *int) {
+	s.disk = func(do func(d disk, size, keep int64) error) error {
+		return do(cut{paper{f}, left}, size, shelfTestKeep)
+	}
+	s.read = func(do func(d io.ReaderAt, size, keep int64) error) error { return do(f, size, shelfTestKeep) }
+	t.Cleanup(func() { // what still runs must not hold the test
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, w := range s.all {
+			select {
+			case <-w.stop:
+			default:
+				close(w.stop)
+			}
+		}
+	})
+}
+
+func bigPaper(t *testing.T, size int64) *os.File {
+	f, err := os.Create(filepath.Join(t.TempDir(), "disk"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	if err := f.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func partOf(t *testing.T, url string, n int, seed int64) (sum string, b []byte) {
+	b = make([]byte, n)
+	rand.New(rand.NewSource(seed)).Read(b)
+	h := sha256.Sum256(b)
+	sum = hex.EncodeToString(h[:])
+	if c, a := send(t, "PUT", url+"/part?sum="+sum, string(b)); c != 200 {
+		t.Fatal(a)
+	}
+	return
+}
+
+func TestJobsStay(t *testing.T) {
+	pretend := func(string, io.Writer) (func() error, func(), error) { return runs() }
+	const size = 2 << 30
+	f, many := bigPaper(t, size), 1<<30
+	s, h := shopOf(t, pretend)
+	onPaper(t, s, f, size, &many)
+	a, bytesA := partOf(t, h.URL, 3<<20+17, 1)
+	b, _ := partOf(t, h.URL, 5000, 2)
+	job := func(sum, more string) string {
+		return `{"files":{"p":"` + sum + `"},"run":["p"],"memory_mb":9,"percent":5` + more + `}`
+	}
+	if c, a := send(t, "PUT", h.URL+"/work?name=one", job(a, `,"keep":true`)); c != 200 || !strings.Contains(a, "also after") {
+		t.Fatal(c, a)
+	}
+	if c, a := send(t, "PUT", h.URL+"/work?name=two", job(b, "")); c != 200 || a != "it works\n" {
+		t.Fatal(c, a)
+	}
+	next := func(wait string) (*workshop, string) { // the computer starts again
+		s, h := shopOf(t, pretend)
+		onPaper(t, s, f, size, &many)
+		s.goOn(wait)
+		_, all := send(t, "GET", h.URL+"/work", "")
+		return s, all + h.URL
+	}
+	s, all := next("")
+	got, err := os.ReadFile(filepath.Join(s.dir, "parts", a))
+	if err != nil || !bytes.Equal(got, bytesA) || !strings.Contains(all, `"one","runs":true`) || !strings.Contains(all, `"kept":true`) || strings.Contains(all, "two") {
+		t.Fatal(err, all)
+	}
+	s.settled()
+	// The phone is on the cable: nothing runs, but home sees it
+	if s, all := next("it waits"); len(s.all) != 0 || !strings.Contains(all, `"ended":"it waits"`) {
+		t.Fatal(all)
+	}
+	// Whatever stops this computer again and again gets a rest
+	for i := range 9 {
+		s, all := next("")
+		if rests := (i+1)%4 == 0; rests != (len(s.all) == 0) || rests != strings.Contains(all, "last three starts") {
+			t.Fatal(i, all)
+		}
+	}
+	// A disk that forgets
+	f.WriteAt([]byte("damage"), placeAt(shelfTestKeep, 3)+2*listRoom+1<<20)
+	s, all = next("it waits")
+	s.settled()
+	if s, all = next(""); len(s.all) != 0 || !strings.Contains(all, "arrived damaged") {
+		t.Fatal(all)
+	}
+	// Home sends it again, and that repairs it
+	url := all[strings.LastIndex(all, "http"):]
+	partOf(t, url, 3<<20+17, 1)
+	if c, a := send(t, "PUT", url+"/work?name=one", job(a, `,"keep":true`)); c != 200 || !strings.Contains(a, "also after") {
+		t.Fatal(c, a)
+	}
+	if s, all = next(""); len(s.all) != 1 {
+		t.Fatal(all)
+	}
+	url = all[strings.LastIndex(all, "http"):]
+	if c, a := send(t, "DELETE", url+"/work?name=one", ""); c != 200 {
+		t.Fatal(c, a)
+	}
+	if s, all = next(""); len(s.all) != 0 || !strings.HasPrefix(all, "[]") {
+		t.Fatal("it is still there", all)
+	}
+	// No room, or no disk
+	s, h = shopOf(t, pretend)
+	small := placeAt(shelfTestKeep, 3) + 2*listRoom + 2<<20 + 33*sector
+	onPaper(t, s, bigPaper(t, small), small, &many)
+	partOf(t, h.URL, 3<<20+17, 1)
+	if c, a := send(t, "PUT", h.URL+"/work?name=one", job(a, `,"keep":true`)); c != 200 || !strings.Contains(a, "no room for 4 MB") {
+		t.Fatal(c, a)
+	}
+	if _, all := send(t, "GET", h.URL+"/work", ""); strings.Contains(all, "kept") || !strings.Contains(all, `"runs":true`) {
+		t.Fatal(all)
+	}
+}
+
+// The power goes away at any moment while one job takes the place of another
+func TestJobsAndPowerCuts(t *testing.T) {
+	const size = 2 << 30
+	pretend := func(string, io.Writer) (func() error, func(), error) { return runs() }
+	seen := map[string]bool{}
+	for n := 1; ; n++ {
+		f, left := bigPaper(t, size), 1<<30
+		s, h := shopOf(t, pretend)
+		onPaper(t, s, f, size, &left)
+		a, _ := partOf(t, h.URL, 2<<20+1, 1)
+		b, _ := partOf(t, h.URL, 1<<20+9, 2)
+		for _, sum := range []string{a, b} {
+			if c, x := send(t, "PUT", h.URL+"/work?name=j", `{"files":{"p":"`+sum+`"},"run":["p"],"memory_mb":9,"percent":5,"keep":true}`); c != 200 {
+				t.Fatal(x)
+			}
+			if sum == b {
+				break
+			}
+			s.mu.Lock() // it ends, and its place on the disk stays
+			w := s.all["j"]
+			delete(s.all, "j")
+			s.mu.Unlock()
+			close(w.stop)
+			left = n
+		}
+		whole := left > 0
+		left = 1 << 30
+		s, _ = shopOf(t, pretend)
+		onPaper(t, s, f, size, &left)
+		s.goOn("")
+		w := s.all["j"]
+		if w == nil {
+			t.Fatal("neither the old nor the new one after write", n, s.kept)
+		}
+		sum := w.job.Files["p"]
+		seen[sum] = true
+		if whole {
+			if sum != b || len(seen) != 2 || n < 4 {
+				t.Fatal(n, len(seen))
+			}
+			return
+		}
+	}
+}
+
+func TestRoomOnTheShelf(t *testing.T) {
+	r := rand.New(rand.NewSource(3))
+	k := Kept{Parts: map[string]lies{}}
+	const from, to = 7 << 20, 300 << 20
+	full := 0
+	for i := range 5000 {
+		if len(k.Parts) > 0 && r.Intn(3) == 0 {
+			for sum := range k.Parts {
+				delete(k.Parts, sum)
+				break
+			}
+			continue
+		}
+		n := 1 + r.Int63n(30<<20)
+		at, err := k.room(n, from, to)
+		if err != nil {
+			full++
+			continue
+		}
+		if at < from || at+n > to || at%sector != 0 {
+			t.Fatal("outside", at, n)
+		}
+		for _, p := range k.Parts {
+			if at < p.At+p.Size && p.At < at+n {
+				t.Fatal("on top of another one", at, n, p)
+			}
+		}
+		k.Parts[time.Duration(i).String()] = lies{at, n}
+	}
+	if full == 0 {
+		t.Fatal("it never was full")
+	}
+}
+
+// The jobs of whoever had this computer before do not run for the next one
+func TestNewOwner(t *testing.T) {
+	const size = 2 << 30
+	f, image := bigPaper(t, size), drive(3000)
+	do := func() int64 {
+		if err := install(paper{f}, size, bytes.NewReader(image), int64(len(image)), Own{Key: "me", Home: "home"}); err != nil {
+			t.Fatal(err)
+		}
+		keep, err := keepsAt(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keep
+	}
+	keep := do()
+	jobs := func() int {
+		k, err := keptOn(f, size, keep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(k.Jobs)
+	}
+	for range 2 {
+		if err := listAt(keep).put(paper{f}, Kept{Jobs: map[string]Job{"old": {}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if jobs() != 1 {
+		t.Fatal("the test is wrong")
+	}
+	if do(); jobs() != 0 {
+		t.Fatal("they are still there")
+	}
+}

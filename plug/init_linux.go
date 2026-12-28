@@ -125,6 +125,15 @@ func main() {
 					if shop, err = newWorkshop(fresh); err != nil {
 						note("no programs for home: %v", err)
 						shop = nil
+					} else {
+						shop.disk, shop.read, shop.say = h.shelf, h.shelfRead, note
+						wait := ""
+						if plugged() {
+							wait = "it waits, because the phone was on the cable when this computer started"
+						}
+						last := shop.settled
+						beforeLeaving.Store(&last)
+						go shop.goOn(wait)
 					}
 				}
 				l.work = shop
@@ -289,12 +298,23 @@ func startNext(kernel, system, place string) error {
 	return nil
 }
 
+// beforeLeaving is what has to be written down when this computer stops on purpose
+var beforeLeaving atomic.Pointer[func()]
+
 func leave(how int) {
 	if how != syscall.LINUX_REBOOT_CMD_POWER_OFF {
 		go func() { // the kernel asks every driver to stop, and one that hangs would keep all of them waiting
 			time.Sleep(time.Minute)
 			os.WriteFile("/proc/sysrq-trigger", []byte("b"), 0)
 		}()
+	}
+	if last := beforeLeaving.Load(); last != nil {
+		done := make(chan bool)
+		go func() { (*last)(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
 	}
 	if how == rebootKexec {
 		letGo("/sys", 10*time.Second)

@@ -30,6 +30,7 @@ func putWork(ask asker, name string, b []byte, dir string, say io.Writer) error 
 		MemoryMB int               `json:"memory_mb"`
 		Percent  int               `json:"percent"`
 		Again    bool              `json:"again,omitempty"`
+		Keep     bool              `json:"keep,omitempty"`
 	}
 	d := json.NewDecoder(strings.NewReader(string(b)))
 	d.DisallowUnknownFields()
@@ -73,7 +74,7 @@ func putWork(ask asker, name string, b []byte, dir string, say io.Writer) error 
 
 type worker struct {
 	Name, Ended, Says string
-	Runs, Ready       bool
+	Runs, Ready, Kept bool
 	Starts            int
 	MemoryMB          int     `json:"memory_mb"`
 	Seconds           float64 `json:"processor_seconds"`
@@ -82,6 +83,8 @@ type worker struct {
 func (w worker) String() string {
 	how := "has ended: " + w.Ended
 	switch {
+	case w.Kept && !w.Runs && w.Starts == 0:
+		how = "does not run: " + w.Ended
 	case w.Runs && w.Ready:
 		how = fmt.Sprintf("works and listens, %d MB, %.0f s of processor time", w.MemoryMB, w.Seconds)
 	case w.Runs:
@@ -89,6 +92,9 @@ func (w worker) String() string {
 	}
 	if w.Starts > 1 {
 		how += fmt.Sprintf(", started %d times", w.Starts)
+	}
+	if w.Kept {
+		how += ", kept on its disk"
 	}
 	return w.Name + "  " + how
 }
@@ -119,10 +125,10 @@ func showWork(ask asker, name string, out io.Writer) error {
 	return nil
 }
 
-// openWork is a port on this machine behind which the program on the computer
-// answers. Only programs on this machine can use it.
 func port(l net.Listener) string { _, p, _ := net.SplitHostPort(l.Addr().String()); return p }
 
+// openWork is a port on this machine behind which the program on the computer
+// answers. Only programs on this machine can use it.
 func openWork(through http.RoundTripper, name, at string, say io.Writer) error {
 	host, _, err := net.SplitHostPort(at)
 	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {

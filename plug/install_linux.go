@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -128,14 +129,16 @@ func (h *hardware) write(name, id string, do func(d disk, size int64) error) (wr
 	return wrote, err
 }
 
+func plugged() bool {
+	return slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Kind == "plug" })
+}
+
 // decide runs at the start of an installed computer's first system: does a newer
 // one take over? With the phone on the cable it stays, so that somebody can
 // repair what is wrong.
 func (h *hardware) decide() {
-	for _, c := range cards("/sys") {
-		if c.Kind == "plug" {
-			return
-		}
+	if plugged() {
+		return
 	}
 	name, own, err := ownHome("/sys", "/dev")
 	if name == "" || err != nil {
@@ -171,6 +174,44 @@ func (h *hardware) decide() {
 		}
 	}
 	note("the system in place %d does not start, I stay: %v", n, err)
+}
+
+// shelf opens the disk with this computer's own system for its jobs
+func (h *hardware) shelf(do func(d disk, size, keep int64) error) error {
+	name, _, err := ownHome("/sys", "/dev")
+	if name == "" || err != nil {
+		return errors.New("its disk is not there")
+	}
+	_, err = h.write(name, "", func(d disk, size int64) error {
+		at, err := keepsAt(d)
+		if err != nil {
+			return err
+		}
+		return do(d, size, at)
+	})
+	return err
+}
+
+// shelfRead does the same, but the disk stays locked
+func (h *hardware) shelfRead(do func(d io.ReaderAt, size, keep int64) error) error {
+	name, _, err := ownHome("/sys", "/dev")
+	if name == "" || err != nil {
+		return errors.New("its disk is not there")
+	}
+	f, err := os.Open("/dev/" + name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var size int64
+	if err := control(f, blkgetsize, uintptr(unsafe.Pointer(&size))); err != nil {
+		return err
+	}
+	at, err := keepsAt(f)
+	if err != nil {
+		return err
+	}
+	return do(f, size, at)
 }
 
 // remember changes what this computer keeps about itself

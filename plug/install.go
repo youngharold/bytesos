@@ -93,6 +93,12 @@ func install(d disk, size int64, image io.ReaderAt, length int64, own Own) error
 	if err := clearAt(keep, recordRoom); err != nil {
 		return err
 	}
+	// The jobs of whoever had this computer before are not ours
+	if from, to := shelfOf(size, keep); from < to {
+		if err := clearAt(from-2*listRoom, 2*listRoom); err != nil {
+			return err
+		}
+	}
 	for range 2 { // into both places
 		if err := putOwn(d, keep, own); err != nil {
 			return err
@@ -185,50 +191,65 @@ const place = 64 << 10
 
 var recordMark = []byte("BytesOS own 1\n\x00\x00")
 
-func putOwn(d disk, at int64, own Own) error {
-	_, turn, _ := latest(d, at)
+// record is something that is written there, each time into the other place
+type record struct {
+	at, room int64 // of the first one, and for each of the two
+	mark     []byte
+}
+
+func ownRecord(at int64) record { return record{at, place, recordMark} }
+
+func putOwn(d disk, at int64, own Own) error { return ownRecord(at).put(d, own) }
+
+func getOwn(d io.ReaderAt, at int64) (own Own, err error) {
+	found, err := ownRecord(at).get(d, &own)
+	if err == nil && !found {
+		err = errors.New("nothing is kept there")
+	}
+	return own, err
+}
+
+func (r record) put(d disk, v any) error {
+	_, turn, _ := r.latest(d)
 	turn++
-	j, err := json.Marshal(own)
+	j, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	b := append([]byte(nil), recordMark...)
+	b := append([]byte(nil), r.mark...)
 	b = binary.LittleEndian.AppendUint64(b, turn)
 	b = binary.LittleEndian.AppendUint32(b, uint32(len(j)))
 	b = append(b, j...)
 	s := sha256.Sum256(b)
 	b = append(b, s[:]...)
 	b = append(b, make([]byte, (sector-len(b)%sector)%sector)...)
-	if len(b) > place {
+	if int64(len(b)) > r.room {
 		return errors.New("too much to keep")
 	}
-	if _, err := d.WriteAt(b, at+int64(turn%2)*place); err != nil {
+	if _, err := d.WriteAt(b, r.at+int64(turn%2)*r.room); err != nil {
 		return err
 	}
 	return d.Sync()
 }
 
-func getOwn(d io.ReaderAt, at int64) (own Own, err error) {
-	j, turn, err := latest(d, at)
-	if err != nil {
-		return own, err
+func (r record) get(d io.ReaderAt, v any) (found bool, err error) {
+	j, turn, err := r.latest(d)
+	if err != nil || turn == 0 {
+		return false, err
 	}
-	if turn == 0 {
-		return own, errors.New("nothing is kept there")
-	}
-	return own, json.Unmarshal(j, &own)
+	return true, json.Unmarshal(j, v)
 }
 
-func latest(d io.ReaderAt, at int64) (j []byte, turn uint64, err error) {
+func (r record) latest(d io.ReaderAt) (j []byte, turn uint64, err error) {
 	for i := range int64(2) {
-		b := make([]byte, place)
-		if _, e := d.ReadAt(b, at+i*place); e != nil {
+		b := make([]byte, r.room)
+		if _, e := d.ReadAt(b, r.at+i*r.room); e != nil {
 			err = e
 			continue
 		}
-		h := len(recordMark)
+		h := len(r.mark)
 		n := int(binary.LittleEndian.Uint32(b[h+8:]))
-		if !bytes.HasPrefix(b, recordMark) || n < 0 || h+12+n+32 > len(b) {
+		if !bytes.HasPrefix(b, r.mark) || n < 0 || h+12+n+32 > len(b) {
 			continue
 		}
 		if s := sha256.Sum256(b[:h+12+n]); !bytes.Equal(s[:], b[h+12+n:h+12+n+32]) {

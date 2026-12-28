@@ -67,6 +67,6 @@ func aiJob(cpuinfo, report, dir, model string) ([]byte, error) {
 		"files": map[string]string{"llama-server": program, "model.gguf": model},
 		"run": []string{"llama-server", "-m", "/job/model.gguf", "--host", "/talk/door.sock", "-c", "4096", "--parallel", "1",
 			"-t", fmt.Sprint(max(1, r.Cores)), "--cache-ram", "0", "--no-warmup"},
-		"memory_mb": own, "percent": 100, "again": true,
+		"memory_mb": own, "percent": 100, "again": true, "keep": true,
 	})
 }

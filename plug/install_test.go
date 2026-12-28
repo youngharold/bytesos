@@ -170,6 +170,8 @@ type bigEnough struct{ *platter }
 func (d bigEnough) WriteAt(b []byte, at int64) (int, error) {
 	if at >= smallest {
 		at -= smallest
+	} else if at >= int64(len(d.b)) && len(bytes.Trim(b, "\x00")) == 0 {
+		return len(b), nil // the room for jobs is cleared, see TestNewOwner
 	}
 	return d.platter.WriteAt(b, at)
 }
