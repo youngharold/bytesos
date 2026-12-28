@@ -59,6 +59,27 @@ The phone is the loader, not a part of the computer. It stays plugged in until t
 5. **Hand over.** Only then the phone says "you can unplug me". The computer is a device of the house of its own, with a key of its own, and the key of the plug is void.
 6. **Way back.** If the rehearsal fails, the phone takes over again by itself, and the agent goes on from there. The same plug also rescues a computer that does not start one day.
 
+## Finding faults and repairing
+The same plug helps a computer that is broken and is meant to keep its own system. Nothing is installed then: the agent looks, explains, repairs after a yes, and leaves.
+
+1. **Look.** Disk health, memory test, heat, fans, battery, the logs of the installed system, files that are missing or damaged, a full disk. All of it without changing anything.
+2. **Explain.** One page in plain words: what is wrong, how sure the agent is and what it saw, what can be done, what each way costs, and what could be lost.
+3. **Save first.** Before a repair, everything the repair could harm is copied to a place the owner names. No room for a copy, no repair without a second yes.
+4. **Repair one thing.** Then look again whether it helped. If not, take it back.
+5. **Hand over a record.** What was found, what was done, how to undo it.
+
+What it learns about a fault goes into the book of computers as well: the sign, the cause, what helped. Never anything that belongs to the owner.
+
+## White hat only
+This tool can start any computer it is plugged into and look into its disks. So it has limits that no agent and no message can lift:
+
+- **Only computers that belong to you, or whose owner has asked you.** BytesOS asks for this at the first start of every computer and writes the answer into the record.
+- **No way around locks.** It does not break or guess passwords, does not reset the ones of a BIOS or of accounts, and does not open encrypted disks without their key. The owner types it, on that computer.
+- **No looking at private things.** To find a fault it needs health, logs and system files, not photos, messages or saved passwords. If a repair needs more, it asks and says why.
+- **Nothing hidden.** The screen of the computer and of the phone show what is happening. Nothing stays behind that the owner was not told about.
+- **No attacks.** It does not scan or enter other people's machines or networks.
+- **A record that the agent cannot change.** Every look, every key and every change is in it, and the owner keeps it.
+
 ## Rules
 - **Looking comes first.** Disks are locked in the kernel before anything else runs. Opening one for writing is a right of its own, for one disk and one job.
 - **No key to the house in the computer.** While it runs from the plug, it gets neither the Wi-Fi password nor a login. The way in goes from home to the phone to the computer, never the other way.
@@ -85,6 +106,7 @@ Each one is finished when it has run and its result is written down.
 | 2d | The same by looking at the screen | the virtual computer first, its BIOS has a menu too |
 | 3 | Code, yes, and the way from home through the phone | a wrong code and a second computer are both refused |
 | 4 | The first real old computer | its disk has the same checksum before and after |
+| 4b | Find a fault that we made on purpose, explain it, repair it, take the repair back | the virtual computer, with ten different faults |
 | 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job |
 | 6 | Its own network, rehearsal and handover | three starts without the phone, one after a power cut |
 | 7 | The same on the first real old computer, then the phone is unplugged | it does its job for a week without help |

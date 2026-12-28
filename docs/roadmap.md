@@ -12,6 +12,7 @@ Each step is finished when it has run on real hardware and its results are writt
 | 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, doing is planned |
 | 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | designed |
 | 7b | An agent that knows the BIOS of old computers, and [an open book](../computers/README.md) of what it learned | designed |
+| 7c | Finding faults in a computer and repairing it after a yes, [white hat only](plug.md#white-hat-only) | designed |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |
