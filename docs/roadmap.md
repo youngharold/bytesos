@@ -17,7 +17,7 @@ Each step is finished when it has run on real hardware and its results are writt
 | 7d | From phone to phone: a phone with BytesOS puts it on another one over the cable. One model after the other, and first those that let their owner in. The first question is whether the Nexus can play the computer's part on the cable | idea |
 | 7e | [Many old phones, one large model](pool.md), over Wi-Fi | calculated |
 | 7f | Your TV, your console, your router, your cameras. They are yours, so BytesOS belongs on them if you want it there. What is too small for a system of its own is looked after from outside | idea |
-| 7g | The locked and the given up: devices that keep their owner out, or that get no more updates while they still work. One model at a time we look for the way in, and write it down for everybody. [What you own is yours](goals.md) | idea |
+| 7g | The locked and the given up: devices that keep their owner out, or that get no more updates while they still work. We look for the way in, one model at a time. [What you own is yours](goals.md) | idea |
 | 7h | Other models, when a job needs a stronger one: the large providers and OpenRouter, with the owner's own key. Local stays the standard, and the device says before anything leaves the house | idea |
 | 7i | A provider's own agent program running on a BytesOS device, signed in by the owner with their subscription. This is the way for subscriptions, because providers do not allow every program to use them | idea |
 | 8 | A server's screen, and an extra display for another computer | planned |
