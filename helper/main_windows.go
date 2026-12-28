@@ -68,11 +68,16 @@ func settle(h *helper) error {
 // interrupted: the window is closed, somebody signs out or switches the computer
 // off, or presses Ctrl and C. Windows waits about five seconds.
 func interrupted(h *helper, w *window) {
+	signOut(func() {
+		h.rescue()
+		os.Exit(1)
+	})
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
 	for s := range c {
 		if s == os.Interrupt && h.busy.Load() {
-			w.say("A repair is running. I finish it first.")
+			h.leaving.Store(true)
+			w.say("A repair is running. I finish it first, then I end.")
 			continue
 		}
 		h.rescue()

@@ -517,7 +517,7 @@ func (h *helper) lookDevices(ctx context.Context) (f finding) {
 }
 
 func (h *helper) lookVirus(ctx context.Context) (f finding) {
-	other := ""
+	other, on := "", false
 	if r, _ := h.c.ask(ctx, center, "SELECT displayName FROM AntiVirusProduct"); len(r) > 0 {
 		for _, p := range r {
 			if n := p.text("displayName"); n != "" && !strings.Contains(n, "Defender") {
@@ -528,6 +528,7 @@ func (h *helper) lookVirus(ctx context.Context) (f finding) {
 	r, err := h.c.ask(ctx, defender, "SELECT AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureAge, QuickScanAge FROM MSFT_MpComputerStatus")
 	switch {
 	case err == nil && len(r) > 0 && r[0].yes("AntivirusEnabled") && r[0].yes("RealTimeProtectionEnabled"):
+		on = true
 		f.say(link.Good, "Microsoft Defender is on.")
 		// For "never" Windows says the largest number there is, and WMI makes -1 of it
 		switch a := r[0].number("AntivirusSignatureAge"); {
@@ -549,7 +550,7 @@ func (h *helper) lookVirus(ctx context.Context) (f finding) {
 	default:
 		f.say(link.Bad, "The protection against viruses is switched off. Switch it on in Windows Security.")
 	}
-	found, _ := h.c.ask(ctx, defender, "SELECT ThreatID, ThreatStatusID, ActionSuccess, InitialDetectionTime, Resources FROM MSFT_MpThreatDetection")
+	found, err := h.c.ask(ctx, defender, "SELECT ThreatID, ThreatStatusID, ActionSuccess, InitialDetectionTime, Resources FROM MSFT_MpThreatDetection")
 	kinds, _ := h.c.ask(ctx, defender, "SELECT ThreatID, ThreatName, IsActive FROM MSFT_MpThreat")
 	names, active := map[string]string{}, map[string]bool{}
 	for _, k := range kinds {
@@ -580,7 +581,7 @@ func (h *helper) lookVirus(ctx context.Context) (f finding) {
 			f.only("%s: %s", name, p)
 		}
 	}
-	if len(told) == 0 && err == nil {
+	if len(told) == 0 && err == nil && on { // nobody has asked another scanner
 		f.say(link.Good, "It has found nothing in the last half year.")
 	}
 	return

@@ -344,7 +344,7 @@ func (w windowsComputer) shown(name, usual string) string {
 	case len(p) > len(mark) && strings.EqualFold(p[:len(mark)], mark):
 		p = filepath.Join(home, p[len(mark):])
 	}
-	if strings.Contains(p, "%") || !local(p) {
+	if strings.Contains(p, "%") || !local(p) || !straight(p) {
 		return ""
 	}
 	return p

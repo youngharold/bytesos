@@ -35,6 +35,8 @@ type pretend struct {
 	dead string   // this service does not start
 	need []string // services that need the print service
 
+	fails bool // updates cannot be installed
+
 	then func(did string) // called after everything that was done, for what happens in between
 }
 
@@ -206,7 +208,10 @@ func (p *pretend) install(_ context.Context, id string, heard func(string)) (upd
 	heard("installing")
 	for _, u := range p.Offered {
 		if u.ID == id {
-			u.Result, u.When, u.Restart = 2, p.Now, true
+			if u.Result, u.When, u.Restart = 2, p.Now, true; p.fails {
+				u.Result, u.Code, u.Restart = 4, 0x80070070, false
+				return u, nil
+			}
 			p.History = append([]update{u}, p.History...)
 			return u, nil
 		}

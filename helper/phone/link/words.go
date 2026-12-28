@@ -61,6 +61,9 @@ const (
 	Unknown = "unknown"
 )
 
+// NotSent is the reason when something was done, but its result did not fit
+const NotSent = "The answer could not be sent"
+
 // Found is what a look has found.
 type Found struct {
 	What   string   `json:"what"`

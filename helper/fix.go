@@ -106,7 +106,7 @@ func (h *helper) planPrint(ctx context.Context, _ map[string]string) (p plan, er
 		if moved > 0 {
 			r.undo = func(ctx context.Context, step func(int, string)) result {
 				back := 0
-				r := h.whilePrintStops(ctx, step, func() { back = putBack(kept, dir) }, func() {})
+				r := h.whilePrintStops(ctx, step, func() { back = putBack(kept, dir) }, func() { putBack(kept, dir) })
 				switch {
 				case r.State == link.Bad:
 				case back < moved:
@@ -168,12 +168,8 @@ func (h *helper) whilePrintStops(ctx context.Context, step func(int, string), do
 	return
 }
 
-// move leaves alone what is there already under the same name
 func move(files []string, from, to string) (n int) {
 	for _, f := range files {
-		if _, err := os.Lstat(filepath.Join(to, f)); err == nil {
-			continue
-		}
 		if os.Rename(filepath.Join(from, f), filepath.Join(to, f)) == nil {
 			n++
 		}
@@ -181,11 +177,26 @@ func move(files []string, from, to string) (n int) {
 	return
 }
 
+// jobNumber is what the two files of one print job have in common: 00002.SHD and
+// 00002.SPL, or FP00002.SHD
+func jobNumber(file string) string {
+	n := strings.ToUpper(strings.TrimSuffix(file, filepath.Ext(file)))
+	return strings.TrimPrefix(n, "FP")
+}
+
+// putBack leaves out jobs whose number a newer one has taken
 func putBack(kept, dir string) int {
+	taken := map[string]bool{}
+	newer, _ := os.ReadDir(dir)
+	for _, e := range newer {
+		taken[jobNumber(e.Name())] = true
+	}
 	var files []string
 	all, _ := os.ReadDir(kept)
 	for _, e := range all {
-		files = append(files, e.Name())
+		if !taken[jobNumber(e.Name())] {
+			files = append(files, e.Name())
+		}
 	}
 	return move(files, kept, dir)
 }
@@ -261,8 +272,8 @@ func (h *helper) protection() bool {
 	return h.c.values(`HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore`)["RPSessionInterval"].number() != 0
 }
 
-func (h *helper) lastPoint(ctx context.Context) (n int64) {
-	r, _ := h.c.ask(ctx, restore, "SELECT SequenceNumber FROM SystemRestore")
+func (h *helper) lastPoint(ctx context.Context) (n int64, err error) {
+	r, err := h.c.ask(ctx, restore, "SELECT SequenceNumber FROM SystemRestore")
 	for _, p := range r {
 		n = max(n, p.number("SequenceNumber"))
 	}
@@ -277,10 +288,10 @@ func (h *helper) point(ctx context.Context) error {
 	if !h.protection() {
 		return errors.New("restore points are switched off on this computer")
 	}
-	if h.points >= mostPoints { // each new one can push an old one out
-		return fmt.Errorf("I have made %d restore points in this visit, and that is enough", h.points)
+	before, err := h.lastPoint(ctx)
+	if err != nil {
+		return errors.New("Windows does not say which restore points there are")
 	}
-	before := h.lastPoint(ctx)
 	old, was := h.c.values(key)[name]
 	putBack := func() {
 		if was {
@@ -290,10 +301,10 @@ func (h *helper) point(ctx context.Context) error {
 		}
 	}
 	release := h.hold(putBack)
-	h.c.set(key, name, number(0))
+	h.together(func() { h.c.set(key, name, number(0)) })
 	r, err := h.c.tell(ctx, restore, "SystemRestore", "CreateRestorePoint", row{
 		"Description": "Before BytesOS " + h.now().Format("2006-01-02 15:04"), "RestorePointType": int64(12), "EventType": int64(100)})
-	putBack()
+	h.together(putBack)
 	release()
 	if err != nil {
 		return errors.New("Windows could not make a restore point")
@@ -301,14 +312,17 @@ func (h *helper) point(ctx context.Context) error {
 	if n := r.number("ReturnValue"); n != 0 {
 		return fmt.Errorf("Windows could not make a restore point, code %d", uint32(n))
 	}
-	if h.lastPoint(ctx) <= before {
+	if n, err := h.lastPoint(ctx); err != nil || n <= before {
 		return errors.New("Windows made no restore point")
 	}
 	h.points++
 	return nil
 }
 
+// Each new one can push an old one out
 const mostPoints = 5
+
+var errTooManyPoints = fmt.Errorf("I have made %d restore points in this visit, and that is enough. Start the helper again", mostPoints)
 
 const (
 	backByPoint = "A restore point is made first. To go back: search for \"Create a restore point\" in Windows, then \"System Restore\"."
@@ -318,6 +332,9 @@ const (
 func (h *helper) planPoint(ctx context.Context, _ map[string]string) (p plan, err error) {
 	if !h.protection() {
 		return p, errors.New("restore points are switched off on this computer. Its owner can switch them on: search for \"Create a restore point\"")
+	}
+	if h.points >= mostPoints {
+		return p, errTooManyPoints
 	}
 	p.Lines = []string{"Make a restore point, so that Windows can go back to how it is now. Photos and documents are not in it."}
 	p.Back = "None is needed. Windows deletes old restore points by itself."
@@ -333,8 +350,11 @@ func (h *helper) planPoint(ctx context.Context, _ map[string]string) (p plan, er
 }
 
 // withPoint does something only when the way back that was promised is there
-func (h *helper) withPoint(p *plan, do func(context.Context, func(int, string)) result) {
+func (h *helper) withPoint(p *plan, do func(context.Context, func(int, string)) result) error {
 	promised := h.protection()
+	if promised && h.points >= mostPoints {
+		return errTooManyPoints
+	}
 	if p.Back += " " + noPoint; promised {
 		p.Back = backByPoint
 	}
@@ -348,6 +368,7 @@ func (h *helper) withPoint(p *plan, do func(context.Context, func(int, string)) 
 		}
 		return do(ctx, step)
 	}
+	return nil
 }
 
 // The words of DISM, which can speak English everywhere
@@ -378,8 +399,7 @@ func (h *helper) planFiles(ctx context.Context, _ map[string]string) (p plan, er
 		"The computer can be used meanwhile. Leave it switched on and plugged in.")
 	p.Minutes = 40
 	p.Back = "Only damaged files of Windows are replaced by Microsoft's originals."
-	h.withPoint(&p, h.repairFiles)
-	return
+	return p, h.withPoint(&p, h.repairFiles)
 }
 
 func (h *helper) repairFiles(ctx context.Context, step func(int, string)) result {
@@ -476,6 +496,7 @@ func sfcResult(o output, log string, begin time.Time) (state, line string) {
 	switch {
 	case finished && len(lost) > 0:
 		return link.Careful, fmt.Sprintf("%s of Windows could not be repaired.", many(len(lost), "file", "files"))
+	case known == link.Careful: // the log may have lost its lines about it
 	case finished && len(repaired) > 0:
 		return link.Good, many(len(repaired), "damaged file of Windows was repaired.", "damaged files of Windows were repaired.")
 	case finished:
@@ -519,13 +540,18 @@ func (h *helper) planScan(ctx context.Context, with map[string]string) (p plan, 
 		step(2, "loading the newest list of viruses")
 		news, err := h.c.run(ctx, nil, "MpCmdRun", "-SignatureUpdate")
 		step(10, "searching, this takes a while")
+		// Defender would go on without us, for hours
+		cancelScan := func() {
+			end, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			h.c.run(end, nil, "MpCmdRun", "-Scan", "-Cancel")
+		}
+		defer h.hold(cancelScan)()
 		o, err2 := h.c.run(ctx, between(10, 99, "searching", step), "MpCmdRun", "-Scan", "-ScanType", kind)
 		var r result
 		switch {
 		case ctx.Err() != nil:
-			end, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			h.c.run(end, nil, "MpCmdRun", "-Scan", "-Cancel") // Defender would go on without us
+			cancelScan()
 			return bad("The search was broken off.")
 		case err2 != nil:
 			return bad("The search did not start.")
@@ -563,7 +589,7 @@ func (h *helper) planUpdate(ctx context.Context, with map[string]string) (p plan
 	p.Lines = []string{fmt.Sprintf("Load and install again: %s, up to %d MB.", link.Clean(u.Title, 140), u.MB), "It comes from Microsoft. Leave the computer switched on and plugged in."}
 	p.Back = "Many updates can be removed in the settings of Windows, under \"Update history\"."
 	p.Minutes, p.look = 30, "updates"
-	h.withPoint(&p, func(ctx context.Context, step func(int, string)) result {
+	err = h.withPoint(&p, func(ctx context.Context, step func(int, string)) result {
 		done, err := h.c.install(ctx, u.ID, func(s string) { step(30, s) })
 		var r result
 		switch {

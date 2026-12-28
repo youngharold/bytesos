@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -33,9 +34,9 @@ const (
 	approved = `\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved`
 )
 
-func (h *helper) entries(ctx context.Context) (all []entry) {
+func (h *helper) entries(ctx context.Context) (all []entry, err error) {
 	person := `HKU\` + h.c.person()
-	guards, _ := h.guards(ctx)
+	guards, err := h.guards(ctx) // without an answer nothing may be switched off
 	add := func(place, name, command, note string, file bool) {
 		v, noted := h.c.values(note)[name]
 		e := entry{name: name, command: command, note: note, file: file, on: !noted || len(v.Data) == 0 || v.Data[0]&1 == 0}
@@ -80,7 +81,7 @@ func (h *helper) entries(ctx context.Context) (all []entry) {
 func (h *helper) guards(ctx context.Context) (all []string, err error) {
 	r, err := h.c.ask(ctx, center, "SELECT pathToSignedProductExe FROM AntiVirusProduct")
 	for _, p := range r {
-		s := strings.ToLower(p.text("pathToSignedProductExe"))
+		s := strings.ToLower(programOf(p.text("pathToSignedProductExe")))
 		if i := strings.LastIndexByte(s, '\\'); i > 3 && !strings.HasPrefix(s, "%") {
 			all = append(all, s[:i+1])
 		}
@@ -94,19 +95,43 @@ var ending = regexp.MustCompile(`(?i)\.(exe|com|bat|cmd|vbs|js|ps1|scr)(\s|"|$)`
 // comes behind it, "" if that is not clear
 func programOf(command string) string {
 	s := strings.TrimSpace(command)
+	word, _, _ := strings.Cut(s, " ")
 	if rest, ok := strings.CutPrefix(s, `"`); ok {
 		s, _, _ = strings.Cut(rest, `"`)
+	} else if !strings.ContainsAny(word, `\/"`) {
+		s = word // Windows looks for it. Behind it may come the file that it opens
 	} else if m := ending.FindStringIndex(s); m != nil {
 		s = strings.TrimRight(s[:m[1]], " \t\"")
+		if strings.Count(s, `:\`) > 1 || strings.Contains(s, `"`) {
+			return "" // that was already the next word
+		}
 	} else {
 		return ""
 	}
-	for name, folder := range map[string]string{"%programfiles%": `c:\program files`, "%windir%": `c:\windows`, "%systemroot%": `c:\windows`} {
-		if len(s) > len(name) && strings.EqualFold(s[:len(name)], name) {
-			s = folder + s[len(name):]
+	s = strings.ReplaceAll(s, "/", `\`)
+	for name, usual := range map[string]string{"ProgramFiles": `C:\Program Files`, "ProgramFiles(x86)": `C:\Program Files (x86)`, "ProgramW6432": `C:\Program Files`,
+		"ProgramData": `C:\ProgramData`, "windir": `C:\Windows`, "SystemRoot": `C:\Windows`, "SystemDrive": `C:`} {
+		if mark := "%" + name + "%"; len(s) > len(mark) && strings.EqualFold(s[:len(mark)], mark) {
+			s = cmp.Or(os.Getenv(name), usual) + s[len(mark):] // see surroundings
 		}
 	}
 	return s
+}
+
+// program is the name of the program without its place. Scripts can be the owner's
+// own files, and where a name ends is not always clear, so those are left out.
+func (e entry) program() string {
+	p := programOf(e.command)
+	f := p[strings.LastIndexByte(p, '\\')+1:]
+	switch strings.ToLower(filepath.Ext(f)) {
+	case "", ".exe", ".com", ".scr":
+	default:
+		return ""
+	}
+	if e.file || strings.Contains(f, " ") && !strings.HasPrefix(strings.TrimSpace(e.command), `"`) {
+		return ""
+	}
+	return f
 }
 
 // label is how the entry is called everywhere but on the phone's screen
@@ -119,8 +144,7 @@ func (e entry) label() string {
 
 func (e entry) text() string {
 	s := e.label()
-	p := programOf(e.command)
-	if f := p[strings.LastIndexAny(p, `\/`)+1:]; !e.file && f != "" && !strings.EqualFold(f, e.name) {
+	if f := e.program(); f != "" && !strings.EqualFold(f, e.name) {
 		s += " (" + link.Clean(f, 40) + ")"
 	}
 	if !e.on {
@@ -131,7 +155,7 @@ func (e entry) text() string {
 
 func (h *helper) lookAutostart(ctx context.Context) (f finding) {
 	on := 0
-	all := h.entries(ctx)
+	all, _ := h.entries(ctx)
 	for _, e := range all {
 		if e.on {
 			on++
@@ -153,16 +177,15 @@ func (h *helper) lookAutostart(ctx context.Context) (f finding) {
 
 func (h *helper) planAutostart(ctx context.Context, with map[string]string) (p plan, err error) {
 	on := with["switch"] == "on"
-	all := h.entries(ctx)
+	all, unsure := h.entries(ctx)
 	i := slices.IndexFunc(all, func(e entry) bool { return e.id == with["entry"] })
 	if i < 0 {
 		return p, fmt.Errorf("this entry is not there any more")
 	}
 	e := all[i]
 	name := e.label()
-	_, err = h.guards(ctx)
 	switch {
-	case err != nil && !on:
+	case unsure != nil && !on:
 		return p, fmt.Errorf("Windows does not say which programs protect it, so I switch none off")
 	case e.guard && !on:
 		return p, fmt.Errorf("%s belongs to the protection against viruses and stays on", name)
@@ -190,7 +213,7 @@ func (h *helper) planAutostart(ctx context.Context, with map[string]string) (p p
 		if err := h.c.set(e.note, e.name, switched(on, h.now())); err != nil {
 			return bad("Windows did not take the change: %v.", err)
 		}
-		again := h.entries(ctx)
+		again, _ := h.entries(ctx)
 		if i := slices.IndexFunc(again, func(x entry) bool { return x.id == e.id }); i < 0 || again[i].on != on {
 			putBack()
 			return bad("%s is still as it was.", name)

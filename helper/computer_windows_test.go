@@ -260,3 +260,34 @@ func TestRealPerson(t *testing.T) {
 		}
 	}
 }
+
+// Signing out: a program with other windows gets no other word of it
+func TestRealSignOut(t *testing.T) {
+	told := make(chan bool, 2)
+	w := signOut(func() { told <- true })
+	if w == 0 {
+		t.Fatal("no window")
+	}
+	send := user32.NewProc("SendMessageW")
+	if r, _, _ := send.Call(w, askEndSession, 0, 0); r != 1 {
+		t.Error("it stands in the way of the end", r)
+	}
+	send.Call(w, endSession, 0, 0) // somebody has thought better of it
+	if len(told) != 0 {
+		t.Error("too early")
+	}
+	send.Call(w, endSession, 1, 0)
+	if len(told) != 1 {
+		t.Error("the helper does not hear that Windows ends")
+	}
+}
+
+func TestRealStraight(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "file"), nil, 0o600)
+	for p, want := range map[string]bool{dir: true, dir + `\`: true, filepath.Join(dir, "file"): false, filepath.Join(dir, "none"): false, `\\server\x\y`: false, `x`: false, ``: false} {
+		if straight(p) != want {
+			t.Error(p)
+		}
+	}
+}

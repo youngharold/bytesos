@@ -304,6 +304,11 @@ func (p *Plan) Yes(step func(percent int, line string)) (link.Done, error) {
 	}
 	if err != nil {
 		p.v.rec.note(entry{What: "done", Name: p.Name, Why: err.Error()})
+		if err == errGone || a.Why == link.NotSent || a.Why == "" { // everything else means that it was not begun
+			p.v.book.Lock()
+			p.v.did = append(p.v.did, link.Done{Record: len(p.v.did) + 1, Name: p.Name, State: link.Bad, Lines: []string{"I do not know how it ended. The computer finishes by itself what it has begun."}})
+			p.v.book.Unlock()
+		}
 		return link.Done{}, err
 	}
 	d := *a.Done

@@ -25,14 +25,15 @@ const (
 
 // helper is one visit at one computer
 type helper struct {
-	c     computer
-	now   func() time.Time
-	show  func(string) // on the computer's own screen: everything that happens
-	found []link.Found // the newest finding of each look
-	done  []link.Done
-	undo  map[int]func(context.Context, func(int, string)) result
-	plans map[string]waiting
-	busy  atomic.Bool
+	c       computer
+	now     func() time.Time
+	show    func(string) // on the computer's own screen: everything that happens
+	found   []link.Found // the newest finding of each look
+	done    []link.Done
+	undo    map[int]func(context.Context, func(int, string)) result
+	plans   map[string]waiting
+	busy    atomic.Bool // a repair is running
+	leaving atomic.Bool // somebody wants the helper to end after it
 
 	points int // restore points made in this visit
 
@@ -90,7 +91,10 @@ func (h *helper) serve(l *link.Link) error {
 		case b := <-finished:
 			running, fixing = false, false // before the phone knows, because it may ask the next thing at once
 			if err := l.Send(b); err != nil {
-				l.Send(link.Answer{N: b.N, Kind: "answer", Why: "The answer could not be sent"})
+				l.Send(link.Answer{N: b.N, Kind: "answer", Why: link.NotSent})
+			}
+			if h.leaving.Load() {
+				return leave(nil)
 			}
 		case err := <-gone:
 			return leave(err)
@@ -207,6 +211,7 @@ func (h *helper) answer(ctx context.Context, a link.Ask, step func(int, string))
 		for _, l := range append(p.Lines, p.Screen...) { // so that this screen shows it too, whatever the phone does
 			h.show("  " + link.Clean(l, link.MaxLine))
 		}
+		h.show("  Way back: " + link.Clean(p.Back, link.MaxLine))
 		b.Plan = &p.Plan
 	case "yes":
 		w, ok := h.plans[a.Plan]

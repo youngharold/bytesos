@@ -27,6 +27,13 @@ type swept struct {
 // because every program can write here and the helper may delete everywhere. For
 // the same reason dir itself has to be what it says.
 func sweep(ctx context.Context, dir string, before time.Time, remove bool) (s swept) {
+	if _, err := os.Lstat(dir); err != nil {
+		return
+	}
+	if !straight(dir) {
+		s.astray++
+		return
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return

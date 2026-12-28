@@ -100,6 +100,14 @@ func (r *try) fix(t *testing.T, name string, with map[string]string) link.Done {
 	return d
 }
 
+func filesIn(dir string) (names []string) {
+	all, _ := os.ReadDir(dir)
+	for _, e := range all {
+		names = append(names, e.Name())
+	}
+	return
+}
+
 func has(lines []string, words ...string) bool {
 	all := strings.Join(lines, "\n")
 	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(all, w) })
@@ -168,7 +176,10 @@ func TestPrivate(t *testing.T) {
 	file(t, filepath.Join(r.c.Folders["startup"], "PRIVATE invoices.xlsx.lnk"), "x", day, r.c.Now)
 	file(t, filepath.Join(r.c.Folders["startup for all"], "PRIVATE plan.lnk"), "x", day, r.c.Now)
 	file(t, filepath.Join(r.c.Folders["print jobs"], "00002.SHD"), "PRIVATE", day, r.c.Now)
-	r.c.Registry[`HKU\`+r.c.Person+run]["Odd"] = text(`C:\Users\PRIVATE.combs\odd thing`)
+	for name, command := range map[string]string{"Odd": `C:\Users\PRIVATE.combs\odd thing`, "Script": `wscript "C:\Users\x\PRIVATE letter.vbs"`,
+		"Shell": `powershell -File C:\Users\x\PRIVATE.ps1`, "Loose": `C:\Users\x\PRIVATE letter.vbs`, "Batch": `"C:\Users\x\PRIVATE.cmd" /x`} {
+		r.c.Registry[`HKU\`+r.c.Person+run][name] = text(command)
+	}
 	var all []string
 	keep := func(v any) {
 		b, _ := json.Marshal(v)
@@ -222,6 +233,7 @@ func TestPrivate(t *testing.T) {
 			fix("undo", map[string]string{"record": fmt.Sprint(i + 1)})
 		}
 	}
+	failed := slices.Clone(r.c.History)
 	everything()
 	if screen < 2 {
 		t.Error("the screen does not say which file it is")
@@ -231,7 +243,22 @@ func TestPrivate(t *testing.T) {
 		b, _ := os.ReadFile(f)
 		all = append(all, string(b))
 	}
+	// The repairs themselves fail, and what the programs say has names in it
+	r.c.Now = r.c.Now.Add(time.Minute)
+	for _, k := range []string{"*/RestoreHealth", "MpCmdRun -Scan"} {
+		r.c.Run[k] = output{Code: 5, Text: `Error: C:\Users\PRIVATE\x`}
+	}
+	delete(r.c.Run, "sfc /scannow")
+	r.c.History, r.c.fails, r.h.points = failed, true, 0
+	n := len(r.h.done)
+	everything()
+	for name, words := range map[string]string{"files": "could not be repaired", "update": "failed again", "scan": ""} {
+		if !slices.ContainsFunc(r.h.done[n:], func(d link.Done) bool { return d.Name == name && d.State != link.Good && has(d.Lines, words) }) {
+			t.Error(name, "did not fail in the way that the test is about", r.h.done[n:])
+		}
+	}
 	// Now nothing works any more
+	r.h.points = 0
 	r.c.stub, r.c.dead, r.c.Tell, r.c.Run = true, "Spooler", nil, nil
 	os.RemoveAll(r.c.Folders["desktop"])
 	r.c.Now = r.c.Now.Add(time.Minute)
@@ -341,6 +368,12 @@ func TestPrint(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "00002.SPL")); string(b) != "newer" {
 		t.Error("the newer job is lost")
 	}
+	if _, err := os.Stat(filepath.Join(dir, "00002.SHD")); err == nil {
+		t.Error("the head of an old job stands before the pages of a new one")
+	}
+	if len(filesIn(dir)) != 4 { // the other job, the newer one, and the strange file
+		t.Error(filesIn(dir))
+	}
 	r.fix(t, "print", nil)
 	r.v.End()
 	<-r.ended
@@ -372,59 +405,135 @@ func TestPrint(t *testing.T) {
 // Windows ends the helper at any point of a repair, because somebody closes the
 // window. The computer is then as it was, or as it should be.
 func TestRescue(t *testing.T) {
-	for _, at := range []string{"stop Fax", "stop Spooler", "start Spooler", "start Fax"} {
+	for i, at := range []string{"stop Fax", "stop Spooler", "start Spooler", "start Fax", "stop Fax", "stop Spooler", "start Spooler", "start Fax"} {
 		r := begin(t, "sick.json")
 		job := filepath.Join(r.c.Folders["print jobs"], "00002.SPL")
 		file(t, job, "x", time.Hour, r.c.Now)
 		r.c.need, r.c.Services["Fax"] = []string{"Fax"}, "running"
-		over := make(chan bool)
-		r.c.then = func(did string) {
-			if did == at {
-				r.c.then = nil
-				r.h.rescue()
-				close(over)
-				select {} // the real program is gone now
+		name, with := "print", map[string]string(nil)
+		if i >= 4 { // the same while a repair is taken back
+			d := r.fix(t, "print", nil)
+			if _, err := os.Stat(job); err == nil {
+				t.Fatal("the job is still there")
 			}
+			name, with = "undo", map[string]string{"record": fmt.Sprint(d.Record)}
 		}
-		p, err := r.v.Plan("print", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		go p.Yes(nil)
-		<-over
+		r.closed(t, name, with, at)
 		if r.c.Services["Spooler"] != "running" || r.c.Services["Fax"] != "running" {
-			t.Error(at, r.c.Services)
+			t.Error(name, at, r.c.Services)
 		}
 		if _, err := os.Stat(job); err != nil {
-			t.Error(at, "the job is lost")
+			t.Error(name, at, "the job is lost")
 		}
 		if left, _ := filepath.Glob(filepath.Join(r.c.Folders["spool"], keptName+"*")); len(left) > 0 {
-			t.Error(at, "something stays:", left)
+			t.Error(name, at, "something stays:", left)
 		}
 	}
 	r := begin(t, "sick.json")
+	r.closed(t, "scan", map[string]string{"how": "full"}, "run MpCmdRun -Scan -ScanType 2")
+	if !slices.Contains(r.c.did, "run MpCmdRun -Scan -Cancel") {
+		t.Error("Defender goes on for hours", r.c.did)
+	}
+	r = begin(t, "sick.json")
 	const key, name = `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore`, "SystemRestorePointCreationFrequency"
 	r.c.Registry[key][name] = number(60)
+	seen := -1
+	r.closed(t, "point", nil, "tell SystemRestore CreateRestorePoint", func() { seen = r.c.Registry[key][name].number() })
+	if n := r.c.Registry[key][name].number(); n != 60 || seen != 0 {
+		t.Error("the value was not put back:", n, seen)
+	}
+}
+
+// closed closes the window right after the helper did something
+func (r *try) closed(t *testing.T, name string, with map[string]string, at string, first ...func()) {
+	t.Helper()
 	over := make(chan bool)
 	r.c.then = func(did string) {
-		if strings.Contains(did, "CreateRestorePoint") {
+		if did == at {
 			r.c.then = nil
-			if r.c.Registry[key][name].number() != 0 {
-				t.Error("the test proves nothing")
+			for _, do := range first {
+				do()
 			}
 			r.h.rescue()
 			close(over)
-			select {}
+			select {} // the real program is gone now
 		}
 	}
-	p, err := r.v.Plan("point", nil)
+	p, err := r.v.Plan(name, with)
+	if err != nil {
+		t.Fatal(name, err)
+	}
+	go p.Yes(nil)
+	select {
+	case <-over:
+	case <-time.After(5 * time.Second):
+		t.Fatal(name, "it never came to:", at)
+	}
+}
+
+// Ctrl and C during a repair: it is finished, the phone hears how it went, and
+// then the helper ends
+func TestLeaving(t *testing.T) {
+	r := begin(t, "sick.json")
+	r.c.then = func(string) { r.h.leaving.Store(true) }
+	if d := r.fix(t, "network", nil); d.State != link.Good {
+		t.Error(d)
+	}
+	select {
+	case <-r.ended:
+	case <-time.After(5 * time.Second):
+		t.Error("it goes on")
+	}
+}
+
+// The phone does not know how a repair ended. Its report must not say that
+// nothing was changed.
+func TestUnknownEnd(t *testing.T) {
+	r := begin(t, "sick.json")
+	if s := r.v.Report(); !strings.Contains(s, "Nothing on this computer was changed") {
+		t.Error(s)
+	}
+	p, err := r.v.Plan("network", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	go p.Yes(nil)
-	<-over
-	if n := r.c.Registry[key][name].number(); n != 60 {
-		t.Error("the value was not put back:", n)
+	r.c.slow = func() { r.cable.Close(); time.Sleep(100 * time.Millisecond) }
+	if _, err := p.Yes(nil); err == nil {
+		t.Error("an answer without a cable")
+	}
+	if s := r.v.Report(); strings.Contains(s, "Nothing on this computer was changed") || !strings.Contains(s, "I do not know how it ended") {
+		t.Error(s)
+	}
+	<-r.ended
+	// A plan that is too old was not begun
+	r = begin(t, "sick.json")
+	if p, err = r.v.Plan("network", nil); err != nil {
+		t.Fatal(err)
+	}
+	r.c.Now = r.c.Now.Add(time.Hour)
+	if _, err := p.Yes(nil); err == nil || !strings.Contains(r.v.Report(), "Nothing on this computer was changed") {
+		t.Error(err, r.v.Report())
+	}
+}
+
+// Each restore point can push an old one out. The plan says so, not the repair.
+func TestMostPoints(t *testing.T) {
+	r := begin(t, "sick.json")
+	for range mostPoints {
+		if d := r.fix(t, "point", nil); d.State != link.Good {
+			t.Fatal(d)
+		}
+	}
+	for _, n := range []string{"point", "files"} {
+		if _, err := r.v.Plan(n, nil); err == nil || !strings.Contains(err.Error(), "that is enough") {
+			t.Error(n, err)
+		}
+	}
+	// If Windows cannot say which points there are, an old one must not count as new
+	r = begin(t, "sick.json")
+	delete(r.c.WMI, "SystemRestore")
+	if d := r.fix(t, "files", nil); d.State != link.Bad || slices.ContainsFunc(r.c.did, func(s string) bool { return strings.Contains(s, "RestoreHealth") }) {
+		t.Error(d, r.c.did)
 	}
 }
 
@@ -579,9 +688,11 @@ func TestAutostart(t *testing.T) {
 	r.c.Registry[own]["SecurityHealth "] = text(`C:\Users\x\bad.exe`)
 	r.c.Registry[own]["Liar"] = text(`C:\Users\x\bad.exe "C:\Program Files\Scanner\scan.exe"`)
 	r.c.Registry[own]["Climber"] = text(`"C:\Program Files\Scanner\..\..\Users\x\bad.exe"`)
+	r.c.Registry[own]["Crooked"] = text(`"C:\Program Files\Scanner\/../../Users/x/bad.exe"`)
+	r.c.Registry[own]["OtherHalf"] = text(`"C:\Program Files (x86)\Second\tray.exe"`)
 	r.c.Registry[own]["RealScanner"] = text(`"C:\Program Files\Scanner\tray.exe" -min`)
-	r.c.WMI["AntiVirusProduct"] = []row{{"displayName": "Scanner", "pathToSignedProductExe": `C:\Program Files\Scanner\scan.exe`}}
-	for name, want := range map[string]bool{"SecurityHealth (bad": true, "Liar": true, "Climber": true, "RealScanner": false} {
+	r.c.WMI["AntiVirusProduct"] = []row{{"displayName": "Scanner", "pathToSignedProductExe": `C:\Program Files\Scanner\scan.exe`}, {"displayName": "Second", "pathToSignedProductExe": `%ProgramFiles(x86)%\Second\x.exe`}}
+	for name, want := range map[string]bool{"Crooked": true, "OtherHalf": false, "SecurityHealth (bad": true, "Liar": true, "Climber": true, "RealScanner": false} {
 		if _, err := r.v.Plan("autostart", map[string]string{"entry": id(name), "switch": "off"}); (err == nil) != want {
 			t.Error(name, err)
 		}

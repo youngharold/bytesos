@@ -288,6 +288,12 @@ func TestListen(t *testing.T) {
 	if _, err := Listen("not there"); err == nil {
 		t.Error("a card that is not there")
 	}
+	tried := false
+	defer func() {
+		if !tried {
+			t.Skip("no card here has an address of the right kind")
+		}
+	}()
 	all, _ := net.Interfaces()
 	for _, i := range all {
 		if i.Flags&net.FlagLoopback == 0 {
@@ -297,6 +303,7 @@ func TestListen(t *testing.T) {
 		if err != nil {
 			continue // no address of the right kind, which is what most say
 		}
+		tried = true
 		if ip := l.Addr().(*net.TCPAddr).IP; !ip.IsLinkLocalUnicast() {
 			t.Error("it listens for everybody on", ip)
 		}

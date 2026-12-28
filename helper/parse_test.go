@@ -162,6 +162,10 @@ func TestSfcLog(t *testing.T) {
 			t.Errorf("%q: %s", s, words)
 		}
 	}
+	// Windows says that something is left, but the lines about it are gone from the log
+	if state, words := sfcResult(output{Text: "Verification 100% complete.\r\nWindows Resource Protection found corrupt files but was unable to fix some of them."}, done, begin); state != link.Careful || !strings.Contains(words, "could not be repaired") {
+		t.Error(state, words)
+	}
 	// Only the end of a long log is read
 	f := filepath.Join(t.TempDir(), "CBS.log")
 	os.WriteFile(f, []byte(strings.Repeat("x", 1000)+done), 0o600)
@@ -322,7 +326,11 @@ func TestProgramOf(t *testing.T) {
 		`C:\Program Files\Example\updater.exe /quiet`:   `C:\Program Files\Example\updater.exe`,
 		`C:\Users\paul.combs\chat.exe --x`:              `C:\Users\paul.combs\chat.exe`,
 		`C:\Users\paul.combs\chat`:                      ``,
-		`%ProgramFiles%\Scanner\s.exe`:                  `c:\program files\Scanner\s.exe`,
+		`%ProgramFiles%\Scanner\s.exe`:                  `C:\Program Files\Scanner\s.exe`,
+		`"%programfiles(X86)%\Scanner\s.exe" -x`:        `C:\Program Files (x86)\Scanner\s.exe`,
+		`"C:\Program Files\Scanner\/../../x/bad.exe"`:   `C:\Program Files\Scanner\\..\..\x\bad.exe`,
+		`wscript "C:\Users\x\Anna letter.vbs"`:          `wscript`,
+		`powershell -File C:\Users\x\Anna.ps1`:          `powershell`,
 		`rundll32.exe C:\x.dll,Start`:                   `rundll32.exe`,
 		``:                                              ``,
 		`"`:                                             ``,
@@ -350,6 +358,11 @@ func TestWarnings(t *testing.T) {
 	s := c.WMI["MSFT_MpComputerStatus"][0]
 	s["QuickScanAge"], s["AntivirusSignatureAge"] = int64(-1), int64(-1)
 	if f := h.lookVirus(t.Context()); f.State != link.Careful || !has(f.Lines, "no list of viruses", "not searched") {
+		t.Error(f)
+	}
+	// Nobody has asked the other scanner what it has found
+	s["AntivirusEnabled"], c.WMI["AntiVirusProduct"], c.WMI["MSFT_MpThreatDetection"] = false, []row{{"displayName": "Scanner"}}, []row{}
+	if f := h.lookVirus(t.Context()); !has(f.Lines, "Another virus scanner is in charge: Scanner") || has(f.Lines, "found nothing") {
 		t.Error(f)
 	}
 }
