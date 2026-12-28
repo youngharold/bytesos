@@ -3,11 +3,11 @@
 # Build out/kernel.efi for a computer with a 64-bit x86 processor, with UEFI or an old BIOS.
 # Needs clang, or GCC for that processor, and python3.
 # TRY=1 makes the version for the plug: the log is on the screen as well, it runs 60 seconds.
-# For tests: FAULT=1 to 4 does something forbidden after a second, HARM=1 lets harmful
+# For tests: FAULT=1 to 4 does something forbidden after a second, 5 hangs at the start, HARM=1 lets harmful
 # programs try, PRESS=4 presses the button after a second and lets it go in second 4, STRESS=1
 # gives each program only 50 microseconds at a time, SECONDS_=n runs n seconds instead of 5,
 # FIVE=1 begins with a map of five levels when it starts from an old BIOS, BARE=1 does not find
-# the tables of the firmware.
+# the tables of the firmware, DEAF=1 loses its alarm.
 # OUT=folder/out puts everything there, so that several versions can be built side by side.
 set -eu; cd "$(dirname "$0")"; o=${OUT:-out}; mkdir -p "$o"
 cc=${CC:-}; [ -n "$cc" ] || { clang --version >/dev/null 2>&1 && cc="clang -target x86_64-unknown-none-elf -fdirect-access-external-data" || cc=gcc; }
@@ -19,7 +19,7 @@ seconds=${SECONDS_:-5}; [ -z "${TRY:-}" ] || seconds=${SECONDS_:-60}
 parts=()
 for f in *.S *.c ../core/{check.c,translate-x86-64.c,run.c,first.c,words.c,files.S}; do
     n=${f##*/}; parts+=("$o/${n%.*}.o")
-    $cc -c -DFAULT="${FAULT:-0}" -DSECONDS="$seconds" ${TRY:+-DTRY} ${FIVE:+-DFIVE} ${BARE:+-DBARE} ${HARM:+-DHARM} ${PRESS:+-DPRESS=$PRESS} ${STRESS:+-DPIECE=50} -std=gnu11 -O2 -Wall -Wextra -Werror \
+    $cc -c -DFAULT="${FAULT:-0}" -DSECONDS="$seconds" ${TRY:+-DTRY} ${FIVE:+-DFIVE} ${BARE:+-DBARE} ${DEAF:+-DDEAF} ${HARM:+-DHARM} ${PRESS:+-DPRESS=$PRESS} ${STRESS:+-DPIECE=50} -std=gnu11 -O2 -Wall -Wextra -Werror \
         -ffreestanding -fpie -fno-stack-protector -fno-asynchronous-unwind-tables -fno-builtin -mno-red-zone -mgeneral-regs-only \
         -I. -Wa,-I"$o" -o "$o/${n%.*}.o" "$f"
 done

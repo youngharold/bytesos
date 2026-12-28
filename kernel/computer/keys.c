@@ -8,14 +8,14 @@
 static u32 there, mouse, called, missed, silent, put, taken;
 static u16 ring[64];
 
-static int ready(u32 bit, u32 value)            // wait 50 ms at most
+static int ready(u32 bit, u32 value)            // wait 50 ms at most. A BIOS that only imitates the chip can be slow
 {
-        for (u32 i = 0; i < 50000; i++) {
+        for (u64 end = now_us() + 50000;;) {
                 if ((in(ASK) & bit) == value)
                         return 1;
-                in(0x80);                       // about a microsecond
+                if (now_us() > end)
+                        return 0;
         }
-        return 0;
 }
 
 static void tell(u16 port, u8 v) { ready(2, 0); out(port, v); }
@@ -83,7 +83,8 @@ int keys_look(int x, int y)
 {
         static u8 part[3];
         static u32 parts, down, held;
-        static int mx, my;
+        static int mx = -1, my;
+        static u64 last;
         u32 before = put;
         take();
         if (put != before && !called && !silent && ++missed == 3) {
@@ -104,20 +105,22 @@ int keys_look(int x, int y)
                         }
                         continue;
                 }
-                if (!parts && !(v & 8))         // the first byte has this bit always
+                u64 t = now_us();
+                if (t - last > 100000)          // the rest of a message comes at once. If not, a byte was lost
+                        parts = 0;
+                last = t;
+                if (!parts && (v & 0xc8) != 8)  // the first byte always has this bit, and no answer of the chip fits
                         continue;
                 part[parts++] = v;
                 if (parts < 3)
                         continue;
                 parts = 0;
-                if (!mx && !my) {
+                if (mx < 0) {
                         mx = screen.wide / 2;
                         my = screen.high / 2;
                 }
-                if (!(part[0] & 0xc0)) {                // else it moved too far to count
-                        mx += part[1] - (part[0] << 4 & 0x100);
-                        my -= part[2] - (part[0] << 3 & 0x100);
-                }
+                mx += part[1] - (part[0] << 4 & 0x100);
+                my -= part[2] - (part[0] << 3 & 0x100);
                 mx = mx < 0 ? 0 : mx >= (int)screen.wide ? (int)screen.wide - 1 : mx;
                 my = my < 0 ? 0 : my >= (int)screen.high ? (int)screen.high - 1 : my;
                 arrow(mx, my);

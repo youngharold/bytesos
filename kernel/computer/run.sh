@@ -30,5 +30,5 @@ open(\"$d/disk\", \"wb\").write(b + core + bytes(2047 * 512 - len(core)) + part)
             IFS=,; for k in $keys; do [ "$k" != picture ] || { k="screendump /o/$n.ppm"; sleep 0.5; }; echo "$k"; sleep 0.3; done
         else sleep $at; echo "screendump /o/$n.ppm"; fi; sleep $most) >$d/in &
     nice timeout $most qemu-system-x86_64 -machine q35 -cpu $model -smp $cores -m $memory -nic none -display none $firmware $extra \
-        -drive format=raw,file=$d/disk -serial file:/o/$n.txt -monitor stdio -no-reboot <$d/in >/dev/null || true'
+        -drive format=raw,file=$d/disk -serial file:/o/$n.txt -monitor stdio -no-reboot <$d/in >/dev/null && echo "QEMU has ended by itself" >>/o/$n.txt || true'
 tr -d "\r" <"$o/$n.txt" | sed -n "/Bytes Kernel/,\$p"

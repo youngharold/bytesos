@@ -52,7 +52,8 @@ mkdir -p "$w/files/EFI/BOOT" "$w/files/EFI/debian"
 cp "$pc/usr/lib/shim/shimx64.efi.signed" "$w/files/EFI/BOOT/BOOTX64.EFI"
 cp "$pc/usr/lib/shim/mmx64.efi.signed" "$w/files/EFI/BOOT/mmx64.efi"
 cp "$pc/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed" "$w/files/EFI/BOOT/grubx64.efi"
-# The menu has two entries, but nobody sees it and nothing waits: BytesOS starts at once. Only
+# The menu has two entries, but nobody sees it unless one fails, and nothing waits: BytesOS
+# starts at once. Only
 # a B that was tapped before chooses the second one, the first try of our own kernel, see
 # docs/kernel.md. An Esc that is left from the start menu of the computer would show the menu
 # and wait for ever, so Esc means BytesOS as well.
@@ -83,6 +84,9 @@ else
             set gfxpayload=1024x768x32,1024x768x24,1024x768x16,800x600x32,800x600x24,800x600x16,640x480x32,640x480x24,640x480x16,auto
             linux /plug/bytes-kernel
         fi
+        boot
+        sleep 10    # it could not start here
+        reboot
     }
 fi
 CFG
@@ -114,7 +118,7 @@ search --no-floppy --fs-uuid --set=root 4279-5465
 configfile /EFI/debian/grub.cfg
 CFG
 grub-mkimage -O i386-pc -d "$pc/usr/lib/grub/i386-pc" -p /EFI/debian -c "$w/early.cfg" -o "$w/core" \
-    biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm test sleep
+    biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm test sleep reboot
 python3 - "$w" "$pc/usr/lib/grub/i386-pc/boot.img" <<'PY'
 import struct, sys
 w, boot = sys.argv[1:]

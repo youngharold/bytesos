@@ -69,7 +69,7 @@ void tables_read(const u8 *first, u64 end)
                         computer.clock = AT(t, 76, u32);
                         if (all >= 220 && t[208] == 1 && AT(t, 212, u64))
                                 computer.clock = AT(t, 212, u64);
-                        computer.clock_mask = AT(t, 112, u32) >> 8 & 1 ? ~0U : 0xffffff;
+                        computer.clock_mask = 0xffffff;         // some say 32 bits and have 24, and 24 are enough
                 }
         }
         print("tables       "); print(list ? "found" : "NONE");

@@ -3,11 +3,12 @@
 # tap B: "Bytes Kernel (first try)". It has to start, one key presses the button of its
 # program, Esc ends it. With Secure Boot it must say why it cannot start, and BytesOS starts.
 # The last one taps Esc instead, as many start menus want it: BytesOS has to start at once.
-# Their disks must be the same afterwards, to the last bit. plug-test.sh tests the other entry.
+# On a screen without memory of its own ("blind") the kernel gives up, and the computer starts
+# again by itself. Their disks must be the same afterwards, to the last bit. plug-test.sh tests the other entry.
 set -eu
 cd "$(dirname "$0")/.."
 [ -e /pc ] || exec docker run --rm --network none --cpus "${CPUS:-3}" -v "$PWD:/w" "${PLUG_BUILDER:-bytesos-plug:1}" bash /w/tools/first-try-test.sh "$@"
-[ $# -gt 0 ] || set -- old new secure esc
+[ $# -gt 0 ] || set -- old new secure esc blind
 mkdir -p /w/build/plug/try; exec python3 - "$@" <<'PY'
 import concurrent.futures, hashlib, os, random, re, shutil, socket, subprocess, sys, tempfile, time
 w = tempfile.mkdtemp(); o = "/w/build/plug/try"
@@ -19,13 +20,13 @@ def one(n):
     r = random.Random(n)
     for disk in ("sata", "nvme"): open(f"{d}/{disk}", "wb").write(r.randbytes(32 << 20))
     sums = lambda: [hashlib.file_digest(open(f"{d}/{x}", "rb"), "sha256").hexdigest() for x in ("sata", "nvme", "plug")]
-    before = sums(); log = f"{o}/{n}.log"; open(log, "w").close(); kind = {"new": "", "secure": ".ms"}.get(n); f = "/usr/share/OVMF/OVMF_"
+    before = sums(); log = f"{o}/{n}.log"; open(log, "w").close(); kind = {"new": "", "blind": "", "secure": ".ms"}.get(n); f = "/usr/share/OVMF/OVMF_"
     firmware = []
     if kind is not None:
         shutil.copy(f"{f}VARS_4M{kind}.fd", f"{d}/v")
         firmware = ["-drive", f"if=pflash,format=raw,readonly=on,file={f}CODE_4M{kind}.fd", "-drive", f"if=pflash,format=raw,file={d}/v"]
         if kind: firmware += ["-global", "driver=cfi.pflash01,property=secure,value=on"]
-    q = subprocess.Popen(["qemu-system-x86_64", "-machine", "q35,smm=on", "-accel", "tcg,thread=multi", "-smp", "2", "-m", "512", "-display", "none", "-vga", "std", "-nic", "none", "-no-reboot",
+    q = subprocess.Popen(["qemu-system-x86_64", "-machine", "q35,smm=on", "-accel", "tcg,thread=multi", "-smp", "2", "-m", "512", "-display", "none", *(["-vga", "none", "-device", "virtio-gpu-pci"] if n == "blind" else ["-vga", "std"]), "-nic", "none", "-no-reboot",
         "-device", "qemu-xhci", "-drive", f"if=none,id=plug,format=raw,file={d}/plug", "-device", "usb-storage,drive=plug,bootindex=1,removable=on",
         "-drive", f"if=none,id=s,format=raw,file={d}/sata", "-device", "ich9-ahci,id=ah", "-device", "ide-hd,drive=s,bus=ah.0",
         "-drive", f"if=none,id=v,format=raw,file={d}/nvme", "-device", "nvme,drive=v,serial=N1", "-serial", f"file:{log}", "-monitor", f"unix:{d}/mon,server,nowait", *firmware], stderr=open(f"{o}/{n}.qemu", "w"))
@@ -52,6 +53,11 @@ def one(n):
     if n == "esc":
         if "REPORT" not in text(): bad.append("BytesOS does not start")
         q.terminate(); t = time.time() - start
+    elif n == "blind":
+        if not until("kind of dots 3", 10): bad.append("not the screen this test is for")
+        try: q.wait(40)
+        except subprocess.TimeoutExpired: bad.append("it does not end"); q.kill()
+        t = time.time() - start
     elif n == "secure":
         dots(); shutil.copy(f"{d}/p", f"{o}/{n}.ppm")
         if not re.search(done, text()): bad.append("it does not say why")
@@ -75,6 +81,6 @@ wrong = 0
 with concurrent.futures.ThreadPoolExecutor(2) as pool:
     for n, bad, t in pool.map(one, sys.argv[1:]):
         wrong |= bool(bad)
-        print("WRONG" if bad else "right", f"{n}:", ", ".join(bad) or ("says that it cannot start with Secure Boot, BytesOS starts" if n == "secure" else f"BytesOS starts, {t:.0f} s" if n == "esc" else f"the first try ran, button and Esc work, {t:.0f} s after the start") + ", the disks are the same")
+        print("WRONG" if bad else "right", f"{n}:", ", ".join(bad) or ("says that it cannot start with Secure Boot, BytesOS starts" if n == "secure" else f"BytesOS starts, {t:.0f} s" if n == "esc" else f"cannot use this screen, restart after {t:.0f} s" if n == "blind" else f"the first try ran, button and Esc work, {t:.0f} s after the start") + ", the disks are the same")
 sys.exit(wrong)
 PY

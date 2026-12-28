@@ -23,7 +23,7 @@ static u32 row, column, rows, columns;
 static void keep(char c)
 {
         if (column == (columns ? columns : 78) || c == '\n') {
-                column = 0;
+                column = c == '\n' ? 0 : 2;             // a line that goes on does not look like a new one
                 if (++row == (rows ? rows : 64)) {
                         row--;
                         for (u32 r = 0; r < row; r++)           // everything goes up by one

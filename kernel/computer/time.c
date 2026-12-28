@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Time and sleep. Nothing ticks: we set the alarm of the processor, if there is one to set,
-// and halt. The kernel is never interrupted in its work, only while it rests.
+// and halt. The kernel is never interrupted in its work, only while it rests. A processor that
+// does not promise that its alarm goes on while it halts does not halt: it could sleep for ever.
 #include "pc.h"
 
 static u64 began, in_us, alarm_speed;           // in_us: microseconds for a tick, times 2^64
 static u32 other;                               // the clock of the firmware (ACPI), when the processor's own is not even
 static u32 with_msr;                            // how to reach the alarm chip of the processor
 static u8 *chip;
-static u32 in_time;
+static volatile u32 in_time;
+static u32 steady;                              // the alarm goes on in every kind of sleep
 u64 rests, asleep, latest, strays;
 
 static u32 look(u32 reg) { return with_msr ? msr(0x800 + reg / 16) : *(volatile u32 *)(chip + reg); }
@@ -90,7 +92,7 @@ void time_on(u64 ticks)                         // so many of our clock in 50 ms
         out(0xa1, 0xff);
         stay_awake();
         u32 even = cpuid(0x80000000).a >= 0x80000007 && cpuid(0x80000007).d >> 8 & 1;
-        if ((!even || !ticks) && computer.clock && other_runs()) {
+        if ((!even || ticks <= 50000) && computer.clock && other_runs()) {
                 other = computer.clock;
                 in_us = divide(1000000, 3579545);       // it counts so many times in a second, on every computer
         } else if (ticks > 50000) {
@@ -105,8 +107,9 @@ void time_on(u64 ticks)                         // so many of our clock in 50 ms
         chip = (u8 *)(msr(0x1b) & 0xffffffffff000);
         set(0x80, 0xe0);                        // nothing below 0xf0, so no part that the firmware left on can disturb us
         set(0xf0, 0x100 | STRAY);
-        for (u32 r = 0x330; r <= 0x370; r += 0x10)
-                set(r, 1 << 16);
+        for (u32 r = 0x330; r <= 0x370; r += 0x10)      // silent, but not the heat alarm of the BIOS, which
+                if (r != 0x330 || (look(r) >> 8 & 7) != 2)      // some laptops have there
+                        set(r, 1 << 16);
         set(0x3e0, 0xb);
         set(0x320, 1 << 16 | ALARM);
         set(0x380, ~0U);                        // how fast does it count?
@@ -120,7 +123,7 @@ void time_on(u64 ticks)                         // so many of our clock in 50 ms
         if (alarm_speed)
                 alarm(now_us() + 1000);
         asm volatile("sti");
-        for (from = now_us(); alarm_speed && !*(volatile u32 *)&in_time && now_us() < from + 100000;)
+        for (from = now_us(); alarm_speed && !in_time && now_us() < from + 100000;)
                 asm volatile("pause");
         asm volatile("cli");
         if (!in_time) {
@@ -129,7 +132,12 @@ void time_on(u64 ticks)                         // so many of our clock in 50 ms
         }
         print("clock        "); decimal(ticks / 50000); print(" MHz, "); print(even ? "even" : "NOT EVEN");
         print(other ? ", we use the one of the firmware\n" : ", we use it\n");
-        print("alarm        "); decimal(alarm_speed / 1024); print(" MHz, steady "); decimal(cpuid(0).a >= 6 && cpuid(6).a >> 2 & 1); line();
+        steady = cpuid(0).a >= 6 && cpuid(6).a >> 2 & 1;
+        print("alarm        "); decimal(alarm_speed / 1024); print(steady ? " MHz, steady\n" : " MHz, NOT STEADY, we wait awake\n");
+#ifdef DEAF                                     // for tests: from now on it never calls
+        set(0x320, 1 << 16 | ALARM);
+        steady = 0;
+#endif
 }
 
 void alarm(u64 at)
@@ -161,6 +169,13 @@ void rest(u64 until)
         rests++;
         in_time = 0;
         alarm(until);
+        if (!steady) {                          // here the end needs no interrupt at all
+                asm volatile("sti");
+                while (!in_time && !keys_wait() && now_us() < until)
+                        asm volatile("pause" ::: "memory");
+                asm volatile("cli");
+                return;
+        }
         asm volatile("sti; hlt; cli" ::: "memory");     // nothing can come between the first two
         u64 t = now_us();
         asleep += t - from;

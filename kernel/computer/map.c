@@ -114,11 +114,11 @@ void map_on(void)
         cr4 = (cr4 & (1 << 6 | 1 << 12 | 1 << 13)) | 1 << 5;            // errors of the machine are told, as before
         cr4 |= 1 << 2;                                                  // the clock is for us only
         cr4 |= (more.c >> 2 & 1) << 11;                                 // a program cannot ask where our tables are
-        cr4 |= (more.b >> 7 & 1) << 20 | (more.b >> 20 & 1) << 21;      // we never run or read a page of a program
         cr0 |= 1 << 16 | 1 << 2 | 1 << 3;                               // "only read" counts for us, too. No numbers
         asm volatile("mov %0, %%cr4" :: "r"(cr4) : "memory");           // with a point. First without "always", so that
         asm volatile("mov %0, %%cr3" :: "r"(map_of_kernel) : "memory"); // nothing of the old map is remembered
-        cr4 |= 1 << 7;
+        cr4 |= (more.b >> 7 & 1) << 20 | (more.b >> 20 & 1) << 21;      // we never run or read a page of a program.
+        cr4 |= 1 << 7;                                  // Not before, on the firmware's map we may stand on one
         asm volatile("mov %0, %%cr4" :: "r"(cr4) : "memory");
         asm volatile("mov %0, %%cr0" :: "r"(cr0) : "memory");
         print("walls        "); hex(cr4); line();

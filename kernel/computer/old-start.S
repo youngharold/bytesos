@@ -81,7 +81,8 @@ old_start:
         int3
 
         .code64
-4:      mov     $0x10, %eax
+4:      mov     %esp, %esp                      // the upper half was not defined
+        mov     $0x10, %eax
         mov     %eax, %ds
         mov     %eax, %es
         mov     %eax, %ss

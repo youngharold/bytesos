@@ -9,7 +9,7 @@ You need clang, or GCC on a computer with such a processor, and python3. For the
 
 1. `PRESS=4 ./build.sh` makes `out/kernel.efi`, about 1.5 MB, almost all of it the logo. The same file starts both ways.
 2. `./run.sh` starts it by UEFI, `OLD=1 ./run.sh` by an old BIOS. The log is `out/run.txt`. With `PICTURE_AT=6` the screen after 6 seconds is `out/run.ppm`. `KEYS="sendkey spc"` types on its keyboard.
-3. `./test.sh` does everything at once in about a minute: 95 checks in 23 virtual computers.
+3. `./test.sh` does everything at once in about a minute: 102 checks in 24 virtual computers.
 
 There is no linker for this processor on many machines, so [efi.py](efi.py) puts the compiled parts together, 99 lines.
 
@@ -29,11 +29,20 @@ There is no linker for this processor on many machines, so [efi.py](efi.py) puts
 | | |
 | --- | --- |
 | Clock | many processors before about 2008 change the speed of their clock, or do not promise that it is even. Then we use the clock of the firmware (ACPI, 3.58 MHz) |
+| Alarm | the alarm of many old processors may stop while they halt. Where the processor does not promise that it goes on, we do not halt and wait awake. That costs energy, but it always ends |
 | Map with five levels | when the firmware uses one, we keep the five levels. Tried with a start of our own that switches them on, because the virtual firmware uses four |
 | Processor cannot mark data | then "nothing in here is ever run" does not count. The check of the programs is the first wall, it does not need that |
 | Screen | from 640 x 400 on, 2, 3 or 4 bytes for a dot. The logo gets smaller, the button moves up |
 | Memory | tried with 64 MB (old BIOS) and 128 MB (UEFI) |
 | More processors | they are counted. We use one, the others keep sleeping |
+
+## It always ends
+A computer that hangs needs somebody at its power button, so there is always something that ends it:
+
+- While the firmware is still there, its own watchdog starts the computer again after 60 seconds.
+- From an old BIOS, before our tables stand, any fault starts it again.
+- From then on a fault writes its report, and the computer starts again. In the version for the plug it leaves 10 to 40 seconds to read it.
+- At the start the alarm must call once, otherwise we stop there. Every wait for a chip has a limit in time.
 
 ## How it differs from the phone
 | | |
@@ -50,6 +59,6 @@ There is no linker for this processor on many machines, so [efi.py](efi.py) puts
 - Only one processor is used. Starting the others comes later.
 - USB keyboards and mice.
 - No numbers for speed or power: a virtual computer cannot give them.
-- Some AMD processors of 2006 to 2010 stop their alarm in a deep halt if the BIOS asked for it. We switch that off, but no virtual computer can show it, so this is not tried.
+- Sleep on processors without a steady alarm. Most of them could halt safely. We will allow it when we have measured it on real ones.
 
 **Where the facts come from:** the UEFI and ACPI specifications, the boot protocol in the documentation of Linux, the manuals of Intel and AMD for the processor, Intel's data sheets for the interrupt chip (82093AA) and the timer (8254), IBM's description of the keyboard chip. They were tried in virtual computers, not yet on real hardware.

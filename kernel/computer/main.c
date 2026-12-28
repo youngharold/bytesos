@@ -11,6 +11,7 @@ typedef CALL u64 find(void *name, void *, void **);             // functions of 
 typedef CALL u64 stall(u64 microseconds);
 typedef CALL u64 memory_list(u64 *size, void *, u64 *key, u64 *each, u32 *version);
 typedef CALL u64 leave(void *me, u64 key);
+typedef CALL u64 watch(u64 seconds, u64 code, u64 size, void *);
 #define NOT_HERE (1UL << 63 | 3)                 // the firmware may start something else then
 #define PART(of, at, type) (*(type *)((u8 *)(of) + (at)))       // places as the UEFI specification gives them
 
@@ -30,7 +31,7 @@ static void kernel(void)
 #endif
 
         u64 from = now_us(), next = from, before = asleep;
-        for (u32 second = 0; second < SECONDS && !over;) {
+        for (u32 second = 0; second <= SECONDS && !over;) {
                 if (now_us() >= next) {
                         next += 1000000;
                         second++;
@@ -106,8 +107,11 @@ CALL u64 efi_main(void *me, void *system)
         void *boot = PART(system, 96, void *), *gop = 0;
         struct { u32 a; u16 b, c; u8 d[8]; } name = { 0x9042a9de, 0x23dc, 0x4a38, { 0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a } };
         came("UEFI");
+        watch *watchdog = PART(boot, 256, watch *);     // if we hang while the firmware is there, it starts again.
+        watchdog(FAULT == 5 ? 5 : 60, 0x10000, 0, 0);   // It ends when we send the firmware away
         if (PART(boot, 320, find *)(&name, 0, &gop) || !gop) {
                 print("NO SCREEN\n");
+                watchdog(0, 0x10000, 0, 0);
                 return NOT_HERE;
         }
         void *mode = PART(gop, 24, void *), *what = PART(mode, 8, void *);
@@ -115,8 +119,13 @@ CALL u64 efi_main(void *me, void *system)
         screen = (struct screen){ .at = PART(mode, 24, u8 *), .wide = PART(what, 4, u32), .high = PART(what, 8, u32),
                 .line = dots * 4, .bytes = 4, .place = { kind ? 16 : 0, 8, kind ? 0 : 16 }, .bits = { 8, 8, 8 } };
         print("kind of dots "); decimal(kind); line();
-        if (kind > 1 || !screen_on())                   // not one of the two usual ones, or not in the memory
+        if (kind > 1 || !screen_on()) {                 // not one of the two usual ones, or not in the memory
+                watchdog(0, 0x10000, 0, 0);
                 return NOT_HERE;
+        }
+#if FAULT == 5
+        for (;;) asm volatile("pause");
+#endif
         tables_read(acpi(system), ~0UL);
 
         u64 ticks = now(), no = 1;
