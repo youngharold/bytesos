@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+//go:build !linux
+
+package main
+
+import (
+	"errors"
+	"os"
+)
+
+// Elsewhere this program only draws pictures, for tests.
+type panel struct{ w, h int }
+
+var errNotHere = errors.New("this runs on Linux only")
+
+func openPanel(dev, tty string) (*panel, error)      { return nil, errNotHere }
+func (p *panel) show(pix []uint32) error             { return errNotHere }
+func (p *panel) close()                              {}
+func openTouch(w, h int) (*os.File, *fingers, error) { return nil, nil, errNotHere }

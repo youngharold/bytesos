@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+// start is the start screen of BytesOS: it shows what the house and this
+// device are doing, and what a finger can do about it. It draws by itself,
+// needs no other software, and sleeps when nothing changes.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"time"
+	_ "time/tzdata"
+)
+
+type Config struct {
+	Name  string `json:"name"`
+	Zone  string `json:"zone"`
+	Turn  string `json:"turn"`  // where the device's own top points: left, right, up
+	House string `json:"house"` // address of the watcher's status.json
+	Rest  int    `json:"rest"`  // seconds without a finger until the screen rests
+	Agent *Agent `json:"agent"`
+}
+
+func readConfig(file string) (Config, error) {
+	c := Config{Name: "BytesOS", Zone: "UTC", Turn: "left", House: "http://127.0.0.1/status.json", Rest: 120}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		return c, err
+	}
+	if a := c.Agent; a != nil {
+		if a.URL == "" || a.Model == "" {
+			return c, fmt.Errorf("the agent needs a url and a model")
+		}
+		if a.Name == "" {
+			a.Name = "another computer"
+		}
+		if len(a.Questions) == 0 {
+			a.Questions = []string{"Is everything all right?", "What happened lately?", "What should I look at first?"}
+		}
+		a.Questions = a.Questions[:min(4, len(a.Questions))]
+	}
+	return c, nil
+}
+
+func turnOf(s string) int {
+	return map[string]int{"left": topLeft, "right": topRight}[s]
+}
+
+func main() {
+	log.SetFlags(0)
+	file := flag.String("config", "", "configuration file")
+	dev := flag.String("panel", "/dev/fb0", "the screen")
+	tty := flag.String("tty", "/dev/tty1", "text screen to keep quiet")
+	flag.Parse()
+	conf, err := readConfig(*file)
+	if err != nil {
+		log.Fatal("configuration: ", err)
+	}
+	zone, err := time.LoadLocation(conf.Zone)
+	if err != nil {
+		log.Fatal(err)
+	}
+	time.Local = zone
+	p, err := openPanel(*dev, *tty)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer p.close()
+	c, err := newCanvas(p.w, p.h, turnOf(conf.Turn))
+	if err != nil {
+		log.Fatal(err)
+	}
+	touches := make(chan finger, 64)
+	if f, r, err := openTouch(p.w, p.h); err != nil {
+		log.Print(err)
+	} else {
+		go func() {
+			b := make([]byte, 64*eventSize)
+			for {
+				n, err := f.Read(b)
+				if err != nil {
+					log.Print("touch: ", err)
+					return
+				}
+				for _, t := range r.read(b[:n]) {
+					touches <- t
+				}
+			}
+		}()
+	}
+	log.Printf("screen %dx%d, turned %s", p.w, p.h, conf.Turn)
+	run(conf, p, c, touches)
+}
+
+type news struct {
+	house *House
+	err   error
+}
+
+type reply struct {
+	text string
+	err  error
+}
+
+func run(conf Config, p *panel, c *canvas, touches <-chan finger) {
+	s := &Screen{conf: conf, now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
+	house, answers := make(chan news, 1), make(chan reply, 1)
+	asking := false
+	look := func() {
+		if !asking {
+			asking = true
+			go func() { h, err := askHouse(conf.House); house <- news{h, err} }()
+		}
+	}
+	show := func() {
+		s.now = time.Now()
+		from := time.Now()
+		s.draw(c)
+		drawn := time.Now()
+		if err := p.show(c.pix); err != nil {
+			log.Fatal("screen: ", err)
+		}
+		if d := time.Since(from); d > 300*time.Millisecond {
+			log.Printf("slow picture: %d ms to draw, %d ms to send", drawn.Sub(from).Milliseconds(), time.Since(drawn).Milliseconds())
+		}
+	}
+	last := time.Now() // when a finger was last here
+	var g gesture
+	skip := false // the touch that wakes the screen does nothing else
+	look()
+	show()
+	for {
+		now := time.Now()
+		// Wake up on the full minute for the clock, more often while somebody
+		// is here, and every second only while the agent thinks
+		wait := now.Truncate(time.Minute).Add(time.Minute + 20*time.Millisecond).Sub(now)
+		if !s.resting {
+			wait = min(wait, 15*time.Second)
+			wait = min(wait, max(time.Millisecond, time.Until(last.Add(time.Duration(conf.Rest)*time.Second))))
+		}
+		if !s.asking.IsZero() {
+			wait = min(wait, time.Second)
+		}
+		select {
+		case t := <-touches:
+			x, y := c.seen(t.x, t.y)
+			last = time.Now()
+			if t.kind == "down" {
+				skip = s.resting
+				if skip {
+					s.resting = false
+					s.own = readOwn("/")
+					look()
+					show()
+				}
+			}
+			what := g.take(t.kind, x, y)
+			if skip {
+				continue
+			}
+			switch what {
+			case "press":
+				for _, a := range s.places {
+					if a.has(x, y) {
+						s.pressed = &rect{a.x, a.y, a.w, a.h}
+					}
+				}
+			case "let go":
+				s.pressed = nil
+			case "back":
+				s.pressed = nil
+				s.back()
+			case "click":
+				s.pressed = nil
+				for i := len(s.places) - 1; i >= 0; i-- {
+					if a := s.places[i]; a.has(g.x0, g.y0) {
+						a.do(s)
+						break
+					}
+				}
+				look()
+			default:
+				continue
+			}
+			select {
+			case q := <-s.question:
+				go func(h *House, o Own) {
+					ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
+					defer stop()
+					t, err := conf.Agent.ask(ctx, q, h, o)
+					answers <- reply{t, err}
+				}(s.house, s.own)
+			default:
+			}
+			show()
+		case n := <-house:
+			asking = false
+			if n.err != nil {
+				s.trouble = "No news from the watcher"
+				log.Print(n.err)
+			} else {
+				s.house, s.trouble = n.house, ""
+			}
+			show()
+		case a := <-answers:
+			s.asking = time.Time{}
+			s.answer, s.badly = plain.Replace(a.text), a.err != nil
+			if a.err != nil {
+				s.answer = "The model at home does not answer"
+				log.Print(a.err)
+			}
+			last = time.Now()
+			show()
+		case <-time.After(wait):
+			if !s.resting && time.Since(last) >= time.Duration(conf.Rest)*time.Second && s.asking.IsZero() {
+				s.resting = true
+				s.way = s.way[:1]
+			}
+			s.own = readOwn("/")
+			look()
+			show()
+		}
+	}
+}

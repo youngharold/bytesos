@@ -1,0 +1,27 @@
+# The start screen
+
+One program without other libraries. It draws straight to the screen, reads the finger from the kernel, and needs no desktop, no browser and no graphics chip.
+
+<img src="../docs/start.png" alt="Sample of the start screen: a large clock, All 37 work, and on the right At home, Websites, This device and Ask" width="640">
+
+- **It draws only what has changed.** Lines of the screen that stay the same are not sent again. When nobody is there it wakes up once a minute, for the clock.
+- **Black costs no power** on an OLED screen, so the background is black. Everything moves by a few points now and then, so that nothing burns in. After two minutes without a finger only a dark clock is left.
+- **A tap is a click.** A long way to the right goes back, and so does the upper left corner.
+- **It knows nothing about one certain device.** Size and direction of the screen, the touch sensor, battery and heat are found out at the start.
+
+## What it shows
+- The board of the [watcher](https://github.com/youngharold/second-shift/tree/main/watcher): groups, each check, what happened.
+- The device itself: battery, power, heat, memory.
+- **Ask:** a question goes to a language model on another computer at home, together with the board. The answer comes back in words. The agent can only look. Text on the board is given to it as data, not as orders.
+
+## Try it
+```
+tools/build-start.sh                  # out/start for a 64-bit ARM device
+start -config example.json
+```
+It needs a screen at `/dev/fb0` with 32 bits per point. `turn` says where the device's own top points: `left`, `right` or `up`. Leave `agent` out if there is no model. Any program that offers the usual `/v1/chat/completions` will do.
+
+Pictures of all pages, without a device:
+```
+cd start && PICTURES=/tmp go test ./...
+```

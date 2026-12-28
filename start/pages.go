@@ -1,0 +1,524 @@
+// SPDX-License-Identifier: GPL-2.0-only
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+var (
+	white  = rgb{236, 239, 243}
+	grey   = rgb{140, 149, 162}
+	faint  = rgb{38, 42, 49}
+	press  = rgb{30, 26, 46}
+	accent = rgb{167, 139, 250} // the dark purple of the name, light enough to read on black
+	deep   = rgb{76, 29, 149}
+	paint  = map[string]rgb{
+		"ok": {62, 207, 142}, "slow": {245, 183, 73}, "cert": {245, 183, 73},
+		"down": {255, 105, 105}, "new": {140, 149, 162},
+	}
+)
+
+const margin = 100
+
+// place is a part of the screen that does something when it is touched.
+type place struct {
+	rect
+	do func(*Screen)
+}
+
+type visit struct {
+	page  string // home, group, check, device, log, ask
+	group string
+	check string
+	shift int // the first line to show
+}
+
+// Screen is everything the start screen knows. One goroutine owns it.
+type Screen struct {
+	conf    Config
+	now     time.Time
+	house   *House
+	trouble string // why there is no news from the watcher
+	own     Own
+	way     []visit // the last one is on the screen
+	places  []place
+	pressed *rect
+	resting bool
+
+	asked    string
+	asking   time.Time // since when, zero when it is not
+	answer   string
+	badly    bool // the answer is an error
+	question chan string
+}
+
+func (s *Screen) at() *visit { return &s.way[len(s.way)-1] }
+
+func (s *Screen) open(v visit) { s.way = append(s.way, v) }
+
+func (s *Screen) back() {
+	if len(s.way) > 1 {
+		s.way = s.way[:len(s.way)-1]
+	}
+}
+
+// draw makes the whole picture and notes what can be touched.
+func (s *Screen) draw(c *canvas) {
+	c.clear()
+	s.places = nil
+	m := s.now.Hour()*60 + s.now.Minute()
+	c.dx, c.dy, c.dim = m%7*6-18, m/7%7*6-18, 1
+	if h := s.now.Hour(); h >= 22 || h < 7 {
+		c.dim = .65
+	}
+	if s.resting {
+		s.rest(c, m)
+		return
+	}
+	switch v := s.at(); v.page {
+	case "group":
+		s.group(c, v)
+	case "check":
+		s.check(c, v)
+	case "device":
+		s.device(c)
+	case "log":
+		s.log(c, v)
+	case "ask":
+		s.ask(c)
+	default:
+		s.home(c)
+	}
+}
+
+// touchable must be called before its content is drawn, because the mark for a
+// pressed place lies under it.
+func (s *Screen) touchable(c *canvas, r rect, do func(*Screen)) {
+	s.places = append(s.places, place{r, do})
+	if s.pressed != nil && *s.pressed == r {
+		c.fill(r, press)
+	}
+}
+
+// rest shows as little as possible: on this kind of screen, black costs nothing.
+func (s *Screen) rest(c *canvas, m int) {
+	c.dim *= .5
+	c.dx, c.dy = 0, 0
+	t := s.now.Format("3:04")
+	w := c.width("clock", t)
+	x := margin + m*131%max(1, c.w-2*margin-w)
+	y := 420 + m*97%max(1, c.h-420-3*margin)
+	c.text("clock", x, y, white, t)
+	k, say := paint["new"], ""
+	if s.house != nil {
+		k = paint[s.house.State]
+		if s.house.State != "ok" {
+			say = s.house.Summary
+		}
+	} else if s.trouble != "" {
+		say = s.trouble
+	}
+	c.dot(x+30, y+100, 12, k)
+	if say != "" {
+		say = c.cut("body", say, c.w-2*margin)
+		x = min(x+66, c.w-margin-c.width("body", say))
+		c.text("body", x, y+120, k, say)
+	}
+}
+
+func (s *Screen) summary() (string, rgb) {
+	switch {
+	case s.house == nil && s.trouble != "":
+		return s.trouble, paint["down"]
+	case s.house == nil:
+		return "Just a moment", grey
+	case s.trouble != "":
+		return s.trouble, paint["slow"]
+	}
+	return s.house.Summary, paint[s.house.State]
+}
+
+func (s *Screen) home(c *canvas) {
+	split := c.w * 47 / 100
+	if c.w < c.h {
+		s.tall(c)
+		return
+	}
+	s.clock(c, margin, 170, split-2*margin)
+	s.rows(c, split, margin-20, c.w-margin-split, c.h-2*margin+40)
+}
+
+// tall is the start page of a device that stands upright.
+func (s *Screen) tall(c *canvas) {
+	s.clock(c, margin, 170, c.w-2*margin)
+	s.rows(c, margin, c.h/2, c.w-2*margin, c.h/2-margin)
+}
+
+func (s *Screen) clock(c *canvas, x, y, w int) {
+	s.touchable(c, rect{0, y + 440, x + w + 40, 420}, func(s *Screen) { s.open(visit{page: "log"}) })
+	c.text("body", x, y, grey, s.now.Format("Monday, January 2"))
+	end := c.text("clock", x-18, y+360, white, s.now.Format("3:04"))
+	c.right("body", end-18, y, grey, s.now.Format("PM"))
+	say, k := s.summary()
+	y += 560
+	for _, l := range c.lines("title", say, w, 2) {
+		c.text("title", x, y, k, l)
+		y += 106
+	}
+	note := ""
+	switch {
+	case s.house == nil:
+	case s.house.Notice != "":
+		note = s.house.Notice
+	case len(s.house.Events) > 0:
+		note = s.when(s.house.Events[0].At) + "  " + s.house.Events[0].Text
+	default:
+		note = "Watching for " + s.house.Up
+	}
+	y -= 14
+	for _, l := range c.lines("small", note, w, 2) {
+		c.text("small", x, y, grey, l)
+		y += 64
+	}
+	c.text("small", x, c.h-margin-10, grey, s.conf.Name)
+}
+
+func (s *Screen) when(t time.Time) string {
+	if s.now.Sub(t) > 20*time.Hour {
+		return t.Format("Jan 2")
+	}
+	return t.Format("3:04 PM")
+}
+
+// rows are the widgets of the start page.
+func (s *Screen) rows(c *canvas, x, y, w, h int) {
+	type row struct {
+		do   visit
+		draw func(r rect)
+	}
+	var all []row
+	if s.house != nil {
+		for _, g := range s.house.Groups {
+			all = append(all, row{visit{page: "group", group: g.Name}, func(r rect) { s.groupRow(c, r, g) }})
+		}
+	}
+	all = append(all, row{visit{page: "device"}, func(r rect) { s.ownRow(c, r) }})
+	if s.conf.Agent != nil {
+		all = append(all, row{visit{page: "ask"}, func(r rect) { s.askRow(c, r) }})
+	}
+	if len(all) > 6 {
+		all = all[:6] // more pages come when somebody needs them
+	}
+	each := min(h/len(all), 340)
+	y += (h - each*len(all)) / 2
+	for i, a := range all {
+		r := rect{x, y + i*each, w, each}
+		s.touchable(c, r, func(s *Screen) { s.open(a.do) })
+		if i > 0 {
+			c.fill(rect{r.x + 40, r.y - 1, r.w - 80, 2}, faint)
+		}
+		a.draw(r)
+	}
+}
+
+func tally(g Group) (string, string) {
+	down, slow, fresh := 0, 0, 0
+	for _, r := range g.Rows {
+		switch r.State {
+		case "down":
+			down++
+		case "slow", "cert":
+			slow++
+		case "new":
+			fresh++
+		}
+	}
+	switch {
+	case down > 0:
+		return fmt.Sprintf("%d down", down), "down"
+	case slow > 0:
+		return fmt.Sprintf("%d to watch", slow), "slow"
+	case fresh > 0:
+		return "looking", "new"
+	}
+	return fmt.Sprintf("all %d work", len(g.Rows)), "ok"
+}
+
+func (s *Screen) groupRow(c *canvas, r rect, g Group) {
+	mid := r.y + r.h/2
+	say, state := tally(g)
+	c.right("body", r.x+r.w-40, mid-20, paint[state], say)
+	c.text("title", r.x+40, mid-16, white, c.cut("title", g.Name, r.w-140-c.width("body", say)))
+	step := min(42, (r.w-80-24)/max(1, len(g.Rows)-1))
+	for i, w := range g.Rows {
+		c.dot(r.x+40+12+i*step, mid+72, min(11, float64(step)/2-2), paint[w.State])
+	}
+}
+
+func (s *Screen) ownRow(c *canvas, r rect) {
+	mid := r.y + r.h/2
+	c.text("title", r.x+40, mid-16, white, "This device")
+	if s.own.Battery < 0 {
+		c.text("small", r.x+40, mid+86, grey, strings.Join(s.ownFacts(), "  ·  "))
+		return
+	}
+	c.right("body", r.x+r.w-40, mid-20, white, fmt.Sprintf("%d %%", s.own.Battery))
+	k := paint["ok"]
+	if s.own.Battery < 20 {
+		k = paint["down"]
+	}
+	c.fill(rect{r.x + 40, mid + 26, r.w - 80, 8}, faint)
+	c.fill(rect{r.x + 40, mid + 26, (r.w - 80) * s.own.Battery / 100, 8}, k)
+	c.text("small", r.x+40, mid+104, grey, c.cut("small", strings.Join(s.ownFacts(), "  ·  "), r.w-80))
+}
+
+func (s *Screen) ownFacts() (f []string) {
+	if s.own.MilliW > 0 {
+		f = append(f, fmt.Sprintf("%.2f W", float64(s.own.MilliW)/1000))
+	}
+	if s.own.Heat >= 0 {
+		f = append(f, fmt.Sprintf("%d °C", s.own.Heat))
+	}
+	if s.own.Charging != "" {
+		f = append(f, "battery "+s.own.Charging)
+	}
+	return f
+}
+
+func (s *Screen) askRow(c *canvas, r rect) {
+	mid := r.y + r.h/2
+	c.text("title", r.x+40, mid-16, accent, "Ask")
+	say := "local AI on " + s.conf.Agent.Name
+	switch {
+	case !s.asking.IsZero():
+		say = "thinking…"
+	case s.answer != "" && !s.badly:
+		say = "has answered"
+	}
+	c.right("body", r.x+r.w-40, mid-20, grey, c.cut("body", say, r.w-320))
+	c.text("small", r.x+40, mid+76, grey, c.cut("small", s.conf.Agent.Questions[0], r.w-80))
+}
+
+// head is the upper edge of every page but the first. All of its left half
+// leads back, because a finger is not a mouse.
+func (s *Screen) head(c *canvas, title, right string, k rgb) (y int) {
+	s.touchable(c, rect{0, 0, c.w / 2, 230}, func(s *Screen) { s.back() })
+	x := c.text("title", margin-10, 170, accent, "‹")
+	w := c.width("body", right)
+	c.text("title", x+40, 170, white, c.cut("title", title, c.w-2*margin-w-140))
+	c.text("body", c.w-margin-w, 166, k, right)
+	c.fill(rect{margin, 230, c.w - 2*margin, 2}, faint)
+	return 232
+}
+
+func (s *Screen) group(c *canvas, v *visit) {
+	var g Group
+	if s.house != nil {
+		for _, o := range s.house.Groups {
+			if o.Name == v.group {
+				g = o
+			}
+		}
+	}
+	say, state := tally(g)
+	if len(g.Rows) == 0 {
+		say = ""
+	}
+	y := s.head(c, v.group, say, paint[state]) + 24
+	columns := 1
+	for columns < 3 && len(g.Rows) > 6*columns {
+		columns++
+	}
+	if c.w < c.h {
+		columns = min(columns, 2)
+	}
+	room := c.h - margin/2 - y
+	lines := (len(g.Rows) + columns - 1) / columns
+	each := min(150, room/max(1, lines))
+	shown := lines
+	if each < 92 { // smaller than a fingertip: show a part and a way to the rest
+		each, shown = 92, room/92-1
+	}
+	colW := (c.w - 2*margin - (columns-1)*50) / columns
+	perPage := shown * columns
+	rows := g.Rows[min(v.shift, len(g.Rows)):]
+	for i, w := range rows[:min(perPage, len(rows))] {
+		r := rect{margin + i/shown*(colW+50), y + i%shown*each, colW, each}
+		s.touchable(c, r, func(s *Screen) { s.open(visit{page: "check", group: v.group, check: w.Name}) })
+		foot, k := r.y+each/2+20, paint[w.State]
+		c.dot(r.x+34, foot-20, 13, k)
+		t, tk := "", grey
+		switch {
+		case w.State == "down":
+			t, tk = "down", k
+		case w.State != "new" && w.MS > 0:
+			t = fmt.Sprintf("%d ms", w.MS)
+		}
+		if t != "" {
+			c.right("small", r.x+colW-20, foot-2, tk, t)
+		}
+		c.text("body", r.x+76, foot, white, c.cut("body", w.Name, colW-76-40-c.width("small", t)))
+	}
+	if shown < lines {
+		r := rect{margin, y + shown*each, c.w - 2*margin, each}
+		s.touchable(c, r, func(s *Screen) {
+			if v.shift += perPage; v.shift >= len(g.Rows) {
+				v.shift = 0
+			}
+		})
+		c.right("body", r.x+r.w-20, r.y+each/2+20, accent, fmt.Sprintf("%d more ›", max(0, len(rows)-perPage)))
+	}
+}
+
+func (s *Screen) check(c *canvas, v *visit) {
+	y := s.head(c, v.check, v.group, grey) + 220
+	if s.house == nil {
+		return
+	}
+	for _, g := range s.house.Groups {
+		for _, w := range g.Rows {
+			if g.Name != v.group || w.Name != v.check {
+				continue
+			}
+			for _, l := range c.lines("big", strings.ToUpper(w.Text[:min(1, len(w.Text))])+w.Text[min(1, len(w.Text)):], c.w-2*margin, 2) {
+				c.text("big", margin-6, y, paint[w.State], l)
+				y += 180
+			}
+			y += 40
+			s.facts(c, y, [][2]string{
+				{"Answers after", fmt.Sprintf("%d ms", w.MS)},
+				{"Like this for", w.Since},
+				{"Good looks", fmt.Sprintf("%.1f %%", w.Good)},
+			})
+			return
+		}
+	}
+	c.text("body", margin, y, grey, "This is not on the list any more.")
+}
+
+// facts are a few numbers side by side.
+func (s *Screen) facts(c *canvas, y int, f [][2]string) {
+	n := 3
+	if c.w < c.h {
+		n = 2
+	}
+	colW := (c.w - 2*margin) / n
+	for i, a := range f {
+		x, foot := margin+i%n*colW, y+i/n*330
+		c.text("small", x, foot, grey, a[0])
+		style := "big"
+		if c.width(style, a[1]) > colW-60 {
+			style = "title"
+		}
+		c.text(style, x-4, foot+160, white, c.cut(style, a[1], colW-60))
+	}
+}
+
+func (s *Screen) device(c *canvas) {
+	o := s.own
+	y := s.head(c, "This device", "Linux "+o.Linux, grey) + 130
+	f := [][2]string{}
+	add := func(ok bool, name, format string, a ...any) {
+		if ok {
+			f = append(f, [2]string{name, fmt.Sprintf(format, a...)})
+		}
+	}
+	add(o.Battery >= 0, "Battery", "%d %%", o.Battery)
+	add(o.MilliW > 0, "It draws", "%.2f W", float64(o.MilliW)/1000)
+	add(o.Heat >= 0, "Hottest part", "%d °C", o.Heat)
+	add(o.MemUsed >= 0, fmt.Sprintf("Memory, of %d MB", o.MemAll), "%d MB", o.MemUsed)
+	add(o.MHz > 0, "Speed", "%d MHz", o.MHz)
+	add(o.Up > 0, "Running for", "%s", span(o.Up))
+	s.facts(c, y, f)
+	r := rect{margin - 40, c.h - 300, 800, 170}
+	s.touchable(c, r, func(s *Screen) { s.resting = true })
+	c.text("title", r.x+40, r.y+116, accent, "Rest the screen")
+}
+
+func span(d time.Duration) string {
+	switch h := int(d.Hours()); {
+	case h >= 48:
+		return fmt.Sprintf("%d days", h/24)
+	case h >= 1:
+		return fmt.Sprintf("%d h %d min", h, int(d.Minutes())%60)
+	}
+	return fmt.Sprintf("%d min", int(d.Minutes()))
+}
+
+func (s *Screen) log(c *canvas, v *visit) {
+	say, k := s.summary()
+	y := s.head(c, "What happened", c.cut("body", say, c.w/2-margin), k) + 30
+	if s.house == nil || len(s.house.Events) == 0 {
+		c.text("body", margin, y+90, grey, "Nothing yet.")
+		return
+	}
+	for _, e := range s.house.Events {
+		l := c.lines("body", e.Text, c.w-2*margin-420, 2)
+		if y+80*len(l)+30 > c.h-margin/2 {
+			break
+		}
+		k := paint["ok"]
+		if e.Bad {
+			k = paint["down"]
+		}
+		c.dot(margin+13, y+48, 13, k)
+		c.text("small", margin+60, y+66, grey, s.when(e.At))
+		for _, t := range l {
+			c.text("body", margin+420, y+68, white, t)
+			y += 80
+		}
+		y += 30
+	}
+}
+
+func (s *Screen) ask(c *canvas) {
+	a := s.conf.Agent
+	y := s.head(c, "Ask", "local AI on "+a.Name, grey) + 40
+	if s.asked == "" {
+		for _, q := range a.Questions {
+			r := rect{margin - 40, y, c.w - 2*margin + 80, 210}
+			s.touchable(c, r, func(s *Screen) { s.put(q) })
+			c.text("title", margin, y+136, white, c.cut("title", q, c.w-2*margin-100))
+			c.right("title", c.w-margin, y+136, accent, "›")
+			y += 210
+		}
+		say := c.lines("small", "It sees this board and answers at home. It cannot change anything.", c.w-2*margin, 2)
+		for i, l := range say {
+			c.text("small", margin, c.h-margin-(len(say)-1-i)*64, grey, l)
+		}
+		return
+	}
+	c.text("body", margin, y+80, grey, c.cut("body", s.asked, c.w-2*margin))
+	y += 230
+	switch {
+	case !s.asking.IsZero():
+		c.text("title", margin, y, accent, fmt.Sprintf("Thinking… %d s", int(s.now.Sub(s.asking).Seconds())))
+		return
+	case s.badly:
+		for _, l := range c.lines("title", s.answer, c.w-2*margin, 3) {
+			c.text("title", margin, y, paint["down"], l)
+			y += 110
+		}
+	default:
+		for _, l := range c.lines("title", s.answer, c.w-2*margin, 7) {
+			c.text("title", margin, y, white, l)
+			y += 112
+		}
+	}
+	r := rect{margin - 40, c.h - 220, 900, 170}
+	s.touchable(c, r, func(s *Screen) { s.asked, s.answer = "", "" })
+	c.text("title", margin, r.y+116, accent, "Ask something else")
+}
+
+func (s *Screen) put(q string) {
+	if !s.asking.IsZero() {
+		return
+	}
+	select {
+	case s.question <- q:
+		s.asked, s.answer, s.badly, s.asking = q, "", false, s.now
+	default:
+	}
+}

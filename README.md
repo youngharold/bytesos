@@ -4,7 +4,9 @@ An operating system for AI agents that runs on local models, on the hardware you
 
 Computing power is scarce and expensive, and drawers are full of phones and computers that still work. BytesOS gives them a new job in the age of AI agents: they watch, show, answer and do things for you, together, and use as little power as they can.
 
-**Status: just begun. There is nothing to install yet.** What works today is the ground it stands on: a phone from 2015 with a current Linux kernel, in the sister project [Second Shift](https://github.com/youngharold/second-shift).
+**Status: just begun. There is no release to install yet.** What works today: a phone from 2015 with a current Linux kernel, from the sister project [Second Shift](https://github.com/youngharold/second-shift), and on it the first version of our own [start screen](start/README.md).
+
+<img src="docs/start.png" alt="Sample of the start screen: a large clock, All 37 work, and on the right At home, Websites, This device and Ask" width="640">
 
 ## The goal
 **As much useful AI work as possible from every watt.** Efficiency and output are measured together, on real hardware, for every version.
@@ -25,13 +27,15 @@ Measured on a Nexus 6P. The details are in the [results of Second Shift](https:/
 | Its first job | watches 37 machines and websites, and shows them on its screen |
 | Power when idle, screen off | 0.8 W, at the first start 1.2 W |
 | After a crash or a freeze | back at work by itself |
+| Start screen | first version: works by finger, draws by itself, 6 MB, no other software |
+| Agent | first step: answers questions about the house with a language model on another computer at home. It can only look |
 
 ## What is planned
 Nothing of this is built yet. The order is in the [roadmap](docs/roadmap.md).
 
-- a start screen with widgets, made for a finger
+- more widgets, and a keyboard on the screen
 - a phone that leaves its cable and is carried around the house
-- an agent on a local model that you can ask, and that looks after the device
+- an agent that does things, not only answers, and asks its owner first
 - BytesOS for old computers, first from a USB stick, so that nothing has to be erased to try it
 - agents that work across all devices, with a yes from their owner on the phone
 - a screen for a server, an extra display, later the smart home

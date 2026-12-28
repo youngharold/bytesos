@@ -13,6 +13,7 @@ The kernel, all programs and the installation are in [Second Shift](https://gith
 | Wi-Fi | works, with the software from the phone's own storage |
 | Battery and charging | read, and held about half full while the phone stays on its cable |
 | Comes back after a crash or a freeze | works, with three watchdogs |
-| Touch, graphics chip | works in [another project](https://github.com/theshubhamp/fedora-fastboot), not tried here |
+| Touch | works, first tests |
+| Graphics chip | the kernel starts it, nothing uses it yet. The start screen does not need it |
 | Sound, Bluetooth, cameras, calls | not tried |
 | Keyboard and mouse on the cable | not built |

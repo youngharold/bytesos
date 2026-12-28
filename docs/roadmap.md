@@ -5,11 +5,11 @@ Each step is finished when it has run on real hardware and its results are writt
 | | Step | State |
 | --- | --- | --- |
 | 1 | A phone that starts by itself, does a job and comes back after every crash | works on one phone, in [Second Shift](https://github.com/youngharold/second-shift) |
-| 2 | Touch, graphics and a landscape start screen on that phone | next |
-| 3 | Widgets: the watcher, a server, the clock | planned |
+| 2 | Touch and a landscape [start screen](../start/README.md) on that phone | first version runs, from memory |
+| 3 | Widgets: the watcher, a server, the clock | watcher and clock work, a server's disks and heat are next |
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
 | 5 | Node and hub: a second device joins | planned |
-| 6 | An agent on a local model at home, that the phone can ask and that needs a yes | planned |
+| 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, doing is planned |
 | 7 | BytesOS on an old computer, from a USB stick, without touching the disk | planned |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |

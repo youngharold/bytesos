@@ -2,7 +2,7 @@
 
 | Device | From | Base | State |
 | --- | --- | --- | --- |
-| [Google Nexus 6P](angler.md) (`angler`) | 2015 | Linux 7.4 | runs and has a job, no touch screen yet |
+| [Google Nexus 6P](angler.md) (`angler`) | 2015 | Linux 7.4 | runs and has a job, first start screen |
 
 ## Which phones have a chance
 - The start code can be unlocked. Without that, nothing of ours starts.
