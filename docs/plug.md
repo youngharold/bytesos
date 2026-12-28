@@ -2,7 +2,7 @@
 
 **Designed on December 28, 2026. The phone side can be built with what is there, the computer side comes next.**
 
-You plug one thing into an old computer and switch the computer on. It starts BytesOS from there, without touching its own disk. A minute later the agent at home can look at it, say what it is good for, and begin to work on it after a yes.
+You plug an old phone into an old computer and switch the computer on. It starts BytesOS from the phone, without touching its own disk. The agent at home can then look at it, say what it is good for, and set BytesOS up on it after a yes. When the computer can start and get online by itself, it takes over. **You unplug the phone and use it for the next one.**
 
 ## Two kinds of plug
 
@@ -23,12 +23,22 @@ The phone wins on the point where most live systems fail: the Wi-Fi chip in an o
 4. The computer shows the same code. The owner compares the two and says yes on the phone.
 5. The agent at home reaches the computer through the phone, and only through it. It looks at processor, memory, disks and their health, and writes a short report: what works, what is worn out, what this computer could still do.
 6. Everything that changes something needs a yes, on the phone or at home: copying files away, repairing a start, or installing BytesOS for good.
-7. Pull the plug and switch the computer off, and it is as it was before.
+7. Without that yes, nothing stays: pull the plug, switch the computer off, and it is as it was before.
+
+## The computer takes over
+The phone is the loader, not a part of the computer. It stays plugged in until the computer has shown that it does not need it.
+
+1. **Ask.** The owner sees what is on the disk, what would be lost and what can be copied away first. Then comes the yes, for this one disk.
+2. **Install.** BytesOS goes onto the disk with its start area, twice: a version that runs, and room for the next one, so that a bad update can go back.
+3. **Its own network.** The agent looks for a way online that belongs to the computer: a cable, or its own Wi-Fi chip with the driver and files it needs. The owner enters the Wi-Fi password at the computer or allows the phone to hand it over. If there is no such way, the phone says so, and names what is missing.
+4. **Rehearsal.** The computer restarts from its own disk with the phone still plugged in, but silent: no drive, no network. It has to come up, get online, find the house and answer the agent, three times in a row, once of them after the power was cut.
+5. **Hand over.** Only then the phone says "you can unplug me". The computer is a device of the house of its own, with a key of its own, and the key of the plug is void.
+6. **Way back.** If the rehearsal fails, the phone takes over again by itself, and the agent goes on from there. The same plug also rescues a computer that does not start one day.
 
 ## Rules
 - **Looking comes first.** Disks are locked in the kernel before anything else runs. Opening one for writing is a right of its own, for one disk and one job.
-- **No key to the house in the computer.** It gets neither the Wi-Fi password nor a login. The way in goes from home to the phone to the computer, never the other way.
-- **A new key for every start.** It lives in memory and is gone when the computer is switched off.
+- **No key to the house in the computer.** While it runs from the plug, it gets neither the Wi-Fi password nor a login. The way in goes from home to the phone to the computer, never the other way.
+- **A new key for every start from the plug.** It lives in memory and is gone when the computer is switched off. A computer that has taken over makes its own.
 - **The model is not on the plug.** The agent runs on a machine at home. An old computer that turns out to be strong enough can run a model of its own later.
 - **Small.** The aim is less than 64 MB for everything, so that it starts quickly from a slow port and fits into a computer with 512 MB.
 
@@ -47,6 +57,7 @@ Each one is finished when it has run and its result is written down.
 | 2 | A small system for computers: kernel, first program, locked disks, a report | a virtual computer, started in the old and in the new way |
 | 3 | Code, yes, and the way from home through the phone | a wrong code and a second computer are both refused |
 | 4 | The first real old computer | its disk has the same checksum before and after |
-| 5 | Repairs and copies after a yes | on a disk that may break |
-| 6 | The same on a stick with a Wi-Fi adapter | a computer without the phone |
-| 7 | Install for good | the long-term aim |
+| 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job |
+| 6 | Its own network, rehearsal and handover | three starts without the phone, one after a power cut |
+| 7 | The same on the first real old computer, then the phone is unplugged | it does its job for a week without help |
+| 8 | A stick with a Wi-Fi adapter, for people without such a phone | a computer without the phone |

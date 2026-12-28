@@ -36,7 +36,7 @@ Nothing of this is built yet. The order is in the [roadmap](docs/roadmap.md).
 - more widgets, and a keyboard on the screen
 - a phone that leaves its cable and is carried around the house
 - an agent that does things, not only answers, and asks its owner first
-- BytesOS for old computers: [plug the phone in](docs/plug.md), and the computer starts from it, without erasing anything
+- BytesOS for old computers: [plug the phone in](docs/plug.md), the computer starts from it, and once BytesOS runs there by itself you unplug the phone
 - agents that work across all devices, with a yes from their owner on the phone
 - a screen for a server, an extra display, later the smart home
 - more phones

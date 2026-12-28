@@ -10,11 +10,11 @@ Each step is finished when it has run on real hardware and its results are writt
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
 | 5 | Node and hub: a second device joins | planned |
 | 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, doing is planned |
-| 7 | BytesOS on an old computer without touching its disk: the phone is the USB stick and the network card, see [the plug](plug.md) | designed |
+| 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | designed |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |
-| 11 | Installed on a computer in place of its old system, looked after by the agent | the long-term aim |
+| 11 | A computer for every day in place of its old system, looked after by the agent | the long-term aim |
 
 ## Open questions
 - How do we measure useful AI work per watt so that a phone and a computer can be compared? First idea: energy for one finished task, from the question to the answer, including the machine that runs the model.
