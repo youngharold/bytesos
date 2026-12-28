@@ -11,7 +11,7 @@ Each step is finished when it has run on real hardware and its results are writt
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
 | 5 | Node and hub: a second device joins | planned |
 | 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, doing is planned |
-| 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | the start works with virtual computers, a real old one comes next |
+| 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | virtual computers start and can be worked on from home, a real old one comes next |
 | 7b | An agent that knows the BIOS of old computers, and [an open book](../computers/README.md) of what it learned | designed |
 | 7c | Finding faults in a computer and repairing it after a yes, [your machine, your rules](plug.md#your-machine-your-rules) | designed |
 | 7d | From phone to phone: a phone with BytesOS puts it on another one over the cable. One model after the other, and first those that let their owner in. The first question is whether the Nexus can play the computer's part on the cable | idea |

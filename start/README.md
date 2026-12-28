@@ -13,7 +13,7 @@ One program without other libraries. It draws straight to the screen, reads the 
 - The board of the [watcher](https://github.com/youngharold/second-shift/tree/main/watcher): groups, each check, what happened.
 - The device itself: battery, power, heat, memory.
 - **Ask:** a question goes to a language model on another computer at home, together with the board. The answer comes back in words. The agent can only look. Text on the board is given to it as data, not as orders. When that computer cannot be reached, a [small model on the device itself](../docs/small-models.md#a-real-model-on-the-phone) answers, and the page says so. It is started for the question and ends five minutes after the last one. In the configuration this is `own`: the program that starts it, its address and its name.
-- **Start a computer:** the device becomes [the plug](../docs/plug.md).
+- **Start a computer:** the device becomes [the plug](../docs/plug.md). With `door` in the configuration, the key of your home, it can let home work on that computer after a yes.
 
 ## Try it
 ```

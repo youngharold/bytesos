@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"math/rand"
 	"net"
@@ -127,7 +128,7 @@ func TestLook(t *testing.T) {
 		t.Errorf("%+v %+v", r.Battery, r.Network)
 	}
 	r.ReadGBs = 17.3
-	p := strings.NewReplacer("\x1b[1;35m", "", "\x1b[0m", "").Replace(page(r, true, true))
+	p := strings.NewReplacer("\x1b[1;35m", "", "\x1b[0m", "").Replace(page(r, true, true, "4821"))
 	for _, l := range strings.Split(p, "\n") {
 		if len(l) > 80 {
 			t.Errorf("wider than 80: %q", l)
@@ -138,7 +139,7 @@ func TestLook(t *testing.T) {
 	}
 	t.Log(p)
 	put("sys/block/sda/ro", "0")
-	if r = look(root); r.Locked || !strings.Contains(page(r, true, false), "NOT LOCKED") {
+	if r = look(root); r.Locked || !strings.Contains(page(r, true, false, "4821"), "NOT LOCKED") {
 		t.Error("an open disk is not reported")
 	}
 }
@@ -205,7 +206,14 @@ func TestServe(t *testing.T) {
 	}
 	r := Report{Maker: "Dell", Model: "Latitude", Locked: true}
 	met := make(chan bool, 4)
-	go serve(name, func() []byte { return forPhone(r) }, func() { met <- true })
+	everything := func(w io.Writer) error {
+		io.WriteString(w, "half")
+		if r.Cores == 0 {
+			return errors.New("the rest did not come")
+		}
+		return nil
+	}
+	go serve(name, func() []byte { return forPhone(r) }, everything, func() { met <- true }, nil)
 	own, _ := ownAddress(name)
 	var res *http.Response
 	var err error
@@ -227,6 +235,11 @@ func TestServe(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 	<-met
+	if res, err := http.Get("http://" + net.JoinHostPort(own.IP.String()+"%25"+name, "4242") + "/machine"); err == nil {
+		if _, err = io.ReadAll(res.Body); err == nil {
+			t.Error("half a description looks like a whole one")
+		}
+	}
 	c, err := net.ListenUDP("udp6", &net.UDPAddr{Zone: name})
 	if err != nil {
 		t.Fatal(err)

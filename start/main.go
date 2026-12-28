@@ -25,6 +25,7 @@ type Config struct {
 	House string `json:"house"` // address of the watcher's status.json
 	Rest  int    `json:"rest"`  // seconds without a finger until the screen rests
 	Agent *Agent `json:"agent"`
+	Door  string `json:"door"` // the key of home that may work on a computer on the cable, see home/
 
 	Own *OwnModel `json:"own"` // the model on this device
 }
@@ -146,6 +147,10 @@ type reply struct {
 
 func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan string) {
 	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), plug: readPlug("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
+	var err error
+	if s.door, err = newWay("/", conf.Door); err != nil {
+		log.Print("no door: ", err)
+	}
 	house, answers := make(chan news, 1), make(chan reply, 1)
 	found, finding, missed := make(chan *Computer, 1), false, 0
 	asking := false
@@ -287,6 +292,9 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			if s.plug.Card == "" {
 				s.computer = nil
 				os.Remove(onCable) // a late answer may have written it again
+				if before.Card != "" {
+					s.door.forget()
+				}
 			} else if !finding {
 				finding = true
 				go func(card string) {
@@ -318,6 +326,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 					last, s.resting = time.Now(), false
 					s.way = []visit{{page: "home"}, {page: "plug"}}
 				}
+				s.meet(o)
 				if err := o.tell(onCable); err != nil {
 					log.Print(err)
 				}

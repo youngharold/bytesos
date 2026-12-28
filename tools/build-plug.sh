@@ -8,5 +8,8 @@ docker image inspect "$img" >/dev/null 2>&1 || docker build -t "$img" - <tools/p
 mkdir -p out build/plug
 (cd plug && "$go" vet ./... && "$go" test ./... && GOOS=linux GOARCH=amd64 "$go" vet ./... &&
     GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go" build -trimpath -ldflags "-s -w" -o ../build/plug/init .)
+(cd door && "$go" vet ./... && "$go" test ./...)
+(cd home && "$go" vet ./... && "$go" build -trimpath -ldflags "-s -w" -o ../out/reach . &&
+    GOOS=linux GOARCH="${BUILDER_ARCH:-$("$go" env GOARCH)}" CGO_ENABLED=0 "$go" build -trimpath -o ../build/plug/reach .)
 docker run --rm --network none --cpus "${CPUS:-2}" -v "$PWD:/w" "$img" bash /w/tools/make-plug.sh
 ls -l out/plug.img

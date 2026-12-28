@@ -75,10 +75,13 @@ https://bytesos.org
 TXT
 sed -i 's/$/\r/' "$w/files/README.txt"
 
-# One partition that both ways of starting can read
+# One partition that both ways of starting can read. Old BIOSes guess the shape of
+# a drive from where its partition ends, so it ends with a full cylinder of the
+# usual shape: 255 heads, 63 sectors
 mb=$(($(du -sm "$w/files" | cut -f1) + 6)); [ "$mb" -ge 40 ] || mb=40
-truncate -s "${mb}M" "$w/part"
-mkfs.fat -F 32 -n BYTESOS -h 2048 -i 42795465 "$w/part" >/dev/null
+cylinders=$((((mb + 1) * 2048 + 16064) / 16065))
+truncate -s $(((cylinders * 16065 - 2048) * 512)) "$w/part"
+mkfs.fat -F 32 -g 255/63 -n BYTESOS -h 2048 -i 42795465 "$w/part" >/dev/null
 mcopy -s -i "$w/part" "$w/files/"* ::/
 cat >"$w/early.cfg" <<'CFG'
 search --no-floppy --fs-uuid --set=root 4279-5465
@@ -95,7 +98,12 @@ b[0x5c:0x64] = struct.pack("<Q", 1)    # where the rest of it begins
 b[0x66:0x68] = b"\x90\x90"             # some BIOSes do not say which drive they started from
 b[0x1b8:0x1be] = b"BYTS\0\0"
 n = len(part) // 512
-b[0x1be:0x1fe] = struct.pack("<B3sB3sII", 0x80, b"\xfe\xff\xff", 0x0c, b"\xfe\xff\xff", 2048, n) + bytes(48)
+def chs(at):
+    c, at = divmod(at, 255 * 63)
+    h, s = divmod(at, 63)
+    return bytes([h, s + 1 | c >> 8 << 6, c & 255])
+assert (2048 + n) % (255 * 63) == 0 and (2048 + n) // (255 * 63) <= 1024
+b[0x1be:0x1fe] = struct.pack("<B3sB3sII", 0x80, chs(2048), 0x0c, chs(2047 + n), 2048, n) + bytes(48)
 b[0x1fe:] = b"\x55\xaa"
 with open("/w/out/plug.img", "wb") as o:
     o.write(b + core); o.write(bytes(2048 * 512 - 512 - len(core))); o.write(part)

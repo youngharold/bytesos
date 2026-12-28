@@ -1,8 +1,10 @@
 package main
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -22,6 +24,7 @@ type Plug struct {
 	Ready bool   // there is a drive to start from
 	Card  string // the network card towards the computer, empty when it is no plug
 	Heard bool   // a computer has seen the phone on the cable
+	Alone bool   // only a drive, for a computer that takes nothing else
 	Off   bool   // it is no plug any more, but may still be on that computer
 	Power bool   // something is on the cable
 	Why   string // why it did not work
@@ -32,7 +35,9 @@ type Computer struct {
 	Rows   [][2]string `json:"rows"`
 	Locked bool        `json:"disks_locked"`
 
-	raw []byte // the whole report, for the capsule
+	raw  []byte // the whole report, for the capsule
+	from string // where it can be asked for more
+	name string // of its capsule
 }
 
 func readPlug(root string) (p Plug) {
@@ -42,6 +47,8 @@ func readPlug(root string) (p Plug) {
 	p.Card = strings.TrimSpace(string(b))
 	_, err = os.Stat(filepath.Join(root, "tmp/plug-off"))
 	p.Off = err == nil && p.Card == ""
+	_, err = os.Stat(filepath.Join(root, "tmp/plug-alone"))
+	p.Alone = err == nil && p.Card != ""
 	b, _ = os.ReadFile(filepath.Join(root, "tmp/plug-why"))
 	p.Why = strings.TrimSpace(string(b))
 	any := func(pattern, want string) bool {
@@ -95,12 +102,69 @@ func findComputer(card string) (*Computer, error) {
 	}
 	direct := &http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true, MaxResponseHeaderBytes: 4 << 10},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("the computer sends us elsewhere") }}
-	res, err := direct.Get("http://[" + from.IP.String() + "%25" + zone + "]:" + cablePort + "/report")
+	at := "http://[" + from.IP.String() + "%25" + zone + "]:" + cablePort
+	res, err := direct.Get(at + "/report")
 	if err != nil {
 		return nil, err
 	}
 	defer res.Body.Close()
-	return readComputer(io.LimitReader(res.Body, 64<<10))
+	c, err := readComputer(io.LimitReader(res.Body, 64<<10))
+	if err == nil {
+		c.from = at
+	}
+	return c, err
+}
+
+const (
+	mostOfOne = 32 << 20
+	mostOfAll = 60
+)
+
+// describe keeps everything the computer's kernel knows about its hardware, so
+// that a missing driver can be found later, when the computer is far away. It
+// stays on this device. Which one of many it is does not stand in it.
+func (c *Computer) describe(dir string) error {
+	name := c.name
+	if name == "" {
+		name = "unknown"
+	}
+	file := filepath.Join(dir, name+".tgz")
+	if _, err := os.Stat(file); err != nil {
+		if all, _ := filepath.Glob(filepath.Join(dir, "*.tgz")); len(all) >= mostOfAll {
+			return errors.New("there are descriptions enough")
+		}
+	}
+	direct := &http.Client{Timeout: 3 * time.Minute, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 4 << 10},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("the computer sends us elsewhere") }}
+	res, err := direct.Get(c.from + "/machine")
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return errors.New("the computer has no description: " + res.Status)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, name+".*.new") // two may be on their way
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	// Its own sum at the end says whether all of it came
+	z, err := gzip.NewReader(io.TeeReader(io.LimitReader(res.Body, mostOfOne), f))
+	if err != nil {
+		return err
+	}
+	if n, err := io.Copy(io.Discard, io.LimitReader(z, 8*mostOfOne)); err != nil || n == 8*mostOfOne {
+		return fmt.Errorf("half a description: %d bytes, %v", n, err)
+	}
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), file)
 }
 
 // readComputer does not trust what it reads: the other end is a strange computer.
@@ -154,16 +218,26 @@ func (s *Screen) learn(c *Computer) {
 	}
 	k, err := newCapsule(c.raw, key, time.Since(s.pressAt))
 	if err == nil {
-		if s.learned && k.name() == s.last { // the same one was only silent for a while
-			return
+		c.name = k.name()
+		if !s.learned || k.name() != s.last { // else the same one was only silent for a while
+			s.last = k.name()
+			err = k.keep(filepath.Join(s.root, "data/learned"))
 		}
-		s.last = k.name()
-		err = k.keep(filepath.Join(s.root, "data/learned"))
 	}
 	if err != nil {
 		log.Print("learned nothing: ", err)
 	}
 	s.learned = err == nil
+	if d, _ := s.described.Load().(string); d != "" && d == c.name {
+		return
+	}
+	go func(dir string) {
+		if err := c.describe(dir); err != nil { // the next time it is found it is asked again
+			log.Print("no description of the computer: ", err)
+			return
+		}
+		s.described.Store(c.name)
+	}(filepath.Join(s.root, "data/learned"))
 }
 
 // tell puts what the computer says where the page for the house shows it. Only
@@ -181,8 +255,19 @@ func (c *Computer) tell(file string) error {
 
 // setPlug: on, off or home, see plug in Second Shift
 func (s *Screen) setPlug(how string) {
+	if how == "off" || how == "home" {
+		s.door.forget()
+	}
 	s.computer, s.pressing, s.learned = nil, "", false
-	s.switching = s.now
+	if how == "on" {
+		s.changing = time.Time{}
+	}
+	if how == "off" || how == "home" {
+		s.described.Store("")
+	}
+	if how != "alone" && how != "all" { // these two it does by itself, a moment later
+		s.switching = s.now
+	}
 	go command("plug", how)
 }
 
@@ -229,7 +314,7 @@ func (s *Screen) plugPage(c *canvas) {
 		y = s.head(c, "It runs BytesOS", say, k) + 100
 		for _, r := range s.computer.Rows {
 			t := c.lines("body", r[1], wide-430, 2)
-			if y+72*len(t) > c.h-370 {
+			if y+72*len(t) > c.h-pick(c.w < c.h, 550, 370) {
 				break
 			}
 			c.text("body", margin, y, grey, c.cut("body", r[0], 400))
@@ -239,10 +324,30 @@ func (s *Screen) plugPage(c *canvas) {
 			}
 			y += 10
 		}
+		code, open := s.door.state()
+		note := ""
 		if s.learned {
-			c.text("small", margin, c.h-340, grey, c.cut("small", "Noted for the next one like it. Nothing is sent.", wide))
+			note = "Noted for the next one like it. Nothing is sent."
 		}
+		if open {
+			note = "Home may work on it now. All of it is recorded."
+		}
+		c.text("small", margin, c.h-pick(c.w < c.h, 520, 340), grey, c.cut("small", note, wide))
 		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
+		switch {
+		case open:
+			s.second(c, "Close the door", func(s *Screen) { s.door.forget() })
+		case code != "":
+			s.second(c, "It shows "+code+" too: let home in", func(s *Screen) {
+				at, err := atHome(s.plug.Card)
+				if err == nil {
+					err = s.door.open(at, code)
+				}
+				if err != nil {
+					log.Print("door: ", err)
+				}
+			})
+		}
 	case s.plug.Off && !moving:
 		y = s.head(c, "Start a computer", "stopped", grey) + 120
 		if s.plug.Why != "" {
@@ -267,6 +372,18 @@ func (s *Screen) plugPage(c *canvas) {
 			write(paint["down"], s.plug.Why)
 		}
 		button("Be the plug", func(s *Screen) { s.setPlug("on") })
+	case s.plug.Alone:
+		say := "nobody on the cable"
+		if s.plug.Heard {
+			say = "a computer sees me"
+		}
+		y = s.head(c, "Start a computer", say, grey) + 120
+		write(white, "I am only a drive now, because some computers take nothing else.")
+		write(white, "1. Switch the computer off, wait five seconds, switch it on.")
+		write(white, "2. If its old system starts, do it once more and press the key for its start menu yourself: F12 on most, F9 on HP, Esc on ASUS. Choose BytesOS there.")
+		write(grey, "When BytesOS runs, I am everything again by myself.")
+		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
+		s.change(c, "Be everything again", "all")
 	default:
 		say := "nobody on the cable"
 		if s.plug.Heard {
@@ -294,5 +411,37 @@ func (s *Screen) plugPage(c *canvas) {
 			write(white, "3. Switch it on. If a menu shows, choose BytesOS.")
 		}
 		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
+		s.change(c, "I am not in its menu", "alone")
 	}
+}
+
+// change is the button between everything and only the drive. After a tap it is
+// gone for a moment, because the change takes that long.
+func (s *Screen) change(c *canvas, say, to string) {
+	y := c.h - pick(c.w < c.h, 520, 340)
+	switch {
+	case !s.changing.IsZero() && s.now.Sub(s.changing) < 5*time.Second:
+		c.text("small", margin, y, grey, "One moment…")
+		return
+	case s.plug.Why != "":
+		c.text("small", margin, y, paint["down"], c.cut("small", s.plug.Why, c.w-2*margin))
+	}
+	s.second(c, say, func(s *Screen) { s.changing = s.now; s.setPlug(to) })
+}
+
+func pick(first bool, a, b int) int {
+	if first {
+		return a
+	}
+	return b
+}
+
+// second is a button for what is needed less often, next to the first one or
+// above it
+func (s *Screen) second(c *canvas, say string, do func(*Screen)) {
+	r := rect{margin + 924, c.h - 270, min(c.w-2*margin-924, 900), 150}
+	if c.w < c.h {
+		r = rect{margin, c.h - 450, min(c.w-2*margin, 900), 150}
+	}
+	s.choice(c, r, say, false, do)
 }

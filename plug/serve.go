@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -43,7 +45,7 @@ func ownAddress(name string) (*net.IPAddr, error) {
 
 // serve runs until the network card is gone. met is called when the phone has
 // read a report.
-func serve(name string, report func() []byte, met func()) error {
+func serve(name string, report func() []byte, all func(io.Writer) error, met func(), way func(own *net.IPAddr, end <-chan bool)) error {
 	var own *net.IPAddr
 	var l net.Listener
 	var err error
@@ -97,11 +99,28 @@ func serve(name string, report func() []byte, met func()) error {
 		}
 	}()
 	defer u.Close()
+	if way != nil {
+		go way(own, done)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /report", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if _, err := w.Write(report()); err == nil {
 			met()
+		}
+	})
+	var one sync.Mutex
+	mux.HandleFunc("GET /machine", func(w http.ResponseWriter, r *http.Request) {
+		if !one.TryLock() {
+			http.Error(w, "one at a time", http.StatusTooManyRequests)
+			return
+		}
+		defer one.Unlock()
+		// Some hardware takes its time to answer
+		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
+		w.Header().Set("Content-Type", "application/gzip")
+		if err := all(w); err != nil {
+			panic(http.ErrAbortHandler) // half of it must not look like all of it
 		}
 	})
 	s := http.Server{Handler: mux, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 4096}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -51,13 +52,17 @@ type Screen struct {
 	resting bool
 
 	plug      Plug
-	computer  *Computer // the one that was started from here
-	pressing  string    // the maker whose key is being pressed
-	pressAt   time.Time // since when
-	learned   bool      // a capsule about the computer on the cable is kept
-	last      string    // about which one
-	loose     bool      // the cable was out since it stopped being the plug
-	switching time.Time // since when it is becoming a plug, or itself again
+	computer  *Computer    // the one that was started from here
+	door      *Way         // from home to it, nil without a key of home
+	knocked   time.Time    // at its door, for the code
+	pressing  string       // the maker whose key is being pressed
+	pressAt   time.Time    // since when
+	learned   bool         // a capsule about the computer on the cable is kept
+	last      string       // about which one
+	described atomic.Value // the name of the computer whose description is kept
+	changing  time.Time    // since when it turns into only a drive or back
+	loose     bool         // the cable was out since it stopped being the plug
+	switching time.Time    // since when it is becoming a plug, or itself again
 
 	asked    string
 	asking   time.Time // since when, zero when it is not

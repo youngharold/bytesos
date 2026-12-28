@@ -2,16 +2,20 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -98,6 +102,21 @@ func TestPages(t *testing.T) {
 				{"Memory", "7.7 GB, reads 17.3 GB in a second"}, {"Disks", "250 GB hard disk, HGST HTS7250, with Windows, start area or FAT, worn: 12 places were replaced"},
 				{"Network", "the plug, cable (e1000e), Wi-Fi chip 8086:0085"}, {"Battery", "81 %, holds 55 % of what it did when new"},
 				{"AI on it", "room for a model of 5.0 GB, roughly 2.1 word pieces a second (estimated)"}}}
+			s.open(visit{page: "plug"})
+			s.door, s.learned = &Way{Code: "4821"}, true
+			return s
+		},
+		"plug-open": func() *Screen {
+			s := sample(false)
+			s.plug = Plug{Ready: true, Card: "plug0", Heard: true}
+			s.computer = &Computer{Locked: true, Rows: [][2]string{{"Computer", "Dell Latitude E6430, BIOS from 2013"}}}
+			s.door = &Way{Code: "4821", stop: func() {}}
+			s.open(visit{page: "plug"})
+			return s
+		},
+		"plug-alone": func() *Screen {
+			s := sample(false)
+			s.plug = Plug{Ready: true, Card: "plug0", Alone: true}
 			s.open(visit{page: "plug"})
 			return s
 		},
@@ -429,8 +448,12 @@ func TestPlugState(t *testing.T) {
 	if p := readPlug(root); p.Power {
 		t.Error("power without a cable")
 	}
+	put("tmp/plug-alone", "") // left over
+	if p := readPlug(root); p.Alone {
+		t.Error("only a drive, and no plug at all")
+	}
 	put("tmp/plug-on", "plug0\n")
-	if p := readPlug(root); !p.Heard || p.Off || p.Card != "plug0" {
+	if p := readPlug(root); !p.Heard || p.Off || !p.Alone || p.Card != "plug0" {
 		t.Errorf("%+v", p)
 	}
 	c, err := readComputer(strings.NewReader(`{"rows":[["Computer","A\u001b[2J\u009b\u202e"]],"disks_locked":true,"more":"<script>"}`))
@@ -480,6 +503,97 @@ func TestLearn(t *testing.T) {
 	}
 }
 
+// Only a whole description is kept, and one computer cannot fill the storage
+func TestDescribe(t *testing.T) {
+	var whole bytes.Buffer
+	z := gzip.NewWriter(&whole)
+	io.WriteString(z, strings.Repeat("what it is made of ", 9000))
+	z.Close()
+	say := whole.Bytes()
+	at := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/machine" {
+			t.Error(r.URL.Path)
+		}
+		w.Write(say)
+	}))
+	defer at.Close()
+	dir := t.TempDir()
+	c := &Computer{from: at.URL, name: "dell-e1"}
+	file := filepath.Join(dir, "dell-e1.tgz")
+	if err := c.describe(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]byte{say[:len(say)-9], []byte("<html>"), nil} {
+		say = bad
+		if err := c.describe(dir); err == nil {
+			t.Errorf("kept %d bytes that are not all of it", len(bad))
+		}
+		if b, _ := os.ReadFile(file); !bytes.Equal(b, whole.Bytes()) {
+			t.Error("the good one is gone")
+		}
+	}
+	say = whole.Bytes()
+	for i := range mostOfAll {
+		os.WriteFile(filepath.Join(dir, fmt.Sprint(i, ".tgz")), nil, 0o644)
+	}
+	if err := (&Computer{from: at.URL, name: "one-more"}).describe(dir); err == nil {
+		t.Error("the storage has no end")
+	}
+	if all, _ := filepath.Glob(dir + "/*.new"); len(all) > 0 {
+		t.Error("left over: ", all)
+	}
+}
+
+// A pulled cable must not cost the description: it is asked for until it is whole
+func TestDescribeAgain(t *testing.T) {
+	var whole bytes.Buffer
+	z := gzip.NewWriter(&whole)
+	io.WriteString(z, strings.Repeat("what it is made of ", 9000))
+	z.Close()
+	asked := make(chan bool, 9)
+	cut := atomic.Bool{}
+	cut.Store(true)
+	at := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cut.Load() {
+			w.Write(whole.Bytes()[:50])
+		} else {
+			w.Write(whole.Bytes())
+		}
+		asked <- true
+	}))
+	defer at.Close()
+	s := sample(false)
+	s.root = t.TempDir()
+	meet := func() {
+		s.learn(&Computer{from: at.URL, raw: []byte(`{"maker":"Dell","model":"E6430","bios":"A2","rows":[["a","b"]]}`)})
+	}
+	file := func() bool {
+		all, _ := filepath.Glob(filepath.Join(s.root, "data/learned/*.tgz"))
+		return len(all) == 1
+	}
+	meet()
+	<-asked
+	time.Sleep(100 * time.Millisecond)
+	if file() {
+		t.Error("half a description was kept")
+	}
+	cut.Store(false)
+	meet()
+	<-asked
+	for i := 0; i < 50 && s.described.Load() == nil; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !file() {
+		t.Error("it was not asked for again")
+	}
+	meet()
+	select {
+	case <-asked:
+		t.Error("asked for although it is there")
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
 func TestPlugTouch(t *testing.T) {
 	var ran []string
 	old := command
@@ -509,10 +623,19 @@ func TestPlugTouch(t *testing.T) {
 	s.draw(c)
 	n := len(s.places)
 	for i := range makers {
-		p := s.places[n-1-len(makers)+i]
+		p := s.places[n-2-len(makers)+i]
 		p.do(s)
 		<-done
 	}
+	touch(1100, c.h-200) // it is not in the menu of that computer
+	if s.draw(c); len(s.places) == 0 || s.places[len(s.places)-1].x > 1000 {
+		t.Error("it takes a second tap while it changes")
+	}
+	s.changing = time.Time{}
+	s.plug.Alone = true
+	touch(1100, c.h-200)
+	s.changing = time.Time{}
+	s.plug.Alone = false
 	touch(400, c.h-200)
 	// Stopped: no way back while it may still be on that computer
 	s.switching, s.plug = time.Time{}, Plug{Ready: true, Off: true, Power: true}
@@ -521,7 +644,7 @@ func TestPlugTouch(t *testing.T) {
 	}
 	s.loose = true
 	touch(400, c.h-200)
-	want := "plug on,keys start F12 30,keys start Esc 30,keys start F12 30,keys start F9 30,keys start F12 30,keys start F12 30,plug off,plug home"
+	want := "plug on,keys start F12 30,keys start Esc 30,keys start F12 30,keys start F9 30,keys start F12 30,keys start F12 30,plug alone,plug all,plug off,plug home"
 	if got := strings.Join(ran, ","); got != want {
 		t.Errorf("%s", got)
 	}

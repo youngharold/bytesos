@@ -4,10 +4,14 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -60,7 +64,7 @@ func main() {
 			fmt.Fprint(screen, "\x1b]PDb07cf0\x1b[H\x1b[2J\x1b[?25l"+strings.ReplaceAll(s, "\n", "\r\n"))
 		}
 	}
-	show(page(Report{}, false, false))
+	show(page(Report{}, false, false, ""))
 
 	h := newHardware()
 	h.settle(12 * time.Second)
@@ -72,11 +76,22 @@ func main() {
 	var now atomic.Pointer[[]byte]
 	var met atomic.Bool
 	first := make(chan bool, 1)
+	fresh := func() {
+		select {
+		case first <- true:
+		default:
+		}
+	}
+	d := &doorway{root: "/", next: startNext, seen: fresh}
+	if _, k, err := ed25519.GenerateKey(rand.Reader); err == nil { // another one at every start
+		d.key = k
+	}
+	d.takeOver()
 	go cable(func() []byte { return *now.Load() }, func() {
 		if !met.Swap(true) {
-			first <- true
+			fresh()
 		}
-	})
+	}, d)
 	for {
 		r := look("/")
 		r.ReadGBs = memorySpeed(r.MemoryMB)
@@ -85,7 +100,7 @@ func main() {
 		if now.Swap(&b) == nil {
 			close(ready)
 		}
-		show(page(r, true, met.Load()))
+		show(page(r, true, met.Load(), d.code()))
 		tell(append(b, '\n'))
 	wait:
 		for {
@@ -99,11 +114,11 @@ func main() {
 				case 'r':
 					leave(syscall.LINUX_REBOOT_CMD_RESTART)
 				case 'l':
-					show(page(Report{}, false, false))
+					show(page(Report{}, false, false, ""))
 					break wait
 				}
 			case <-first:
-				show(page(r, true, true))
+				show(page(r, true, met.Load(), d.code()))
 			case <-h.changed:
 				h.settle(3 * time.Second)
 				break wait
@@ -115,9 +130,11 @@ func main() {
 var ready = make(chan bool) // there is a first report
 
 // cable serves the phone on every network card that is a plug, and on no other
-func cable(report func() []byte, met func()) {
+func cable(report func() []byte, met func(), d *doorway) {
 	<-ready
 	busy := map[string]bool{}
+	ejected := map[string]int{}
+	all := func(w io.Writer) error { return machine("/", w, report(), kernelLog()) }
 	gone := make(chan string)
 	for {
 		for _, c := range cards("/sys") {
@@ -129,9 +146,16 @@ func cable(report func() []byte, met func()) {
 			}
 			busy[c.Name] = true
 			go func() {
-				serve(c.Name, report, met)
+				serve(c.Name, report, all, met, func(own *net.IPAddr, end <-chan bool) {
+					if d.key != nil {
+						note("the door is closed: %v", d.serve(own, d.handler(report, kernelLog, all), end))
+					}
+				})
 				gone <- c.Name
 			}()
+		}
+		if len(busy) == 0 {
+			takeOver(ejected)
 		}
 		select {
 		case n := <-gone:
@@ -163,6 +187,45 @@ func up(name string) error {
 	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(s), syscall.SIOCSIFFLAGS, uintptr(unsafe.Pointer(&r))); e != 0 {
 		return e
 	}
+	return nil
+}
+
+func kernelLog() []byte {
+	b := make([]byte, 1<<20)
+	n, err := syscall.Klogctl(3, b) // all of it, and it stays there
+	if err != nil {
+		return nil
+	}
+	return b[:n]
+}
+
+const (
+	sysKexecFileLoad = 320
+	rebootKexec      = 0x45584543
+)
+
+// startNext hands this computer to another kernel and system, without its BIOS
+// and without the plug. With Secure Boot the kernel itself refuses one that is
+// not signed.
+func startNext(kernel, system string) error {
+	k, err := os.Open(kernel)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	s, err := os.Open(system)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	line := append([]byte(text("/proc/cmdline")), 0)
+	if _, _, e := syscall.Syscall6(sysKexecFileLoad, k.Fd(), s.Fd(), uintptr(len(line)), uintptr(unsafe.Pointer(&line[0])), 0, 0); e != 0 {
+		return fmt.Errorf("the kernel does not take it: %w", e)
+	}
+	go func() {
+		time.Sleep(time.Second) // so that home still gets the answer
+		leave(rebootKexec)
+	}()
 	return nil
 }
 

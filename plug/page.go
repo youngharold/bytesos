@@ -81,7 +81,7 @@ func rows(r Report) (all [][2]string) {
 }
 
 // page is what the computer's own screen shows, 80 letters wide
-func page(r Report, done, met bool) string {
+func page(r Report, done, met bool, code string) string {
 	var b strings.Builder
 	b.WriteString("\n  \x1b[1;35mBytesOS\x1b[0m\n\n")
 	if !done {
@@ -111,7 +111,11 @@ func page(r Report, done, met bool) string {
 		b.WriteString("  A DISK COULD NOT BE LOCKED. Nothing was written to it, but take care.\n")
 	}
 	if met {
-		b.WriteString("  The phone on the cable shows the same.\n")
+		b.WriteString("  The phone on the cable shows the same.")
+		if code != "" {
+			b.WriteString(" Its code must be \x1b[1;35m" + code + "\x1b[0m.")
+		}
+		b.WriteString("\n")
 	}
 	b.WriteString("\n  O  switch off     R  restart     L  look again\n")
 	return b.String()
