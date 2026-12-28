@@ -16,6 +16,19 @@ You plug an old phone into an old computer and switch the computer on. It starts
 
 The phone wins on the point where most live systems fail: the Wi-Fi chip in an old computer often needs a driver or a file that is not there. With the phone as the network card it does not matter which chip is inside, or whether there is one at all.
 
+## Nobody has to open the BIOS
+The BIOS, or UEFI in newer computers, is the first program a computer runs. Nothing on a cable can come before it. But its menu is a thing for keys, and the phone can be a keyboard as well. So the owner does one of these, and the plug does the rest:
+
+1. **The computer still starts Windows or Linux.** Plug the phone in, open the one file on its drive and say yes. The computer restarts straight into BytesOS. Windows has its own way to start from USB once, and so has Linux.
+2. **It does not, or its disk is empty.** Tap the maker's name on the phone and switch the computer on. The phone presses that maker's key for the start menu at the right moment, F12 for a Dell, F9 for an HP. When the menu shows, the phone's screen has the arrows and Enter. It remembers what worked for this model.
+3. **It starts from USB by itself.** Many do when they find nothing else.
+
+This is needed once. As soon as BytesOS runs, it tells the computer itself where to start from the next time.
+
+Computers with Secure Boot start only signed systems. For them the plug uses the signed start files and the signed kernel of Debian, with our system on top, so that this setting can stay as it is.
+
+The phone presses keys only after a tap on its own screen, only while the computer starts, and shows each key it presses.
+
 ## What happens
 1. The phone is told "be a plug". It shows itself to the computer as a USB drive with one small system on it, and shows a code.
 2. The computer starts from USB. The whole system goes into its memory. From here on it does not need the drive any more, and its own disks are locked against writing.
@@ -43,7 +56,8 @@ The phone is the loader, not a part of the computer. It stays plugged in until t
 - **Small.** The aim is less than 64 MB for everything, so that it starts quickly from a slow port and fits into a computer with 512 MB.
 
 ## Limits known today
-- Secure Boot starts only signed systems. It has to be switched off in the computer's settings, until there is a signed version.
+- Some computers accept only Microsoft's own systems under Secure Boot, or have a password on their start menu. There the owner has to change the setting once by hand.
+- Whether every BIOS accepts the phone as a keyboard in the first seconds has to be tried. Old ones are known to be picky.
 - Computers from before about 2012 start the old way (BIOS), later ones the new way (UEFI). The drive needs both.
 - Very old ones cannot start from USB at all, and those with a 32-bit processor need a kernel of their own. Neither is planned for the first version.
 - How many computers accept a phone as a drive has to be tried. Others have done it for years with Android, for example [phonestick](https://github.com/JinbaIttai/phonestick). [kintsugi-usb](https://github.com/jmagly/kintsugi-usb) shows the other way: a large stick that carries several agents and models itself.
@@ -54,7 +68,8 @@ Each one is finished when it has run and its result is written down.
 | | Step | Checked by |
 | --- | --- | --- |
 | 1 | The phone shows a drive and turns into a network card | another computer sees both, the bytes on the drive are right |
-| 2 | A small system for computers: kernel, first program, locked disks, a report | a virtual computer, started in the old and in the new way |
+| 2 | A small system for computers: kernel, first program, locked disks, a report | a virtual computer, started in the old way, the new way and with Secure Boot on |
+| 2b | Starting without the BIOS menu: the file for Windows and Linux, the phone as a keyboard | a virtual computer first, then real ones of several makers |
 | 3 | Code, yes, and the way from home through the phone | a wrong code and a second computer are both refused |
 | 4 | The first real old computer | its disk has the same checksum before and after |
 | 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job |
