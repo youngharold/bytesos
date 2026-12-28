@@ -9,5 +9,10 @@
     "model": "name-of-the-model",
     "name": "the desk computer",
     "questions": ["Is everything all right?", "What happened lately?", "What should I look at first?"]
+  },
+  "own": {
+    "program": "/bin/own-model",
+    "url": "http://127.0.0.1:8091/v1",
+    "name": "this device"
   }
 }

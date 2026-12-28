@@ -30,7 +30,7 @@ type place struct {
 }
 
 type visit struct {
-	page  string // home, group, check, device, battery, log, ask
+	page  string // home, group, check, device, battery, plug, log, ask
 	group string
 	check string
 	shift int // the first line to show
@@ -50,10 +50,20 @@ type Screen struct {
 	pressed *rect
 	resting bool
 
+	plug      Plug
+	computer  *Computer // the one that was started from here
+	pressing  string    // the maker whose key is being pressed
+	pressAt   time.Time // since when
+	learned   bool      // a capsule about the computer on the cable is kept
+	last      string    // about which one
+	loose     bool      // the cable was out since it stopped being the plug
+	switching time.Time // since when it is becoming a plug, or itself again
+
 	asked    string
 	asking   time.Time // since when, zero when it is not
 	answer   string
-	badly    bool // the answer is an error
+	badly    bool   // the answer is an error
+	by       string // who answered
 	question chan string
 }
 
@@ -89,6 +99,8 @@ func (s *Screen) draw(c *canvas) {
 		s.device(c)
 	case "battery":
 		s.battery(c)
+	case "plug":
+		s.plugPage(c)
 	case "log":
 		s.log(c, v)
 	case "ask":
@@ -115,7 +127,9 @@ func (s *Screen) rest(c *canvas, m int) {
 	w := c.width("clock", t)
 	x := margin + m*131%max(1, c.w-2*margin-w)
 	y := 420 + m*97%max(1, c.h-420-3*margin)
-	c.text("clock", x, y, white, t)
+	if knows(s.now) {
+		c.text("clock", x, y, white, t)
+	}
 	k, say := paint["new"], ""
 	if s.house != nil {
 		k = paint[s.house.State]
@@ -152,20 +166,24 @@ func (s *Screen) home(c *canvas) {
 		return
 	}
 	s.clock(c, margin, 170, split-2*margin)
+	c.text("small", margin, c.h-margin-10, grey, s.conf.Name)
 	s.rows(c, split, margin-20, c.w-margin-split, c.h-2*margin+40)
 }
 
 // tall is the start page of a device that stands upright.
 func (s *Screen) tall(c *canvas) {
 	s.clock(c, margin, 170, c.w-2*margin)
-	s.rows(c, margin, c.h/2, c.w-2*margin, c.h/2-margin)
+	top := c.h * 42 / 100 // below two lines of news
+	s.rows(c, margin, top, c.w-2*margin, c.h-top-margin)
 }
 
 func (s *Screen) clock(c *canvas, x, y, w int) {
 	s.touchable(c, rect{0, y + 440, x + w + 40, 420}, func(s *Screen) { s.open(visit{page: "log"}) })
-	c.text("body", x, y, grey, s.now.Format("Monday, January 2"))
-	end := c.text("clock", x-18, y+360, white, s.now.Format("3:04"))
-	c.right("body", end-18, y, grey, s.now.Format("PM"))
+	if knows(s.now) {
+		c.text("body", x, y, grey, s.now.Format("Monday, January 2"))
+		end := c.text("clock", x-18, y+360, white, s.now.Format("3:04"))
+		c.right("body", end-18, y, grey, s.now.Format("PM"))
+	}
 	say, k := s.summary()
 	y += 560
 	for _, l := range c.lines("title", say, w, 2) {
@@ -187,10 +205,15 @@ func (s *Screen) clock(c *canvas, x, y, w int) {
 		c.text("small", x, y, grey, l)
 		y += 64
 	}
-	c.text("small", x, c.h-margin-10, grey, s.conf.Name)
 }
 
+// knows: without a network a phone starts in the year 1970. No clock is better than a wrong one.
+func knows(t time.Time) bool { return t.Year() >= 2026 }
+
 func (s *Screen) when(t time.Time) string {
+	if !knows(t) {
+		return ""
+	}
 	if s.now.Sub(t) > 20*time.Hour {
 		return t.Format("Jan 2")
 	}
@@ -210,7 +233,13 @@ func (s *Screen) rows(c *canvas, x, y, w, h int) {
 		}
 	}
 	all = append(all, row{visit{page: "device"}, func(r rect) { s.ownRow(c, r) }})
-	if s.conf.Agent != nil {
+	plug := row{visit{page: "plug"}, func(r rect) { s.plugRow(c, r) }}
+	if s.plug.Card != "" || s.plug.Off { // the way back must never be missing
+		all = append([]row{plug}, all...)
+	} else if s.plug.Ready {
+		all = append(all, plug)
+	}
+	if s.conf.asks() != nil {
 		all = append(all, row{visit{page: "ask"}, func(r rect) { s.askRow(c, r) }})
 	}
 	if len(all) > 6 {
@@ -295,7 +324,7 @@ func (s *Screen) ownFacts() (f []string) {
 func (s *Screen) askRow(c *canvas, r rect) {
 	mid := r.y + r.h/2
 	c.text("title", r.x+40, mid-16, accent, "Ask")
-	say := "local AI on " + s.conf.Agent.Name
+	say := "local AI on " + s.conf.asks().Name
 	switch {
 	case !s.asking.IsZero():
 		say = "thinking…"
@@ -303,7 +332,7 @@ func (s *Screen) askRow(c *canvas, r rect) {
 		say = "has answered"
 	}
 	c.right("body", r.x+r.w-40, mid-20, grey, c.cut("body", say, r.w-320))
-	c.text("small", r.x+40, mid+76, grey, c.cut("small", s.conf.Agent.Questions[0], r.w-80))
+	c.text("small", r.x+40, mid+76, grey, c.cut("small", s.conf.asks().Questions[0], r.w-80))
 }
 
 // head is the upper edge of every page but the first. All of its left half
@@ -541,8 +570,12 @@ func (s *Screen) log(c *canvas, v *visit) {
 }
 
 func (s *Screen) ask(c *canvas) {
-	a := s.conf.Agent
-	y := s.head(c, "Ask", "local AI on "+a.Name, grey) + 40
+	a := s.conf.asks()
+	say := "local AI on " + a.Name
+	if s.asked != "" && s.asking.IsZero() && !s.badly && s.by != "" {
+		say = "answered by " + s.by
+	}
+	y := s.head(c, "Ask", say, grey) + 40
 	if s.asked == "" {
 		for _, q := range a.Questions {
 			r := rect{margin - 40, y, c.w - 2*margin + 80, 210}

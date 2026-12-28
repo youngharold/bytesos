@@ -21,6 +21,7 @@ BytesOS is an open source operating system in which an AI agent looks after the 
 | Bytes Kernel | starts on a Nexus 6P from memory, draws the screen, writes a log | [kernel/nexus-6p](kernel/nexus-6p/README.md) |
 | Start screen | works by touch on a Nexus 6P, on the Linux kernel | [start](start/README.md) |
 | Asking a model at home | works, it can only answer | [start](start/README.md) |
+| A model on the phone | Qwen3.5 0.8B, 4 word pieces a second, answers when the one at home cannot be reached. Untaught, so do not trust it with decisions | [docs/small-models.md](docs/small-models.md) |
 | The plug | phone is drive, keyboard and network card; virtual computers start | [docs/plug.md](docs/plug.md) |
 
 ## How to work on it
