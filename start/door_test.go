@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -71,6 +72,9 @@ func TestWayHome(t *testing.T) {
 			case r.URL.Path == "/its-code":
 				io.WriteString(rw, code)
 				return
+			case r.URL.Path == "/report":
+				io.WriteString(rw, `{"disks":[{"id":"7-x","name":"sda","model":"HGST","gb":250,"kind":"hard disk","contents":"Windows"}]}`)
+				return
 			case r.URL.Path != "/hello":
 				b, _ := io.ReadAll(r.Body)
 				mu.Lock()
@@ -105,16 +109,28 @@ func TestWayHome(t *testing.T) {
 		}
 		return r.URL.Path == "/meet"
 	}
-	for range 5 {
+	for range mostTalks {
 		if err := w.knock(at); err == nil {
 			t.Fatal("took a broken promise")
 		}
 	}
 	answer = func(rw http.ResponseWriter, r *http.Request) bool { return false }
-	if err := w.knock(at); err == nil {
+	if err := w.knock(at); err == nil || !w.tired() {
 		t.Error("it can go on trying")
 	}
-	w.forget()
+	w.forget() // the cable is quiet for a while: that is no new beginning
+	if err := w.knock(at); err == nil {
+		t.Error("it can go on trying after a rest")
+	}
+	w.again()
+	for i := range mostTalks + 3 { // a new key each time counts as well
+		other, end := computer(load(fmt.Sprint("n", i)))
+		if err := w.knock(other); (err == nil) != (i < mostTalks) {
+			t.Errorf("talk %d: %v", i, err)
+		}
+		end()
+	}
+	w.again()
 	if err := w.knock(at); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +223,7 @@ func TestWayHome(t *testing.T) {
 		if len(more) > 0 {
 			h = more[0]
 		}
-		return "?" + url.Values{"disk": {name}, "model": {"HGST"}, "gb": {"250"}, "home": {h}}.Encode()
+		return "?" + url.Values{"disk": {name}, "id": {"7-x"}, "home": {h}}.Encode()
 	}
 	wish := func(yes bool) int {
 		done := make(chan int)
@@ -215,13 +231,16 @@ func TestWayHome(t *testing.T) {
 		for w.asks() == nil {
 			time.Sleep(time.Millisecond)
 		}
-		if q := w.asks(); q.Disk != "sda" || q.Model != "HGST" || q.GB != 250 {
+		if q := w.asks(); q.Disk != "sda" || q.Is != "250 GB hard disk, HGST (sda)" || q.On != "Windows" {
 			t.Errorf("the screen shows %+v", q)
 		}
 		if c, _ := asks(home, "PUT", "/disk"+disk("sda"), "x"); c != 403 {
 			t.Error("before the answer: ", c)
 		}
-		if c, _ := asks(home, "POST", "/wish"+disk("sdb"), ""); c != 409 {
+		if c, _ := asks(home, "POST", "/wish"+disk("sdb"), ""); c != 400 {
+			t.Error("a disk that is not there: ", c)
+		}
+		if c, _ := asks(home, "POST", "/wish"+disk("sda"), ""); c != 409 {
 			t.Error("a second question at the same time: ", c)
 		}
 		w.asks().say(yes)
@@ -245,7 +264,19 @@ func TestWayHome(t *testing.T) {
 	if c, _ := asks(home, "PUT", "/disk"+disk("sda"), "x"); c != 403 {
 		t.Error("one yes, two disks: ", c)
 	}
-	if len(asked) != before+1 {
+	if c := wish(true); c != 200 {
+		t.Error("yes means ", c)
+	}
+	if c, _ := asks(home, "PUT", "/system?kernel=1", "xyz"); c != 200 {
+		t.Error("no new system: ", c)
+	}
+	if c, _ := asks(home, "PUT", "/disk"+disk("sda"), "x"); c != 403 {
+		t.Error("the yes was for the system before: ", c)
+	}
+	if c, _ := asks(home, "GET", "/file?path="+strings.Repeat("x", 400), ""); c != 400 {
+		t.Error("a long path fills the record: ", c)
+	}
+	if len(asked) != before+2 {
 		t.Errorf("reached the computer: %q", asked[before:])
 	}
 	// The same computer again: the door stays open and the code is the same
@@ -269,6 +300,17 @@ func TestWayHome(t *testing.T) {
 			t.Error("strangers keep home out")
 			break
 		}
+	}
+	w.shut() // and opened again: the same code, no new talk
+	talks := w.talks
+	if err := w.knock(at); err != nil {
+		t.Error(err)
+	}
+	if again, _, open := w.state(); open || again != code || w.talks != talks {
+		t.Error("closing the door forgets the computer")
+	}
+	if err := w.open(here, who); err != nil {
+		t.Error(err)
 	}
 	end()
 	at2, end2 := computer(load("another"))
@@ -298,12 +340,39 @@ func TestWayHome(t *testing.T) {
 		t.Error("it did not forget")
 	}
 	for _, want := range []string{"the door is open", "home read /proc/cpuinfo", "home starts another BytesOS in its memory: 200", "the door is closed",
-		"home asks for the disk sda, HGST, 250 GB", "nobody said yes", "a person said YES", "home puts BytesOS on its disk: 200"} {
+		"home asks for the disk 250 GB hard disk, HGST (sda), on it Windows", "nobody said yes", "a person said YES", "home puts BytesOS on its disk: 200"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("%q is not in the record:\n%s", want, b)
 		}
 	}
 	if elsewhere.Load() > 0 {
 		t.Error("somebody in the house was reached")
+	}
+}
+
+func TestRecord(t *testing.T) {
+	w := &Way{record: filepath.Join(t.TempDir(), "record.txt")}
+	full := strings.Repeat("x", fullRecord+1) + "\n"
+	for i := range mostRecords {
+		os.WriteFile(w.record, []byte(full), 0o644)
+		var all sync.WaitGroup
+		for range 16 {
+			all.Go(func() {
+				if err := w.note("a line"); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		all.Wait()
+		if b, _ := os.ReadFile(fmt.Sprintf("%s.%d", w.record, i+1)); string(b) != full {
+			t.Fatal("something was lost in part ", i+1)
+		}
+		if b, _ := os.ReadFile(w.record); strings.Count(string(b), "a line") != 16 {
+			t.Fatal("lines are missing")
+		}
+	}
+	os.WriteFile(w.record, []byte(full), 0o644)
+	if err := w.note("one more"); err == nil {
+		t.Error("goes on although the record is full")
 	}
 }

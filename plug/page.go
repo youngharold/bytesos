@@ -27,7 +27,14 @@ func rows(r Report) (all [][2]string) {
 	}
 	add("Memory", "%s", mem)
 	if r.Own != "" {
-		add("BytesOS", "is installed on this computer, on %s", r.Own)
+		which := "the first system"
+		if r.Place != "" {
+			which = "a system in its memory"
+		}
+		if r.Place == "1" || r.Place == "2" {
+			which = "the system in place " + r.Place
+		}
+		add("BytesOS", "is installed on %s, %s runs. Its home can work on it over the network", r.Own, which)
 	}
 	if len(r.Disks) == 0 {
 		add("Disks", "none found")

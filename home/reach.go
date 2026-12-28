@@ -5,7 +5,6 @@
 package main
 
 import (
-	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -31,6 +30,7 @@ import (
 
 const help = `reach  works on a computer that was started from the plug, through the phone
 
+  reach find                  which computers with BytesOS are there now
   reach name                  who home is: write this into the phone's
                               start.json as "door"
   reach hello                 is the door open?
@@ -39,10 +39,15 @@ const help = `reach  works on a computer that was started from the plug, through
   reach file /sys/...         one file or folder of what the kernel knows
   reach machine FILE.tgz      all of that, without serial numbers
   reach system KERNEL SYSTEM  start another BytesOS in its memory
+  reach update KERNEL SYSTEM  the same, and keep it, on a computer on which
+                              BytesOS is installed. If home does not reach the
+                              new one, the one before comes back by itself
   reach install DISK PLUG.IMG put BytesOS on one of its disks, for example sda.
                               EVERYTHING ON THAT DISK IS GONE THEN. The phone
                               asks first, and somebody there has to say yes
 
+  -on    a computer on which BytesOS is installed, by its label or the
+         beginning of its name, without the phone
   -at    where the phone is, for example 192.0.2.7:4244 (or BYTESOS_PHONE)
   -phone the name of the phone, asked for once and then remembered
   -key   the file with the key of home`
@@ -51,14 +56,17 @@ const most = 64 << 20 // of one answer
 
 type letters struct{ w io.Writer }
 
-func (l letters) Write(b []byte) (int, error) {
-	c := bytes.Map(func(r rune) rune {
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
 		if r != '\n' && r != '\t' && !unicode.IsPrint(r) {
 			return '?'
 		}
 		return r
-	}, b)
-	if _, err := l.w.Write(c); err != nil {
+	}, s)
+}
+
+func (l letters) Write(b []byte) (int, error) {
+	if _, err := io.WriteString(l.w, plain(string(b))); err != nil {
 		return 0, err
 	}
 	return len(b), nil
@@ -67,17 +75,18 @@ func (l letters) Write(b []byte) (int, error) {
 func main() {
 	at := flag.String("at", os.Getenv("BYTESOS_PHONE"), "")
 	phone := flag.String("phone", "", "")
+	on := flag.String("on", "", "")
 	dir, _ := os.UserConfigDir()
 	file := flag.String("key", filepath.Join(dir, "bytesos", "home.key"), "")
 	flag.Usage = func() { fmt.Fprintln(os.Stderr, help) }
 	flag.Parse()
-	if err := run(os.Stdout, *at, *phone, *file, flag.Args()); err != nil {
-		fmt.Fprintln(os.Stderr, "reach:", err)
+	if err := run(os.Stdout, *at, *phone, *on, *file, flag.Args()); err != nil {
+		fmt.Fprintln(letters{os.Stderr}, "reach:", err)
 		os.Exit(1)
 	}
 }
 
-func run(out io.Writer, at, phone, file string, do []string) error {
+func run(out io.Writer, at, phone, on, file string, do []string) error {
 	key, err := door.Load(file)
 	if err != nil {
 		return err
@@ -88,6 +97,30 @@ func run(out io.Writer, at, phone, file string, do []string) error {
 	if do[0] == "name" {
 		fmt.Fprintln(out, door.Name(door.Public(key)))
 		return nil
+	}
+	computers := file + ".computers"
+	if do[0] == "find" && len(do) == 1 {
+		for _, o := range find(door.Public(key), book(computers), 3*time.Second, false) {
+			if o.at == "" {
+				o.at = "does not answer"
+			}
+			fmt.Fprintf(out, "%.10s  %-40s %s\n", o.name, o.label, o.at)
+		}
+		return nil
+	}
+	if on != "" {
+		some := which(book(computers), on)
+		if at == "" || at == os.Getenv("BYTESOS_PHONE") {
+			o, err := reachOne(door.Public(key), some, on, 15*time.Second)
+			if err != nil {
+				return err
+			}
+			at, phone = o.at, o.name
+		} else if len(some) == 1 {
+			phone = some[0].name
+		} else {
+			return fmt.Errorf("%d computers are called %q, see reach find", len(some), on)
+		}
 	}
 	if at == "" {
 		return errors.New("where is the phone? Say -at ADDRESS:4244")
@@ -125,7 +158,7 @@ func run(out io.Writer, at, phone, file string, do []string) error {
 			b, _ := io.ReadAll(io.LimitReader(res.Body, 500))
 			return fmt.Errorf("%s: %s", res.Status, strings.TrimSpace(string(b)))
 		}
-		if b, _ := os.ReadFile(known); strings.TrimSpace(string(b)) != phone { // it is there and has its key
+		if b, _ := os.ReadFile(known); on == "" && strings.TrimSpace(string(b)) != phone { // it is there and has its key
 			if err := os.WriteFile(known, []byte(phone+"\n"), 0o600); err != nil {
 				return err
 			}
@@ -144,7 +177,7 @@ func run(out io.Writer, at, phone, file string, do []string) error {
 			text = letters{out}
 		}
 	}
-	send := func(to string, v url.Values, files [][2]string) error {
+	send := func(to string, v url.Values, files [][2]string, out io.Writer) error {
 		var all []io.Reader
 		var size int64
 		for _, one := range files {
@@ -165,7 +198,7 @@ func run(out io.Writer, at, phone, file string, do []string) error {
 			v.Set(one[0]+"-sum", hex.EncodeToString(h.Sum(nil)))
 			all, size = append(all, f), size+n
 		}
-		return ask("PUT", to+"?"+v.Encode(), io.MultiReader(all...), size, text)
+		return ask("PUT", to+"?"+v.Encode(), io.MultiReader(all...), size, out)
 	}
 	switch {
 	case (do[0] == "hello" || do[0] == "report" || do[0] == "log") && len(do) == 1:
@@ -193,7 +226,30 @@ func run(out io.Writer, at, phone, file string, do []string) error {
 		}
 		return os.Rename(do[1]+".new", do[1])
 	case do[0] == "system" && len(do) == 3:
-		return send("/system", url.Values{}, [][2]string{{"kernel", do[1]}, {"system", do[2]}})
+		return send("/system", url.Values{}, [][2]string{{"kernel", do[1]}, {"system", do[2]}}, text)
+	case do[0] == "update" && len(do) == 3 && on != "":
+		var before strings.Builder // which place it runs from: the new one is in the other
+		if err := ask("GET", "/file?path=/proc/cmdline", nil, 0, &before); err != nil {
+			return err
+		}
+		if err := send("/system", url.Values{"keep": {"1"}}, [][2]string{{"kernel", do[1]}, {"system", do[2]}}, io.Discard); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "It is on the disk and starts now. Is it fine?")
+		// The old one may still answer for a moment
+		for end := time.Now().Add(5 * time.Minute); time.Now().Before(end); time.Sleep(3 * time.Second) {
+			time.Sleep(3 * time.Second)
+			c.CloseIdleConnections()
+			if o := find(door.Public(key), []one{{name: phone}}, 3*time.Second, false)[0]; o.at != "" {
+				at = o.at
+			}
+			var up strings.Builder
+			if err := ask("GET", "/file?path=/proc/cmdline", nil, 0, &up); err == nil && up.String() != before.String() {
+				fmt.Fprintln(out, "it runs the new one")
+				return nil
+			}
+		}
+		return errors.New("it does not answer. If the new one is no good, the one before comes back in 15 minutes")
 	case do[0] == "install" && len(do) == 3:
 		// The computer says what this disk is, and it must still be the same later
 		var b strings.Builder
@@ -201,9 +257,10 @@ func run(out io.Writer, at, phone, file string, do []string) error {
 			return err
 		}
 		var r struct {
-			Disks []struct {
-				Name, Model, Kind, Contents string
-				GB                          int
+			Maker, Model string
+			Disks        []struct {
+				ID, Name, Model, Kind, Contents string
+				GB                              int
 			}
 		}
 		if err := json.Unmarshal([]byte(b.String()), &r); err != nil {
@@ -213,13 +270,22 @@ func run(out io.Writer, at, phone, file string, do []string) error {
 			if d.Name != do[1] {
 				continue
 			}
-			v := url.Values{"disk": {d.Name}, "model": {d.Model}, "gb": {fmt.Sprint(d.GB)}, "home": {door.Name(door.Public(key))}}
-			fmt.Fprintf(os.Stderr, "%s: %d GB %s, %s. On it now: %s\nThe phone asks.\n", d.Name, d.GB, d.Kind, d.Model, d.Contents)
+			v := url.Values{"disk": {d.Name}, "id": {d.ID}, "home": {door.Name(door.Public(key))}}
+			fmt.Fprintf(letters{os.Stderr}, "%s: %d GB %s, %s. On it now: %s\nThe phone asks.\n", d.Name, d.GB, d.Kind, d.Model, d.Contents)
 			// Without a phone in between, this is the plug, and nobody is there to ask
 			if err := ask("POST", "/wish?"+v.Encode(), nil, 0, io.Discard); err != nil && !strings.HasPrefix(err.Error(), "404") {
 				return err
 			}
-			return send("/disk", v, [][2]string{{"image", do[2]}})
+			var name strings.Builder
+			if err := send("/disk", v, [][2]string{{"image", do[2]}}, &name); err != nil {
+				return err
+			}
+			o := one{name: strings.TrimSpace(name.String()), label: strings.ReplaceAll(strings.TrimSpace(r.Maker+" "+r.Model), "\n", " ")}
+			if len(o.name) != 43 {
+				return errors.New("it does not say who it is now")
+			}
+			fmt.Fprintln(out, o.name)
+			return o.keep(computers)
 		}
 		return fmt.Errorf("that computer has no disk %q", do[1])
 	}

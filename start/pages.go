@@ -27,7 +27,8 @@ const margin = 100
 // place is a part of the screen that does something when it is touched.
 type place struct {
 	rect
-	do func(*Screen)
+	say string // what stands on it, when it is a button
+	do  func(*Screen)
 }
 
 type visit struct {
@@ -57,6 +58,9 @@ type Screen struct {
 	knocked   time.Time    // at its door, for the code
 	gone      time.Time    // since when it does not answer, while the door may be open
 	reading   *Wish        // the question of home that is on the screen
+	readAt    time.Time    // since when
+	held      place        // what the finger went down on
+	heldOn    visit        // and on which page
 	told      *Wish        // the one the screen was switched on for
 	pressing  string       // the maker whose key is being pressed
 	pressAt   time.Time    // since when
@@ -73,6 +77,33 @@ type Screen struct {
 	badly    bool   // the answer is an error
 	by       string // who answered
 	question chan string
+}
+
+func (s *Screen) under(x, y int) (p place) {
+	for i := len(s.places) - 1; i >= 0; i-- {
+		if s.places[i].has(x, y) {
+			return s.places[i]
+		}
+	}
+	return
+}
+
+// hold remembers what the finger went down on. The picture may change before it
+// comes up again, and then a touch must not do something else.
+func (s *Screen) hold(x, y int) {
+	s.held, s.heldOn, s.pressed = s.under(x, y), *s.at(), nil
+	if s.held.do != nil {
+		r := s.held.rect
+		s.pressed = &r
+	}
+}
+
+func (s *Screen) release(x, y int) {
+	s.pressed = nil
+	if p := s.under(x, y); p.do != nil && p.rect == s.held.rect && p.say == s.held.say && *s.at() == s.heldOn {
+		p.do(s)
+	}
+	s.held = place{}
 }
 
 func (s *Screen) at() *visit { return &s.way[len(s.way)-1] }
@@ -121,7 +152,7 @@ func (s *Screen) draw(c *canvas) {
 // touchable must be called before its content is drawn, because the mark for a
 // pressed place lies under it.
 func (s *Screen) touchable(c *canvas, r rect, do func(*Screen)) {
-	s.places = append(s.places, place{r, do})
+	s.places = append(s.places, place{rect: r, do: do})
 	if s.pressed != nil && *s.pressed == r {
 		c.fill(r, press)
 	}
@@ -487,6 +518,9 @@ func (s *Screen) device(c *canvas) {
 // choice is one of several answers, of which one is always chosen.
 func (s *Screen) choice(c *canvas, r rect, say string, chosen bool, do func(*Screen)) {
 	s.touchable(c, r, do)
+	if n := len(s.places); n > 0 && s.places[n-1].rect == r {
+		s.places[n-1].say = say
+	}
 	if chosen {
 		c.fill(r, deep)
 	} else { // only a frame: every lit point costs power

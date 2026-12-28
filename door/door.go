@@ -107,6 +107,10 @@ func Code(computer, phone ed25519.PublicKey, own, other string) string {
 	return fmt.Sprintf("%03d %03d", n/1000, n%1000)
 }
 
+// Question is what home asks on its own network to find the computers that
+// belong to it. Others do not answer it.
+func Question(home ed25519.PublicKey) string { return "BytesOS? " + Name(home) }
+
 // Straight is a client that goes to the device at the other end and nowhere
 // else, whatever that one answers.
 func Straight(dial func(ctx context.Context) (net.Conn, error)) *http.Client {

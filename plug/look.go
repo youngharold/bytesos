@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"bytesos/door"
 )
 
 // Report is what BytesOS says about a computer after looking at it. No serial
@@ -31,10 +33,14 @@ type Report struct {
 	Settings string   `json:"bios_settings,omitempty"` // the driver through which they can be read
 	Locked   bool     `json:"disks_locked"`
 	Own      string   `json:"own_disk,omitempty"`     // BytesOS is installed on this one
+	Place    string   `json:"place,omitempty"`        // of the system that runs, see placeNow
 	Changed  string   `json:"changed_disk,omitempty"` // since this start
 }
 
+// ID says that a disk is still the same one, at the same start of this
+// computer. It says nothing about which disk in the world it is.
 type Disk struct {
+	ID       string `json:"id,omitempty"`
 	Name     string `json:"name"`
 	Model    string `json:"model"`
 	GB       int    `json:"gb"`
@@ -169,6 +175,17 @@ func isDisk(sys, n string) bool {
 	return !hidden && !strings.Contains(n, "boot") && !strings.Contains(n, "rpmb") && number(sys, "block", n, "size") > 0
 }
 
+var thisStart = door.Random()[:12]
+
+// diskID uses the number that the kernel gives to every disk that appears. It
+// gives none of them twice.
+func diskID(number string) string {
+	if number == "" {
+		return ""
+	}
+	return number + "-" + thisStart
+}
+
 func disks(root string) (list []Disk, locked bool) {
 	sys := filepath.Join(root, "sys")
 	all, _ := os.ReadDir(filepath.Join(sys, "block"))
@@ -179,7 +196,7 @@ func disks(root string) (list []Disk, locked bool) {
 			continue
 		}
 		b := filepath.Join(sys, "block", n)
-		d := Disk{Name: n, Model: clean(text(b, "device/model")), Locked: text(b, "ro") == "1", Health: "unknown"}
+		d := Disk{Name: n, Model: clean(text(b, "device/model")), Locked: text(b, "ro") == "1", Health: "unknown", ID: diskID(text(b, "diskseq"))}
 		if d.Model == "" {
 			d.Model = clean(text(b, "device/name"))
 		}

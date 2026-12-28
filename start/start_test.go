@@ -117,8 +117,8 @@ func TestPages(t *testing.T) {
 		"plug-erase": func() *Screen {
 			s := sample(false)
 			s.plug = Plug{Ready: true, Card: "plug0", Heard: true}
-			s.computer = &Computer{Locked: true, raw: []byte(`{"disks":[{"name":"sda","model":"HGST HTS7250","gb":250,"kind":"hard disk","contents":"Windows, start area or FAT"}]}`)}
-			s.reading = &Wish{Disk: "sda", Model: "HGST HTS7250", GB: 250}
+			s.computer = &Computer{Locked: true}
+			s.reading = &Wish{Disk: "sda", Is: "250 GB hard disk, HGST HTS7250 (sda)", On: "Windows, start area or FAT", answer: make(chan bool, 1)}
 			s.door = &Way{Code: "482 113", stop: func() {}, wish: s.reading}
 			s.open(visit{page: "plug"})
 			return s
@@ -675,5 +675,80 @@ func TestNoWrongClock(t *testing.T) {
 	}
 	if c := time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC); slices.Equal(picture(a), picture(c)) {
 		t.Error("no clock is shown although the time is known")
+	}
+}
+
+// A touch belongs to the picture it began on
+func TestTouchThatOutlivesItsPage(t *testing.T) {
+	old := command
+	defer func() { command = old }()
+	asked := &Wish{Disk: "sda", Is: "250 GB hard disk", On: "Windows", answer: make(chan bool, 1)}
+	for _, turn := range []int{topLeft, upright} {
+		s := sample(false)
+		s.plug = Plug{Ready: true, Card: "plug0", Heard: true}
+		s.computer = &Computer{Locked: true}
+		shut := false
+		s.door = &Way{Code: "482 113", stop: func() { shut = true }, wish: asked}
+		s.open(visit{page: "plug"})
+		c, _ := newCanvas(1440, 2560, turn)
+		find := func(say string) (x, y int) {
+			s.draw(c)
+			for _, p := range s.places {
+				if p.say == say {
+					return p.x + p.w/2, p.y + p.h/2
+				}
+			}
+			t.Fatalf("there is no %q", say)
+			return
+		}
+		none := func(why string) {
+			select {
+			case <-asked.answer:
+				t.Error("an answer that nobody gave: ", why)
+			default:
+			}
+		}
+		var did []string
+		command = func(name string, arg ...string) { did = append(did, name) }
+		x, y := find("Home asks about a disk")
+		s.hold(x, y)
+		s.release(x, y)
+		if s.reading != asked {
+			t.Fatal("the question does not open")
+		}
+		s.draw(c)
+		s.hold(x, y) // tapped twice
+		s.release(x, y)
+		none("tapped twice")
+		x, y = find("Yes, erase it")
+		s.hold(x, y)
+		s.release(x, y)
+		none("in the first second")
+		s.readAt = time.Now().Add(-2 * time.Second)
+		// It is silent for a moment, and a finger is on the way to something else
+		for _, say := range []string{"Yes, erase it", "No, leave it"} {
+			x, y = find(say)
+			keep := s.computer
+			s.computer = nil
+			s.draw(c)
+			s.hold(x, y)
+			s.computer = keep
+			s.draw(c)
+			s.release(x, y)
+			none("the page came under the finger")
+		}
+		x, y = find("Yes, erase it")
+		s.hold(x, y)
+		s.release(x, y)
+		if yes := <-asked.answer; !yes {
+			t.Error("yes means no")
+		}
+		s.door.wish = nil // the answer has gone out, and the finger comes down once more
+		s.draw(c)
+		s.hold(x, y)
+		s.release(x, y)
+		if len(did) > 0 || shut {
+			t.Error("the second tap does ", did, shut)
+		}
 	}
 }

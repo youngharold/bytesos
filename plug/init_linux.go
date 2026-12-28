@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,7 +46,7 @@ func main() {
 	}
 	defer func() { // the first program must never end
 		if e := recover(); e != nil {
-			fmt.Println("\n  BytesOS stopped with an error:", e, "\n  Nothing on its disks was changed. The computer restarts in one minute.")
+			fmt.Println("\n  BytesOS stopped with an error:", e, "\n  The computer restarts in one minute.")
 			time.Sleep(time.Minute)
 			leave(syscall.LINUX_REBOOT_CMD_RESTART)
 		}
@@ -71,6 +72,12 @@ func main() {
 	// Read only as well: from here on nobody can change what the BIOS starts next
 	syscall.Mount("efivarfs", "/sys/firmware/efi/efivars", "efivarfs", syscall.MS_RDONLY, "")
 
+	if placeNow() == "" {
+		h.decide()
+	}
+	reached := make(chan bool, 1)
+	go h.prove(reached)
+
 	keys := make(chan byte)
 	go readKeys(screen, keys)
 	var now atomic.Pointer[[]byte]
@@ -88,16 +95,30 @@ func main() {
 		d.key = k
 	}
 	d.takeOver()
+	var lasting atomic.Pointer[doorway]
 	go cable(func() []byte { return *now.Load() }, func() {
 		if !met.Swap(true) {
 			fresh()
 		}
-	}, d)
+	}, d, &lasting)
 	for {
 		r := look("/")
 		r.ReadGBs = memorySpeed(r.MemoryMB)
 		r.Locked = r.Locked && h.refuse() == nil
-		r.Own, _ = installed()
+		r.Place = placeNow()
+		var own Own
+		if r.Own, own, _ = ownHome("/sys", "/dev"); r.Own != "" {
+			if l, err := own.lasting(d); err == nil {
+				l.keep = h.keep
+				l.seen = func() { // home was here
+					select {
+					case reached <- true:
+					default:
+					}
+				}
+				lasting.Store(l)
+			}
+		}
 		if o := h.did.Load(); o != nil {
 			r.Changed = *o
 		}
@@ -111,8 +132,13 @@ func main() {
 		for {
 			select {
 			case <-stop:
-				leave(syscall.LINUX_REBOOT_CMD_RESTART)
+				if h.doing() == "" {
+					leave(syscall.LINUX_REBOOT_CMD_RESTART)
+				}
 			case k := <-keys:
+				if h.doing() != "" { // half a system on a disk helps nobody
+					continue
+				}
 				switch k | 0x20 {
 				case 'o':
 					leave(syscall.LINUX_REBOOT_CMD_POWER_OFF)
@@ -134,16 +160,20 @@ func main() {
 
 var ready = make(chan bool) // there is a first report
 
-// cable serves the phone on every network card that is a plug, and on no other
-func cable(report func() []byte, met func(), d *doorway) {
+// cable serves the phone on every network card that is a plug. On the others an
+// installed computer listens to its home, see lasting.go.
+func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway]) {
 	<-ready
 	busy := map[string]bool{}
 	ejected := map[string]int{}
 	all := func(w io.Writer) error { return machine("/", w, report(), kernelLog()) }
 	gone := make(chan string)
 	for {
+		plugged := false
 		for _, c := range cards("/sys") {
-			if c.Kind != "plug" || busy[c.Name] {
+			plugged = plugged || c.Kind == "plug"
+			l := lasting.Load()
+			if busy[c.Name] || c.Kind != "plug" && (c.Kind != "cable" || l == nil) {
 				continue
 			}
 			if err := up(c.Name); err != nil {
@@ -151,6 +181,11 @@ func cable(report func() []byte, met func(), d *doorway) {
 			}
 			busy[c.Name] = true
 			go func() {
+				if c.Kind != "plug" {
+					l.atHome(c.Name, l.handler(report, kernelLog, all))
+					gone <- c.Name
+					return
+				}
 				serve(c.Name, report, all, met, func(own *net.IPAddr, end <-chan bool) {
 					if d.key != nil {
 						note("the door is closed: %v", d.serve(own, d.handler(report, kernelLog, all), end))
@@ -159,7 +194,7 @@ func cable(report func() []byte, met func(), d *doorway) {
 				gone <- c.Name
 			}()
 		}
-		if len(busy) == 0 {
+		if !plugged {
 			takeOver(ejected)
 		}
 		select {
@@ -212,7 +247,7 @@ const (
 // startNext hands this computer to another kernel and system, without its BIOS
 // and without the plug. With Secure Boot the kernel itself refuses one that is
 // not signed.
-func startNext(kernel, system string) error {
+func startNext(kernel, system, place string) error {
 	k, err := os.Open(kernel)
 	if err != nil {
 		return err
@@ -223,7 +258,10 @@ func startNext(kernel, system string) error {
 		return err
 	}
 	defer s.Close()
-	line := append([]byte(text("/proc/cmdline")), 0)
+	words := slices.DeleteFunc(strings.Fields(text("/proc/cmdline")), func(w string) bool {
+		return strings.HasPrefix(w, "plug.place=") || strings.HasPrefix(w, "panic=")
+	})
+	line := append([]byte(strings.Join(append(words, "plug.place="+place, "panic=20"), " ")), 0)
 	if _, _, e := syscall.Syscall6(sysKexecFileLoad, k.Fd(), s.Fd(), uintptr(len(line)), uintptr(unsafe.Pointer(&line[0])), 0, 0); e != 0 {
 		return fmt.Errorf("the kernel does not take it: %w", e)
 	}
@@ -276,17 +314,20 @@ func readKeys(f *os.File, out chan<- byte) {
 
 // hardware loads the drivers for what is there and locks every disk that shows up
 type hardware struct {
-	x       index
-	base    string
-	mu      sync.Mutex
-	loading sync.Mutex // a driver may need one that is still on its way in
-	tried   map[string]bool
-	last    time.Time // when something new was seen
-	changed chan bool
-	quiet   bool
-	opened  atomic.Pointer[string] // the one disk that may be written now
-	did     atomic.Pointer[string] // the last one that was
-	redraw  func()
+	x        index
+	base     string
+	mu       sync.Mutex
+	loading  sync.Mutex // a driver may need one that is still on its way in
+	tried    map[string]bool
+	last     time.Time // when something new was seen
+	changed  chan bool
+	quiet    bool
+	opened   atomic.Pointer[string] // the one disk that may be written now
+	did      atomic.Pointer[string] // the last one that was
+	writing  sync.Mutex
+	unlocked atomic.Pointer[string] // while its first bytes to its last are written
+	locks    sync.Mutex             // one locks or unlocks at a time
+	redraw   func()
 }
 
 func newHardware() *hardware {
@@ -454,9 +495,11 @@ func (h *hardware) doing() string {
 
 // lock makes every disk read only in the kernel itself
 func (h *hardware) lock() {
+	h.locks.Lock()
+	defer h.locks.Unlock()
 	all, _ := os.ReadDir("/sys/block")
 	for _, e := range all {
-		if o := h.opened.Load(); o != nil && *o == e.Name() || text("/sys/block", e.Name(), "ro") == "1" {
+		if o := h.unlocked.Load(); o != nil && *o == e.Name() || text("/sys/block", e.Name(), "ro") == "1" {
 			continue
 		}
 		if f, err := os.Open("/dev/" + e.Name()); err == nil {
@@ -471,6 +514,8 @@ func (h *hardware) lock() {
 // tests in a virtual computer the start line can say plug.prove. Then it also
 // tries to write, the same bytes that are there, and must fail.
 func (h *hardware) refuse() error {
+	h.writing.Lock()
+	defer h.writing.Unlock()
 	h.lock()
 	prove := strings.Contains(" "+text("/proc/cmdline")+" ", " plug.prove ")
 	all, _ := os.ReadDir("/sys/block")

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 )
 
 // Installing puts the same bytes on a disk from which the plug starts a
@@ -42,6 +43,10 @@ type disk interface {
 type Own struct {
 	Key  string `json:"key"`
 	Home string `json:"home"`
+	// Which system runs, see places.go
+	Use    int `json:"use,omitempty"`
+	Fine   int `json:"fine,omitempty"`
+	Starts int `json:"starts,omitempty"`
 }
 
 func install(d disk, size int64, image io.ReaderAt, length int64, own Own) error {
@@ -58,8 +63,15 @@ func install(d disk, size int64, image io.ReaderAt, length int64, own Own) error
 	}
 	clearAt := func(at, n int64) error { _, err := d.WriteAt(make([]byte, n), at); return err }
 	// The old table has a copy at the end of the disk
-	if err := errors.Join(clearAt(0, sector), d.Sync(), clearAt(sector, 33*sector), clearAt(size-33*sector, 33*sector)); err != nil {
-		return err
+	for _, step := range []func() error{
+		func() error { return clearAt(0, sector) },
+		d.Sync, // from here on it does not start any more, so the rest may go
+		func() error { return clearAt(sector, 33*sector) },
+		func() error { return clearAt(size-33*sector, 33*sector) },
+	} {
+		if err := step(); err != nil {
+			return err
+		}
 	}
 	b := make([]byte, 1<<20)
 	each := func(do func(at int64, b []byte) error) error {
@@ -78,7 +90,15 @@ func install(d disk, size int64, image io.ReaderAt, length int64, own Own) error
 		return err
 	}
 	keep := (length + 1<<20 - 1) >> 20 << 20
-	if err := errors.Join(clearAt(keep, recordRoom), putOwn(d, keep, own), d.Sync(), d.Forget()); err != nil {
+	if err := clearAt(keep, recordRoom); err != nil {
+		return err
+	}
+	for range 2 { // into both places
+		if err := putOwn(d, keep, own); err != nil {
+			return err
+		}
+	}
+	if err := errors.Join(d.Sync(), d.Forget()); err != nil {
 		return err
 	}
 	c := make([]byte, len(b))
@@ -98,7 +118,7 @@ func install(d disk, size int64, image io.ReaderAt, length int64, own Own) error
 	}
 	// 0xef: a disk that starts a computer the new way needs this type
 	first[tableAt+4] = 0xef
-	rest := min((size-keep)/sector, 1<<32-1)
+	rest := min((size-keep)/sector, 1<<32-1-keep/sector)
 	p := first[tableAt+16:]
 	copy(p, []byte{0, 0xfe, 0xff, 0xff, 0xda, 0xfe, 0xff, 0xff})
 	binary.LittleEndian.PutUint32(p[8:], uint32(keep/sector))
@@ -136,18 +156,27 @@ func partitions(first []byte) (all []part, err error) {
 
 // ownOf says who this computer is, when BytesOS is installed on the disk.
 func ownOf(d io.ReaderAt) (Own, error) {
-	first := make([]byte, sector)
-	if _, err := d.ReadAt(first, 0); err != nil {
-		return Own{}, err
-	}
-	parts, err := partitions(first)
+	at, err := keepsAt(d)
 	if err != nil {
 		return Own{}, err
 	}
-	if len(parts) != 2 || parts[1].kind != 0xda {
-		return Own{}, errors.New("nothing is installed there")
+	return getOwn(d, at)
+}
+
+// keepsAt is the place on the disk for what this computer keeps
+func keepsAt(d io.ReaderAt) (int64, error) {
+	first := make([]byte, sector)
+	if _, err := d.ReadAt(first, 0); err != nil {
+		return 0, err
 	}
-	return getOwn(d, parts[1].from*sector)
+	parts, err := partitions(first)
+	if err != nil {
+		return 0, err
+	}
+	if len(parts) != 2 || parts[1].kind != 0xda {
+		return 0, errors.New("nothing is installed there")
+	}
+	return parts[1].from * sector, nil
 }
 
 // What a computer keeps is written into one of two places, in turns. A power cut
@@ -209,5 +238,13 @@ func latest(d io.ReaderAt, at int64) (j []byte, turn uint64, err error) {
 			j, turn = b[h+12:h+12+n], t
 		}
 	}
+	if turn != 0 { // one good copy is enough
+		err = nil
+	}
 	return
 }
+
+// paper is a disk that is only a file, for tests
+type paper struct{ *os.File }
+
+func (paper) Forget() error { return nil }

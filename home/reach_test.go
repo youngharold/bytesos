@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestReach(t *testing.T) {
 		case "/log":
 			http.Redirect(w, r, other.URL+"/admin", 302)
 		case "/report":
-			io.WriteString(w, `{"disks":[{"name":"sda","model":"HGST","gb":250,"kind":"hard disk","contents":"Windows"}]}`)
+			io.WriteString(w, `{"maker":"Dell Inc.","model":"Latitude\u001b E6430","disks":[{"id":"7-x","name":"sda","model":"HGST","gb":250,"kind":"hard disk","contents":"Windows"}]}`)
 		case "/machine":
 			z := gzip.NewWriter(w)
 			io.WriteString(z, "all of it")
@@ -51,7 +52,8 @@ func TestReach(t *testing.T) {
 		case "/wish", "/disk":
 			b, _ := io.ReadAll(r.Body)
 			q := r.URL.Query()
-			got = append(got, r.Method+r.URL.Path+" "+q.Get("disk")+" "+q.Get("model")+" "+q.Get("gb")+" "+string(b))
+			got = append(got, r.Method+r.URL.Path+" "+q.Get("disk")+" "+q.Get("id")+" "+string(b))
+			io.WriteString(w, door.Name(door.Public(phone))+"\n")
 		}
 	})}
 	go s.ServeTLS(l, "", "")
@@ -59,7 +61,7 @@ func TestReach(t *testing.T) {
 	key := filepath.Join(dir, "home")
 	do := func(phone string, what ...string) (string, error) {
 		var b strings.Builder
-		err := run(&b, l.Addr().String(), phone, key, what)
+		err := run(&b, l.Addr().String(), phone, "", key, what)
 		return b.String(), err
 	}
 	name := door.Name(door.Public(phone))
@@ -93,11 +95,28 @@ func TestReach(t *testing.T) {
 	if _, err := do("", "install", "sdb", image); err == nil || len(got) > 0 {
 		t.Error("a disk that is not there: ", got, err)
 	}
-	if _, err := do("", "install", "sda", image); err != nil || len(got) != 2 || got[0] != "POST/wish sda HGST 250 " || got[1] != "PUT/disk sda HGST 250 BYTES" {
+	if _, err := do("", "install", "sda", image); err != nil || len(got) != 2 || got[0] != "POST/wish sda 7-x " || got[1] != "PUT/disk sda 7-x BYTES" {
 		t.Errorf("%q %v", got, err)
 	}
 	if _, err := do("", "machine", file); err != nil {
 		t.Error(err)
+	}
+	// It is in the book now, and is spoken to by its label
+	all := book(key + ".computers")
+	if len(all) != 1 || all[0].name != name || all[0].label != "Dell Inc. Latitude? E6430" {
+		t.Errorf("%+v", all)
+	}
+	var o strings.Builder
+	if err := run(&o, l.Addr().String(), "", "e6430", key, []string{"hello"}); err != nil || o.String() != "BytesOS\n" {
+		t.Error(o.String(), err)
+	}
+	two := append(all, one{name: strings.Repeat("x", 43), label: "Dell Inc. Latitude? E6430 kitchen"})
+	for say, want := range map[string][]one{
+		"latitude": two, "kitchen": two[1:], "Dell Inc. Latitude? E6430": two[:1], "l": two, "nobody": nil, two[1].name: two[1:],
+	} {
+		if got := which(two, say); !slices.Equal(got, want) {
+			t.Error(say, " means ", got)
+		}
 	}
 	var b strings.Builder
 	letters{&b}.Write([]byte("a\x1b]0;x\ab\n\tä"))

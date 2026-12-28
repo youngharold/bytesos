@@ -3,9 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -13,9 +16,22 @@ const (
 	blkflsbuf  = 0x1261
 	blkrrpart  = 0x125f
 	blkgetsize = 0x80081272 // in bytes
+	blkdiskseq = 0x80081280
 )
 
-type realDisk struct{ *os.File }
+type realDisk struct {
+	*os.File
+	wrote *bool
+}
+
+func (d realDisk) WriteAt(b []byte, at int64) (int, error) {
+	*d.wrote = true
+	return d.File.WriteAt(b, at)
+}
+
+func (realDisk) ReadFrom(io.Reader) (int64, error) { return 0, errors.ErrUnsupported }
+func (realDisk) Write([]byte) (int, error)         { return 0, errors.ErrUnsupported }
+func (realDisk) WriteString(string) (int, error)   { return 0, errors.ErrUnsupported }
 
 func (d realDisk) Forget() error { return control(d.File, blkflsbuf, 0) }
 
@@ -28,71 +44,213 @@ func control(f *os.File, what, value uintptr) error {
 
 // onDisk opens this one disk for writing, for this one job. It locks itself
 // again when the job is done, also when it failed.
-func (h *hardware) onDisk(name, model string, gb int, do func(d disk, size int64) error) error {
+func (h *hardware) onDisk(name, id string, do func(d disk, size int64) error) error {
 	list, _ := disks("/")
 	found := false
 	for _, d := range list {
-		found = found || d.Name == name && d.Model == model && d.GB == gb
+		found = found || d.Name == name && d.ID == id && id != ""
 	}
 	if !found {
-		return fmt.Errorf("there is no disk %q any more that is a %s with %d GB", name, model, gb)
+		return fmt.Errorf("%q is not the disk any more that was asked about", name)
 	}
 	if s := number("/sys/block", name, "queue/logical_block_size"); s != sector {
 		return fmt.Errorf("its sectors have %d bytes, I can only do %d", s, sector)
 	}
-	if !h.opened.CompareAndSwap(nil, &name) {
-		return errors.New("another disk is being written")
+	h.opened.Store(&name)
+	h.redraw()
+	wrote, err := h.write(name, id, do)
+	if wrote {
+		h.did.Store(&name)
 	}
+	h.opened.Store(nil)
+	if f, err := os.Open("/dev/" + name); err == nil {
+		control(f, blkrrpart, 0) // the kernel reads the new table
+		f.Close()
+	}
+	h.lock()
+	select { // look at everything again
+	case h.changed <- true:
+	default:
+	}
+	return err
+}
+
+// write opens one disk for one job and locks it again, whatever happens. With an
+// id it must be this very disk. wrote says whether anything was written.
+func (h *hardware) write(name, id string, do func(d disk, size int64) error) (wrote bool, err error) {
+	h.writing.Lock()
+	defer h.writing.Unlock()
 	f, err := os.OpenFile("/dev/"+name, os.O_RDONLY, 0)
 	if err != nil {
-		h.opened.Store(nil)
-		return err
+		return false, err
 	}
-	h.redraw()
-	defer func() {
-		h.did.Store(&name)
-		h.opened.Store(nil)
-		h.lock()
-		control(f, blkrrpart, 0) // the kernel reads the new table
-		h.lock()
-		f.Close()
-		select { // look at everything again
-		case h.changed <- true:
-		default:
+	// The name may belong to another one since it was looked up. What is open here
+	// stays the same
+	same := func(f *os.File) error {
+		var n uint64
+		if err := control(f, blkdiskseq, uintptr(unsafe.Pointer(&n))); id != "" && (err != nil || diskID(strconv.FormatUint(n, 10)) != id) {
+			return fmt.Errorf("%q is not the disk any more that was asked about", name)
 		}
+		return nil
+	}
+	if err := same(f); err != nil {
+		f.Close()
+		return false, err
+	}
+	defer func() {
+		h.unlocked.Store(nil)
+		on := int32(1)
+		control(f, blkroset, uintptr(unsafe.Pointer(&on)))
+		f.Close()
+		h.lock()
 	}()
 	var size int64
 	if err := control(f, blkgetsize, uintptr(unsafe.Pointer(&size))); err != nil {
-		return err
+		return false, err
 	}
 	off := int32(0)
-	if err := control(f, blkroset, uintptr(unsafe.Pointer(&off))); err != nil {
-		return fmt.Errorf("the disk cannot be unlocked: %w", err)
+	h.locks.Lock() // so that nobody who locks all disks does it to this one now
+	h.unlocked.Store(&name)
+	err = control(f, blkroset, uintptr(unsafe.Pointer(&off)))
+	h.locks.Unlock()
+	if err != nil {
+		return false, fmt.Errorf("the disk cannot be unlocked: %w", err)
 	}
 	w, err := os.OpenFile("/dev/"+name, os.O_RDWR|syscall.O_EXCL, 0) // nobody else uses it
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer w.Close()
-	return do(realDisk{w}, size)
+	if err := same(w); err != nil {
+		return false, err
+	}
+	err = do(realDisk{w, &wrote}, size)
+	return wrote, err
 }
 
-// installed finds the disk that BytesOS is installed on.
-func installed() (name string, own Own) {
-	list, _ := os.ReadDir("/sys/block")
-	for _, e := range list {
-		if !isDisk("/sys", e.Name()) {
-			continue
-		}
-		f, err := os.Open(filepath.Join("/dev", e.Name()))
-		if err != nil {
-			continue
-		}
-		o, err := ownOf(f)
-		f.Close()
-		if err == nil {
-			return e.Name(), o
+// decide runs at the start of an installed computer's first system: does a newer
+// one take over? With the phone on the cable it stays, so that somebody can
+// repair what is wrong.
+func (h *hardware) decide() {
+	for _, c := range cards("/sys") {
+		if c.Kind == "plug" {
+			return
 		}
 	}
-	return "", Own{}
+	name, own, err := ownHome("/sys", "/dev")
+	if name == "" || err != nil {
+		return
+	}
+	n, now := own.next()
+	if now != own {
+		if err := h.remember(name, func(Own) Own { return now }); err != nil {
+			note("I stay the first system: %v", err)
+			return
+		}
+	}
+	if n == 0 {
+		return
+	}
+	dir, err := os.MkdirTemp("/run", "place")
+	if err != nil {
+		return
+	}
+	defer os.RemoveAll(dir)
+	f, err := os.Open("/dev/" + name)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	keep, err := keepsAt(f)
+	if err == nil {
+		var kernel, system string
+		if kernel, system, err = getPlace(f, keep, n, dir); err == nil {
+			if err = startNext(kernel, system, strconv.Itoa(n)); err == nil {
+				time.Sleep(15 * time.Second) // it does not come back, unless it did not work
+			}
+		}
+	}
+	note("the system in place %d does not start, I stay: %v", n, err)
+}
+
+// remember changes what this computer keeps about itself
+func (h *hardware) remember(name string, change func(Own) Own) error {
+	_, err := h.write(name, "", func(d disk, _ int64) error {
+		at, err := keepsAt(d)
+		if err != nil {
+			return err
+		}
+		own, err := getOwn(d, at)
+		if err != nil {
+			return err
+		}
+		if now := change(own); now != own {
+			return putOwn(d, at, now)
+		}
+		return nil
+	})
+	return err
+}
+
+// keep puts a new system into the spare place. It is tried once. When home does
+// not reach it, the one before comes back.
+func (h *hardware) keep(kernel, system string) (place string, err error) {
+	name, own, err := ownHome("/sys", "/dev")
+	if name == "" || err != nil {
+		return "", errors.New("BytesOS is not installed here")
+	}
+	n := own.spare()
+	if place = placeNow(); place == strconv.Itoa(n) {
+		return "", errors.New("the system that runs is not fine yet, restart it first")
+	}
+	_, err = h.write(name, "", func(d disk, size int64) error {
+		at, err := keepsAt(d)
+		if err != nil {
+			return err
+		}
+		return putPlace(d, size, at, n, kernel, system)
+	})
+	if err != nil {
+		return "", err
+	}
+	return strconv.Itoa(n), h.remember(name, func(o Own) Own { return o.try(n) })
+}
+
+// prove tells the first system whether the one that runs now is fine: when home
+// has reached it, or, if it was fine before, after two minutes. A new one that
+// nobody reaches makes room for the one before.
+func (h *hardware) prove(reached <-chan bool) {
+	n, err := strconv.Atoi(placeNow())
+	if err != nil {
+		return
+	}
+	name, own, err := ownHome("/sys", "/dev")
+	if name == "" || err != nil {
+		return
+	}
+	wait := 15 * time.Minute
+	if own.Fine == n {
+		wait = 2 * time.Minute
+	}
+	select {
+	case <-reached:
+	case <-time.After(wait):
+		if own.Fine != n {
+			note("home does not reach this new system, so the one before comes back")
+			leave(syscall.LINUX_REBOOT_CMD_RESTART)
+		}
+	}
+	err = h.remember(name, func(o Own) Own { return o.fine(n) })
+	note("the system in place %d is fine, written down: %v", n, err)
+}
+
+// placeNow says which system runs: "" the first one, a number for a place on the
+// disk, "memory" for one that is gone after the next start
+func placeNow() string {
+	for _, w := range strings.Fields(text("/proc/cmdline")) {
+		if p, ok := strings.CutPrefix(w, "plug.place="); ok {
+			return p
+		}
+	}
+	return ""
 }

@@ -53,7 +53,7 @@ func pretend(card, file string) error {
 	}
 	report := func() []byte { return b }
 	all := func(w io.Writer) error { return machine(root, w, b, nil) }
-	d := &doorway{key: key, root: root, next: func(kernel, system string) error {
+	d := &doorway{key: key, root: root, next: func(kernel, system, _ string) error {
 		k, err := os.Stat(kernel)
 		if err != nil {
 			return err
@@ -66,7 +66,7 @@ func pretend(card, file string) error {
 		return nil
 	}}
 	// Its disk is a file that is gone afterwards
-	d.onDisk = func(name, model string, gb int, do func(d disk, size int64) error) error {
+	d.onDisk = func(name, id string, do func(d disk, size int64) error) error {
 		f, err := os.CreateTemp("", "pretended-disk")
 		if err != nil {
 			return err
@@ -77,7 +77,7 @@ func pretend(card, file string) error {
 			return err
 		}
 		own, err := ownOf(f)
-		fmt.Printf("BytesOS is on %s, %s, %d GB, and obeys %.6s\n", name, model, gb, own.Home)
+		fmt.Printf("BytesOS is on %s, %s, and obeys %.6s\n", name, id, own.Home)
 		return err
 	}
 	d.seen = func() { fmt.Println("the code is", d.code()) }
@@ -88,7 +88,3 @@ func pretend(card, file string) error {
 }
 
 func health(string) (wear, bool) { return wear{}, false }
-
-type paper struct{ *os.File }
-
-func (paper) Forget() error { return nil }

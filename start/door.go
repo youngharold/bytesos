@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,22 +34,25 @@ type Way struct {
 
 	one      sync.Mutex // one talk at a time
 	mu       sync.Mutex
-	computer string // the name of the one on the cable
-	at       string // its address
-	Code     string // what both screens show
-	broken   int    // talks about the code that ended in the middle
+	computer string       // the name of the one on the cable
+	at       string       // its address
+	Code     string       // what both screens show
+	talks    int          // about the code, since a person began
+	inside   *http.Client // to that computer, while the door is open
 	stop     func()
 	wish     *Wish // what home asks now
 	allowed  *Wish // what a person has said yes to, once
 	until    time.Time
+
+	book sync.Mutex // one line of the record after the other
 }
 
 // Wish is a disk on which home wants to put BytesOS. Everything on it would be
 // gone, so a person answers.
 type Wish struct {
-	Disk, Model string
-	GB          int
-	answer      chan bool
+	Disk, ID string // which one, and that it is still the same one at the same start
+	Is, On   string // what the computer says about it, through the door
+	answer   chan bool
 }
 
 // what home may ask, and what it means to a person who reads the record
@@ -64,6 +68,8 @@ const (
 	longestWish  = 10 * time.Minute
 	mostVisitors = 16
 	fullRecord   = 1 << 20
+	mostRecords  = 20
+	mostTalks    = 8
 )
 
 func newWay(root, home string) (*Way, error) {
@@ -130,13 +136,16 @@ func (w *Way) knock(at string) error {
 		w.computer, w.Code = name, ""
 	}
 	w.at = at
-	enough, tired := w.Code != "", w.broken >= 5
+	enough, tired := w.Code != "", w.talks >= mostTalks
+	if !enough && !tired { // whoever tries for a code that fits does not get many chances
+		w.talks++
+	}
 	w.mu.Unlock()
 	if enough {
 		return nil
 	}
 	if tired {
-		return errors.New("the talk about the code broke off too often")
+		return errors.New("too many talks about a code")
 	}
 	promise, err := ask("/meet")
 	if err != nil {
@@ -149,8 +158,7 @@ func (w *Way) knock(at string) error {
 	if err == nil && door.Commit(who, me, theirs) != promise {
 		err = errors.New("the computer does not keep its promise")
 	}
-	if err != nil { // whoever tries for a code that fits does not get many chances
-		w.broken++
+	if err != nil {
 		return err
 	}
 	if w.computer == name {
@@ -167,6 +175,34 @@ func (w *Way) closeLocked() {
 	}
 }
 
+// shut closes the door. Which computer it was stays known, and its code.
+func (w *Way) shut() {
+	if w != nil {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.closeLocked()
+	}
+}
+
+// again is for the finger of a person who begins or ends something
+func (w *Way) again() {
+	if w != nil {
+		w.forget()
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.talks = 0
+	}
+}
+
+func (w *Way) tired() bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.Code == "" && w.talks >= mostTalks
+}
+
 // forget closes the door. The next computer is asked for its code again.
 func (w *Way) forget() {
 	if w == nil {
@@ -175,7 +211,7 @@ func (w *Way) forget() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.closeLocked()
-	w.computer, w.at, w.Code, w.broken = "", "", "", 0
+	w.computer, w.at, w.Code = "", "", ""
 }
 
 // state says which code is on both screens, for which computer, and whether
@@ -206,9 +242,24 @@ func (w *Wish) say(yes bool) {
 	}
 }
 
+// note writes a line into the record. A full one is put away and never written
+// over: when there are too many of them, nothing more is done.
 func (w *Way) note(what string) error {
+	w.book.Lock()
+	defer w.book.Unlock()
 	if i, err := os.Stat(w.record); err == nil && i.Size() > fullRecord {
-		os.Rename(w.record, w.record+".old")
+		n := 1
+		for ; n <= mostRecords; n++ {
+			if _, err := os.Stat(fmt.Sprintf("%s.%d", w.record, n)); err != nil {
+				break
+			}
+		}
+		if n > mostRecords {
+			return errors.New("the record is full")
+		}
+		if err := os.Rename(w.record, fmt.Sprintf("%s.%d", w.record, n)); err != nil {
+			return err
+		}
 	}
 	f, err := os.OpenFile(w.record, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err == nil {
@@ -268,12 +319,13 @@ func (w *Way) open(listen, who string) error {
 			http.Error(r, "the computer: "+err.Error(), http.StatusBadGateway)
 		}}
 	s := &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 8 << 10, Handler: w.gate(p)}
-	end := time.AfterFunc(longestVisit, w.forget)
+	end := time.AfterFunc(longestVisit, w.shut)
+	w.inside = c
 	w.stop = func() { end.Stop(); s.Close(); c.CloseIdleConnections(); w.note("the door is closed") }
 	go func() {
 		if err := s.Serve(tls.NewListener(few{l, make(chan bool, mostVisitors)}, conf)); !errors.Is(err, http.ErrServerClosed) {
 			log.Print("door: ", err)
-			w.forget()
+			w.shut()
 		}
 	}()
 	return nil
@@ -301,6 +353,15 @@ func (w *Way) gate(next http.Handler) http.Handler {
 			}
 			what += " " + q.Get("disk")
 		}
+		if r.URL.Path == "/system" { // the yes was for a disk of the system that runs now
+			w.mu.Lock()
+			w.wish, w.allowed = nil, nil
+			w.mu.Unlock()
+		}
+		if len(what) > 300 {
+			http.Error(rw, "too long", http.StatusBadRequest)
+			return
+		}
 		if what != "" && w.note("home "+what) != nil {
 			http.Error(rw, "the phone cannot write it down, so it does not do it", http.StatusInsufficientStorage)
 			return
@@ -311,12 +372,11 @@ func (w *Way) gate(next http.Handler) http.Handler {
 
 // ask puts the question of home on the screen and waits for a person.
 func (w *Way) ask(rw http.ResponseWriter, r *http.Request, q url.Values) {
-	gb, err := strconv.Atoi(q.Get("gb"))
-	if err != nil || q.Get("disk") == "" {
-		http.Error(rw, "which disk?", http.StatusBadRequest)
+	wish := &Wish{Disk: q.Get("disk"), ID: q.Get("id"), answer: make(chan bool, 1)}
+	if err := w.describe(wish); err != nil {
+		http.Error(rw, err.Error(), http.StatusBadRequest)
 		return
 	}
-	wish := &Wish{Disk: q.Get("disk"), Model: q.Get("model"), GB: gb, answer: make(chan bool, 1)}
 	w.mu.Lock()
 	if w.wish != nil || w.stop == nil {
 		w.mu.Unlock()
@@ -325,7 +385,7 @@ func (w *Way) ask(rw http.ResponseWriter, r *http.Request, q url.Values) {
 	}
 	w.wish, w.allowed = wish, nil
 	w.mu.Unlock()
-	about := fmt.Sprintf("the disk %s, %s, %d GB", wish.Disk, wish.Model, wish.GB)
+	about := "the disk " + wish.Is + ", on it " + wish.On
 	yes := false
 	if w.note("home asks for "+about) == nil {
 		select {
@@ -352,14 +412,54 @@ func (w *Way) ask(rw http.ResponseWriter, r *http.Request, q url.Values) {
 	io.WriteString(rw, "yes\n")
 }
 
+// describe asks the computer itself, through the door, what this disk is. What
+// home says about it does not count, and nobody on the cable can change it.
+func (w *Way) describe(wish *Wish) error {
+	w.mu.Lock()
+	c := w.inside
+	w.mu.Unlock()
+	if c == nil {
+		return errors.New("the door is closed")
+	}
+	ctx, end := context.WithTimeout(context.Background(), 30*time.Second)
+	defer end()
+	q, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://plug/report", nil)
+	if err != nil {
+		return err
+	}
+	res, err := c.Do(q)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	var r struct {
+		Disks []struct {
+			ID, Name, Model, Kind, Contents string
+			GB                              int
+		}
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&r); err != nil {
+		return err
+	}
+	for _, d := range r.Disks {
+		if d.ID != "" && d.ID == wish.ID && d.Name == wish.Disk {
+			wish.Is, wish.On = printable(fmt.Sprintf("%d GB %s, %s (%s)", d.GB, d.Kind, d.Model, d.Name)), printable(d.Contents)
+			if wish.On == "" {
+				wish.On = "nothing that I know"
+			}
+			return nil
+		}
+	}
+	return errors.New("that computer has no such disk, or not any more")
+}
+
 // may uses up the yes for one disk.
 func (w *Way) may(q url.Values) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	a := w.allowed
 	w.allowed = nil
-	return a != nil && time.Now().Before(w.until) && q.Get("disk") == a.Disk && q.Get("model") == a.Model &&
-		q.Get("gb") == strconv.Itoa(a.GB) && q.Get("home") == w.home
+	return a != nil && time.Now().Before(w.until) && q.Get("disk") == a.Disk && q.Get("id") == a.ID && q.Get("home") == w.home
 }
 
 // few takes only so many visitors at a time

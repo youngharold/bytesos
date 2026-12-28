@@ -201,27 +201,6 @@ func printable(t string) string {
 	return t
 }
 
-// disk says what the computer itself told about the disk that home asks for.
-func (c *Computer) disk(w *Wish) (is, on string) {
-	var r struct {
-		Disks []struct {
-			Name, Model, Kind, Contents string
-			GB                          int
-		}
-	}
-	json.Unmarshal(c.raw, &r)
-	for _, d := range r.Disks {
-		if d.Name == w.Disk && d.Model == w.Model && d.GB == w.GB {
-			is, on = printable(fmt.Sprintf("%d GB %s, %s (%s)", d.GB, d.Kind, d.Model, d.Name)), printable(d.Contents)
-			if on == "" {
-				on = "nothing that I know"
-			}
-			return
-		}
-	}
-	return "", ""
-}
-
 // command starts one of the system's own programs, which goes on by itself.
 var command = func(name string, arg ...string) {
 	if b, err := exec.Command("/bin/"+name, arg...).CombinedOutput(); err != nil {
@@ -280,8 +259,8 @@ func (c *Computer) tell(file string) error {
 
 // setPlug: on, off or home, see plug in Second Shift
 func (s *Screen) setPlug(how string) {
-	if how == "off" || how == "home" {
-		s.door.forget()
+	if how == "on" || how == "off" || how == "home" {
+		s.door.again()
 	}
 	s.computer, s.pressing, s.learned = nil, "", false
 	if how == "on" {
@@ -331,21 +310,20 @@ func (s *Screen) plugPage(c *canvas) {
 	}
 	moving := !s.switching.IsZero() && s.now.Sub(s.switching) < 6*time.Second
 	switch {
-	case s.computer != nil && s.door.asks() != nil && s.door.asks() == s.reading:
+	case s.computer != nil && s.reading != nil && s.door.asks() == s.reading:
 		w := s.reading
 		y = s.head(c, "Erase this disk?", "home asks", paint["down"]) + 120
-		is, on := s.computer.disk(w)
-		if is == "" {
-			write(white, "Home asks for a disk that this computer does not have.")
-			s.second(c, "Close", func(*Screen) { w.say(false) })
-			return
-		}
-		write(white, "Home wants to put BytesOS on "+is+".")
-		write(white, "On it now: "+on+".")
-		write(paint["down"], "Everything on this disk will be gone for good.")
-		// Not where the finger was that opened this page
-		button("Yes, erase it", func(*Screen) { w.say(true) })
-		s.second(c, "No, leave it", func(*Screen) { w.say(false) })
+		write(white, "Home wants to put BytesOS on this disk: "+w.Is+".")
+		write(white, "On it now: "+w.On+".")
+		write(paint["down"], "Everything on it will be gone for good.")
+		button("No, leave it", func(*Screen) { w.say(false) })
+		// Yes has a place where no other page has anything, and it does not
+		// count in the first second
+		s.choice(c, rect{margin, c.h - pick(c.w < c.h, 630, 450), min(wide, 900), 150}, "Yes, erase it", false, func(s *Screen) {
+			if time.Since(s.readAt) > time.Second {
+				w.say(true)
+			}
+		})
 	case s.computer != nil:
 		k, say := paint["ok"], "disks locked"
 		if !s.computer.Locked {
@@ -372,13 +350,16 @@ func (s *Screen) plugPage(c *canvas) {
 		if open {
 			note = "Home may work on it now. All of it is recorded."
 		}
+		if s.door.tired() {
+			note = "Too many tries for a code. Stop being the plug and begin again."
+		}
 		c.text("small", margin, c.h-pick(c.w < c.h, 520, 340), grey, c.cut("small", note, wide))
 		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
 		switch {
 		case s.door.asks() != nil:
-			s.second(c, "Home asks about a disk", func(s *Screen) { s.reading = s.door.asks() })
+			s.second(c, "Home asks about a disk", func(s *Screen) { s.reading, s.readAt = s.door.asks(), time.Now() })
 		case open:
-			s.second(c, "Close the door", func(s *Screen) { s.door.forget() })
+			s.second(c, "Close the door", func(s *Screen) { s.door.shut() })
 		case code != "":
 			s.second(c, "It shows "+code+" too: let home in", func(s *Screen) {
 				at, err := atHome(s.plug.Card)
@@ -454,7 +435,7 @@ func (s *Screen) plugPage(c *canvas) {
 		}
 		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
 		if _, _, open := s.door.state(); open { // it was here a moment ago
-			s.second(c, "Close the door", func(s *Screen) { s.door.forget() })
+			s.second(c, "Close the door", func(s *Screen) { s.door.shut() })
 			return
 		}
 		s.change(c, "I am not in its menu", "alone")

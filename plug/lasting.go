@@ -1,0 +1,140 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"bytesos/door"
+)
+
+// A computer on whose disk BytesOS is installed belongs to one home. It has a
+// lasting key, and its own network cards. On these it does three things only:
+// it answers when this one home asks who is there, it opens the door to this one
+// key, and it stays silent to everybody else. It takes no address from the
+// house's network and knows no way out of it: the address that every card gives
+// itself is enough for two machines on the same network.
+
+// lasting makes the door of an installed computer.
+func (o Own) lasting(d *doorway) (*doorway, error) {
+	seed, err1 := base64.RawURLEncoding.DecodeString(o.Key)
+	home, err2 := base64.RawURLEncoding.DecodeString(o.Home)
+	if err1 != nil || err2 != nil || len(seed) != ed25519.SeedSize || len(home) != ed25519.PublicKeySize {
+		return nil, errors.New("the disk does not say who this is")
+	}
+	return &doorway{root: d.root, next: d.next, key: ed25519.NewKeyFromSeed(seed), phone: home, stays: true}, nil
+}
+
+// answer says who this is when its home asks, and nothing to others.
+func (d *doorway) answer(question string) string {
+	if question != door.Question(d.phone) {
+		return ""
+	}
+	return door.Name(door.Public(d.key))
+}
+
+// ownHome finds the disk on which BytesOS is installed. One that can be taken
+// out does not count: somebody could have brought it.
+func ownHome(sys, dev string) (name string, own Own, err error) {
+	list, _ := os.ReadDir(filepath.Join(sys, "block"))
+	for _, e := range list {
+		n := e.Name()
+		if !isDisk(sys, n) || !built(sys, n) {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dev, n))
+		if err != nil {
+			continue
+		}
+		o, err := ownOf(f)
+		f.Close()
+		if err != nil {
+			continue
+		}
+		if name != "" {
+			return "", Own{}, errors.New("two disks say who this computer is")
+		}
+		name, own = n, o
+	}
+	return name, own, nil
+}
+
+// built says whether a disk is part of the computer
+func built(sys, n string) bool {
+	if text(sys, "block", n, "removable") == "1" {
+		return false
+	}
+	p, err := filepath.EvalSymlinks(filepath.Join(sys, "block", n))
+	if err != nil {
+		return false
+	}
+	for ; p != "/" && p != "."; p = filepath.Dir(p) {
+		s, _ := filepath.EvalSymlinks(filepath.Join(p, "subsystem"))
+		if filepath.Base(s) == "usb" {
+			return false
+		}
+	}
+	return true
+}
+
+// atHome serves one of the computer's own network cards until it is gone.
+func (d *doorway) atHome(name string, h http.Handler) error {
+	own, i, err := waitForAddress(name)
+	if err != nil {
+		return err
+	}
+	// The door first: whoever gets an answer comes at once
+	l, err := net.ListenTCP("tcp6", &net.TCPAddr{IP: own.IP, Zone: own.Zone, Port: door.Port})
+	if err != nil {
+		return err
+	}
+	u, err := net.ListenMulticastUDP("udp6", i, &net.UDPAddr{IP: net.ParseIP("ff02::1"), Port: port})
+	if err != nil {
+		l.Close()
+		return err
+	}
+	done := make(chan bool)
+	go func() {
+		defer close(done)
+		defer u.Close()
+		for {
+			time.Sleep(time.Second)
+			if now, err := net.InterfaceByName(name); err != nil || now.Index != i.Index {
+				return
+			}
+			if a, err := ownAddress(name); err == nil && !a.IP.Equal(own.IP) {
+				return
+			}
+		}
+	}()
+	go func() {
+		b := make([]byte, 128)
+		for {
+			n, from, err := u.ReadFromUDP(b)
+			if err != nil {
+				return
+			}
+			if s := d.answer(string(b[:n])); s != "" && from.IP.IsLinkLocalUnicast() && (from.Zone == name || from.Zone == own.Zone) {
+				u.WriteToUDP([]byte("BytesOS "+s), from)
+			}
+		}
+	}()
+	return d.serveOn(l, h, done)
+}
+
+func waitForAddress(name string) (own *net.IPAddr, i *net.Interface, err error) {
+	for range 100 { // the cable may take its time, and a new address is tried out first
+		if own, err = ownAddress(name); err == nil {
+			if i, err = net.InterfaceByName(name); err == nil {
+				return
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return nil, nil, err
+}

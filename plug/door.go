@@ -34,14 +34,17 @@ type doorway struct {
 	key  ed25519.PrivateKey
 	root string
 	// next starts another system
-	next func(kernel, system string) error
-	seen func() // the code is new
+	next func(kernel, system, place string) error
+	seen func() // the code is new, or home was here
+	// keep puts a new system on the disk of an installed computer
+	keep func(kernel, system string) (place string, err error)
 	// onDisk opens one disk for one job
-	onDisk func(name, model string, gb int, do func(d disk, size int64) error) error
+	onDisk func(name, id string, do func(d disk, size int64) error) error
 
 	mu    sync.Mutex
 	phone ed25519.PublicKey
 	busy  sync.Mutex
+	stays bool // an installed computer: its key is on its disk and belongs to nobody else
 	// for the code, see door.Code
 	own, other, shown string
 	runs              int
@@ -101,7 +104,7 @@ func (d *doorway) code() string {
 
 // What says which one of many this computer is, what belongs to its owner, what
 // other programs have in their memory, and what disturbs a chip when it is read
-var private = regexp.MustCompile(`^/proc/\d+(/|$)|/(resource\d.*|rom|vpd|nvram|nvmem|mem|efivars|msr)(/|$)|/[^/]*(serial|uuid|wwid|wwn|eui|nguid|asset|machine_id|boot_id|unique_id|cid$|MSDM|SLIC|iBFT|NBFT|smbios|DMI$)[^/]*$`)
+var private = regexp.MustCompile(`^/proc/\d+(/|$)|/(resource\d.*|rom|vpd|nvram|nvmem|mem|efivars|msr|eeprom|edid|pubek)(/|$)|/[^/]*(serial|uuid|wwid|wwn|eui|nguid|asset|machine_id|boot_id|unique_id|vpd_pg|nqn|address$|phys_(port|switch)_id|cid$|MSDM|SLIC|iBFT|NBFT|smbios|DMI$)[^/]*$`)
 
 const (
 	mostKernel = 64 << 20
@@ -121,7 +124,7 @@ func open(name string) bool {
 			if private.MatchString(name) {
 				return false
 			}
-			for _, no := range []string{"/proc/bus/pci", "/proc/kcore", "/proc/kmsg", "/proc/sysrq-trigger", "/proc/self", "/proc/thread-self", "/proc/1/", "/sys/kernel/debug", "/sys/kernel/tracing", "/sys/kernel/security"} {
+			for _, no := range []string{"/proc/bus/pci", "/proc/kcore", "/proc/kmsg", "/proc/sysrq-trigger", "/proc/self", "/proc/thread-self", "/proc/1/", "/sys/kernel/debug", "/sys/kernel/tracing", "/sys/kernel/security", "/sys/firmware/dmi/entries"} {
 				if strings.HasPrefix(name+"/", strings.TrimSuffix(no, "/")+"/") {
 					return false
 				}
@@ -144,7 +147,7 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 	})
 	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "BytesOS\n") })
 	mux.HandleFunc("GET /report", func(w http.ResponseWriter, r *http.Request) { w.Write(report()) })
-	mux.HandleFunc("GET /log", func(w http.ResponseWriter, r *http.Request) { w.Write(log()) })
+	mux.HandleFunc("GET /log", func(w http.ResponseWriter, r *http.Request) { w.Write(nameless(log())) })
 	mux.HandleFunc("GET /machine", func(w http.ResponseWriter, r *http.Request) {
 		if err := all(w); err != nil {
 			panic(http.ErrAbortHandler)
@@ -228,6 +231,9 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 			http.Error(w, "another phone was here first", http.StatusForbidden)
 			return
 		}
+		if d.stays && d.seen != nil {
+			d.seen()
+		}
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -283,10 +289,21 @@ func (d *doorway) take(r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := d.handOver(system); err != nil {
-		return err
+	if !d.stays { // else the next system finds the key where this one did
+		if err := d.handOver(system); err != nil {
+			return err
+		}
 	}
-	return d.next(kernel, system)
+	place := "memory"
+	if r.URL.Query().Get("keep") != "" {
+		if d.keep == nil {
+			return errors.New("BytesOS is not installed on this computer")
+		}
+		if place, err = d.keep(kernel, system); err != nil {
+			return err
+		}
+	}
+	return d.next(kernel, system, place)
 }
 
 // settle installs BytesOS on one disk of this computer. The phone lets this
@@ -294,13 +311,15 @@ func (d *doorway) take(r *http.Request) error {
 // name of the new device: it has a key of its own, and obeys the home that the
 // phone names.
 func (d *doorway) settle(r *http.Request) (string, error) {
+	if d.onDisk == nil {
+		return "", errors.New("only through the phone, after a yes")
+	}
 	home := r.URL.Query().Get("home")
 	if k, err := base64.RawURLEncoding.DecodeString(home); err != nil || len(k) != ed25519.PublicKeySize {
 		return "", errors.New("whom should it obey?")
 	}
-	gb, err := strconv.Atoi(r.URL.Query().Get("gb"))
-	if err != nil {
-		return "", errors.New("how large is the disk?")
+	if n := memory(text(d.root, "proc/meminfo")); n > 0 && r.ContentLength > int64(n)<<20/2 {
+		return "", fmt.Errorf("it is too large for a computer with %d MB", n)
 	}
 	dir, err := os.MkdirTemp(filepath.Join(d.root, "run"), "next")
 	if err != nil {
@@ -325,7 +344,7 @@ func (d *doorway) settle(r *http.Request) (string, error) {
 		return "", err
 	}
 	own := Own{Key: base64.RawURLEncoding.EncodeToString(key.Seed()), Home: home}
-	return door.Name(pub), d.onDisk(r.URL.Query().Get("disk"), r.URL.Query().Get("model"), gb, func(to disk, size int64) error {
+	return door.Name(pub), d.onDisk(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), func(to disk, size int64) error {
 		return install(to, size, f, i.Size(), own)
 	})
 }
@@ -398,11 +417,16 @@ func (d *doorway) takeOver() {
 
 // serve runs until the network card is gone
 func (d *doorway) serve(own *net.IPAddr, h http.Handler, end <-chan bool) error {
-	conf, err := door.Config(d.key, d.lets)
+	l, err := net.ListenTCP("tcp6", &net.TCPAddr{IP: own.IP, Zone: own.Zone, Port: door.Port})
 	if err != nil {
 		return err
 	}
-	l, err := net.ListenTCP("tcp6", &net.TCPAddr{IP: own.IP, Zone: own.Zone, Port: door.Port})
+	return d.serveOn(l, h, end)
+}
+
+func (d *doorway) serveOn(l net.Listener, h http.Handler, end <-chan bool) error {
+	defer l.Close()
+	conf, err := door.Config(d.key, d.lets)
 	if err != nil {
 		return err
 	}

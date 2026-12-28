@@ -215,24 +215,14 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			}
 			switch what {
 			case "press":
-				for _, a := range s.places {
-					if a.has(x, y) {
-						s.pressed = &rect{a.x, a.y, a.w, a.h}
-					}
-				}
+				s.hold(x, y)
 			case "let go":
 				s.pressed = nil
 			case "back":
 				s.pressed = nil
 				s.back()
 			case "click":
-				s.pressed = nil
-				for i := len(s.places) - 1; i >= 0; i-- {
-					if a := s.places[i]; a.has(g.x0, g.y0) {
-						a.do(s)
-						break
-					}
-				}
+				s.release(g.x0, g.y0)
 				look()
 			default:
 				continue
@@ -301,7 +291,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 				}
 			} else if !s.gone.IsZero() && time.Since(s.gone) > 2*time.Minute { // not the change to another BytesOS
 				s.gone = time.Time{}
-				s.door.forget()
+				s.door.shut()
 			} else if !finding {
 				finding = true
 				go func(card string) {

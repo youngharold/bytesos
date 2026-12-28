@@ -56,6 +56,8 @@ func (p *platter) off() {
 	p.left = -1
 }
 
+func readerAt(b []byte) *bytes.Reader { return bytes.NewReader(b) }
+
 func drive(sectors int) []byte {
 	b := make([]byte, (firstPart+sectors)*sector)
 	rand.New(rand.NewSource(1)).Read(b)

@@ -50,7 +50,7 @@ func TestDoorway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &doorway{root: root, key: k, phone: door.Public(k), next: func(k, s string) error {
+	d := &doorway{root: root, key: k, phone: door.Public(k), next: func(k, s, place string) error {
 		a, _ := os.ReadFile(k)
 		b, _ := os.ReadFile(s)
 		started = string(a) + "|" + string(b)
