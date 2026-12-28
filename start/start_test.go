@@ -263,6 +263,34 @@ func TestBattery(t *testing.T) {
 			t.Errorf("%q: %d", bad, o.Limit)
 		}
 	}
+	// The way a finger goes: This device, Battery, 80 %, stay charged
+	put("tmp/battery-care", "70 half")
+	s.own = readOwn(root)
+	for _, turn := range []int{topLeft, 0} {
+		c, _ := newCanvas(1440, 2560, turn)
+		s.way = []visit{{page: "home"}, {page: "device"}}
+		s.setCare(70, false)
+		click := func(x, y int) {
+			t.Helper()
+			s.draw(c)
+			for i := len(s.places) - 1; i >= 0; i-- {
+				if s.places[i].has(x, y) {
+					s.places[i].do(s)
+					return
+				}
+			}
+			t.Fatalf("nothing to touch at %d, %d on %s", x, y, s.at().page)
+		}
+		click(1100, c.h-200)
+		if s.at().page != "battery" {
+			t.Fatal(s.at().page)
+		}
+		click(c.w/2, 480)
+		click(c.w-300, 810)
+		if s.own.Limit != 80 || !s.own.Ready {
+			t.Errorf("turned %d: %+v", turn, s.own)
+		}
+	}
 	os.RemoveAll(filepath.Join(root, "tmp"))
 	if s.setCare(60, false); !s.unsaved {
 		t.Error("nobody was told that it was not saved")
