@@ -23,6 +23,8 @@ The BIOS, or UEFI in newer computers, is the first program a computer runs. Noth
 2. **It does not, or its disk is empty.** Tap the maker's name on the phone and switch the computer on. The phone presses that maker's key for the start menu at the right moment, F12 for a Dell, F9 for an HP. When the menu shows, the phone's screen has the arrows and Enter. It remembers what worked for this model.
 3. **It starts from USB by itself.** Many do when they find nothing else.
 
+The key for one start comes first, because it changes nothing in the computer. The order in the BIOS is changed only if that key does not work, or when BytesOS stays on this computer.
+
 This is needed once. As soon as BytesOS runs, it tells the computer itself where to start from the next time.
 
 Computers with Secure Boot start only signed systems. For them the plug uses the signed start files and the signed kernel of Debian, with our system on top, so that this setting can stay as it is.
