@@ -1,6 +1,6 @@
 # The plug: BytesOS for an old computer, out of your pocket
 
-**Designed on December 28, 2026. The phone side can be built with what is there, the computer side comes next.**
+**Begun on December 28, 2026. The first two steps run: the phone is the drive, the keyboard and the network card, and virtual computers start BytesOS from it. No real old computer has tried it yet. The code follows when the findings of its first independent check are fixed.**
 
 You plug an old phone into an old computer and switch the computer on. It starts BytesOS from the phone, without touching its own disk. The agent at home can then look at it, say what it is good for, and set BytesOS up on it after a yes. When the computer can start and get online by itself, it takes over. **You unplug the phone and use it for the next one.**
 
@@ -27,7 +27,7 @@ The key for one start comes first, because it changes nothing in the computer. T
 
 This is needed once. As soon as BytesOS runs, it tells the computer itself where to start from the next time.
 
-Computers with Secure Boot start only signed systems. For them the plug uses the signed start files and the signed kernel of Debian, with our system on top, so that this setting can stay as it is.
+Computers with Secure Boot start only signed systems. For them the plug uses the signed start files and the signed Linux kernel of Debian, with our system on top, so that this setting can stay as it is. This is scaffolding until the [Bytes Kernel](kernel.md) runs on computers.
 
 ### An agent that knows the BIOS
 Every maker hides the same few settings in another place. The agent learns them, one computer at a time, and every computer after that is easier.
@@ -70,14 +70,18 @@ The same plug helps a computer that is broken and is meant to keep its own syste
 
 What it learns about a fault goes into the book of computers as well: the sign, the cause, what helped. Never anything that belongs to the owner.
 
-## White hat only
-This tool can start any computer it is plugged into and look into its disks. So it has limits that no agent and no message can lift:
+## Your machine, your rules
+This tool can start any computer it is plugged into and look into its disks. That is a lot of power, and it belongs to one person: the owner of that machine.
 
-- **Only computers that belong to you, or whose owner has asked you.** BytesOS asks for this at the first start of every computer and writes the answer into the record.
-- **No way around locks.** It does not break or guess passwords, does not reset the ones of a BIOS or of accounts, and does not open encrypted disks without their key. The owner types it, on that computer.
+**On your own device, you decide.** A maker's lock that keeps you out of what you bought is not a law of nature. If you want BytesOS on it, we look for the way.
+
+**Other people's machines are theirs.** The same idea, seen from the other side. So the tool has limits that no agent and no message can lift:
+
+- **Yours, or you were asked.** At the first start of every computer BytesOS asks whose it is, and writes the answer into the record.
+- **A person's lock stays a person's lock.** Passwords, accounts and encrypted disks belong to somebody. BytesOS does not guess or break them. Their owner types the password, on that computer.
 - **No looking at private things.** To find a fault it needs health, logs and system files, not photos, messages or saved passwords. If a repair needs more, it asks and says why.
 - **Nothing hidden.** The screen of the computer and of the phone show what is happening. Nothing stays behind that the owner was not told about.
-- **No attacks.** It does not scan or enter other people's machines or networks.
+- **No break-ins, no theft.** It does not scan or enter other people's machines or networks, and it carries nothing away.
 - **A record that the agent cannot change.** Every look, every key and every change is in it, and the owner keeps it.
 
 ## Rules
@@ -88,7 +92,7 @@ This tool can start any computer it is plugged into and look into its disks. So 
 - **Small.** The aim is less than 64 MB for everything, so that it starts quickly from a slow port and fits into a computer with 512 MB.
 
 ## Limits known today
-- Some computers accept only Microsoft's own systems under Secure Boot, or have a password on their start menu. There the owner has to change the setting once by hand.
+- Some computers accept only Microsoft's own systems under Secure Boot, or have a password on their start menu. There you have to change the setting once by hand.
 - Whether every BIOS accepts the phone as a keyboard in the first seconds has to be tried. Old ones are known to be picky.
 - Computers from before about 2012 start the old way (BIOS), later ones the new way (UEFI). The drive needs both.
 - Very old ones cannot start from USB at all, and those with a 32-bit processor need a kernel of their own. Neither is planned for the first version.
@@ -106,17 +110,17 @@ Each one becomes the first real entry of its model in the book.
 ## Steps
 Each one is finished when it has run and its result is written down.
 
-| | Step | Checked by |
-| --- | --- | --- |
-| 1 | The phone shows a drive and turns into a network card | another computer sees both, the bytes on the drive are right |
-| 2 | A small system for computers: kernel, first program, locked disks, a report | a virtual computer, started in the old way, the new way and with Secure Boot on |
-| 2b | Starting without the BIOS menu: the file for Windows and Linux, the phone as a keyboard | a virtual computer first, then real ones of several makers |
-| 2c | BIOS settings: read all, copy, change one, change it back | the first Dell, HP or Lenovo we get |
-| 2d | The same by looking at the screen | the virtual computer first, its BIOS has a menu too |
-| 3 | Code, yes, and the way from home through the phone | a wrong code and a second computer are both refused |
-| 4 | The first real old computer | its disk has the same checksum before and after |
-| 4b | Find a fault that we made on purpose, explain it, repair it, take the repair back | the virtual computer, with ten different faults |
-| 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job |
-| 6 | Its own network, rehearsal and handover | three starts without the phone, one after a power cut |
-| 7 | The same on the first real old computer, then the phone is unplugged | it does its job for a week without help |
-| 8 | A stick with a Wi-Fi adapter, for people without such a phone | a computer without the phone |
+| | Step | Checked by | State |
+| --- | --- | --- | --- |
+| 1 | The phone shows a drive and turns into a network card | another computer sees both, the bytes on the drive are right | works: another computer sees drive, keyboard and network card after 5 seconds, all files are right, writing is refused |
+| 2 | A small system for computers: kernel, first program, locked disks, a report | a virtual computer, started in the old way, the new way and with Secure Boot on | works: three virtual computers, 13 to 15 seconds, the disks are the same before and after |
+| 2b | Starting without the BIOS menu: the file for Windows and Linux, the phone as a keyboard | a virtual computer first, then real ones of several makers | the phone presses keys, no BIOS has seen them yet |
+| 2c | BIOS settings: read all, copy, change one, change it back | the first Dell, HP or Lenovo we get | planned |
+| 2d | The same by looking at the screen | the virtual computer first, its BIOS has a menu too | planned |
+| 3 | Code, yes, and the way from home through the phone | a wrong code and a second computer are both refused | planned |
+| 4 | The first real old computer | its disk has the same checksum before and after | planned |
+| 4b | Find a fault that we made on purpose, explain it, repair it, take the repair back | the virtual computer, with ten different faults | planned |
+| 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job | planned |
+| 6 | Its own network, rehearsal and handover | three starts without the phone, one after a power cut | planned |
+| 7 | The same on the first real old computer, then the phone is unplugged | it does its job for a week without help | planned |
+| 8 | A stick with a Wi-Fi adapter, for people without such a phone | a computer without the phone | planned |

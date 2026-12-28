@@ -1,8 +1,8 @@
 # Google Nexus 6P (`angler`)
 
-Made by Huawei in 2015. Snapdragon 810, 3 GB memory, screen 1440 x 2560. Tested on one phone with 64 GB.
+Made by Huawei. Snapdragon 810, 3 GB memory, screen 1440 x 2560. Tested on one phone with 64 GB.
 
-The kernel, all programs and the installation are in [Second Shift](https://github.com/youngharold/second-shift).
+The Bytes Kernel for it is in [kernel/nexus-6p](../kernel/nexus-6p/README.md). What follows is the system that does the daily work until then. Its kernel, all programs and the installation are in [Second Shift](https://github.com/youngharold/second-shift).
 
 | | |
 | --- | --- |

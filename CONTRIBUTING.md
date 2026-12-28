@@ -2,7 +2,7 @@
 
 BytesOS has just begun, so the most useful things are not code yet:
 
-- **Tell us what is in your drawer.** Open an issue with the model, and whether its start code can be unlocked.
+- **Tell us what is in your drawer.** Open an issue with the model, and what you know about its start code: open, locked, or opened by somebody.
 - **Tell us what job it should have.** One sentence is enough.
 - **Doubt the plan.** If something in [How it fits together](docs/architecture.md) will not work, say why.
 

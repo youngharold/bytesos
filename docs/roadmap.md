@@ -5,23 +5,27 @@ Each step is finished when it has run on real hardware and its results are writt
 | | Step | State |
 | --- | --- | --- |
 | 1 | A phone that starts by itself, does a job and comes back after every crash | works on one phone, in [Second Shift](https://github.com/youngharold/second-shift) |
-| 2 | Touch and a landscape [start screen](../start/README.md) on that phone | first version runs, from memory |
+| K | **[The Bytes Kernel](kernel.md)**, our own from the first instruction. It has its own steps, and in the end it carries all the others | starts and draws on one phone |
+| 2 | Touch and a landscape [start screen](../start/README.md) on that phone, which turns with it | runs, from the phone's own storage |
 | 3 | Widgets: the watcher, a server, the clock | watcher and clock work, a server's disks and heat are next |
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
 | 5 | Node and hub: a second device joins | planned |
 | 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, doing is planned |
-| 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | designed |
+| 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | the start works with virtual computers, a real old one comes next |
 | 7b | An agent that knows the BIOS of old computers, and [an open book](../computers/README.md) of what it learned | designed |
-| 7c | Finding faults in a computer and repairing it after a yes, [white hat only](plug.md#white-hat-only) | designed |
-| 7d | From phone to phone: a phone with BytesOS puts it on another one over the cable. Only on phones that their owner has unlocked, and one model after the other. The first question is whether the Nexus can play the computer's part on the cable | idea |
+| 7c | Finding faults in a computer and repairing it after a yes, [your machine, your rules](plug.md#your-machine-your-rules) | designed |
+| 7d | From phone to phone: a phone with BytesOS puts it on another one over the cable. One model after the other, and first those that let their owner in. The first question is whether the Nexus can play the computer's part on the cable | idea |
 | 7e | [Many old phones, one large model](pool.md), over Wi-Fi | calculated |
-| 7f | TVs and game consoles whose maker allows other systems, routers, cameras and sensors. What is too small for a system of its own is looked after from outside | idea |
-| 7g | Other models, when a job needs a stronger one: the large providers and OpenRouter, with the owner's own key. Local stays the standard, and the device says before anything leaves the house | idea |
-| 7h | A provider's own agent program running on a BytesOS device, signed in by the owner with their subscription. This is the way for subscriptions, because providers do not allow every program to use them | idea |
+| 7f | Your TV, your console, your router, your cameras. They are yours, so BytesOS belongs on them if you want it there. What is too small for a system of its own is looked after from outside | idea |
+| 7g | The locked and the given up: devices that keep their owner out, or that get no more updates while they still work. One model at a time we look for the way in, and write it down for everybody. [What you own is yours](goals.md) | idea |
+| 7h | Other models, when a job needs a stronger one: the large providers and OpenRouter, with the owner's own key. Local stays the standard, and the device says before anything leaves the house | idea |
+| 7i | A provider's own agent program running on a BytesOS device, signed in by the owner with their subscription. This is the way for subscriptions, because providers do not allow every program to use them | idea |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |
-| 11 | A computer for every day in place of its old system, looked after by the agent | the long-term aim |
+| 11 | **"Copy yourself"**: plug the phone into another machine, say it, go away. An hour later BytesOS runs there, drivers included, only where its owner wants it | what everything leads to |
+| 12 | Programs that one agent wrote are shared with all, and each kernel checks them itself | after that |
+| 13 | A computer for every day in place of its old system, looked after by the agent | the long-term aim |
 
 ## Open questions
 - How do we measure useful AI work per watt so that a phone and a computer can be compared? First idea: energy for one finished task, from the question to the answer, including the machine that runs the model.
