@@ -26,7 +26,7 @@ The Wi-Fi is counted with 5 ms from phone to phone. What travels is small, a few
 - **The large cores.** The four fast cores of the first phone are still off.
 
 ## What others have measured
-- [prima.cpp](https://arxiv.org/abs/2504.08791) runs a usual 70B model on four devices of a home over Wi-Fi: 674 ms for a word piece, 1.5 a second. They were stronger than our phone, and some had graphics cards.
+- [prima.cpp](https://arxiv.org/abs/2504.08791) runs a usual 70B model on four devices of a home over Wi-Fi: 674 ms for a word piece, 1.5 a second. One of the four was a phone, and two had graphics cards.
 - [Four Raspberry Pi 5](https://linuxgizmos.com/raspberry-pi-5-cluster-runs-qwen3-30b-a3b-at-15-tokens-s-on-cpu/) on a cable run a 30B model with 3B active at 15 a second. They work on every step together instead of one after the other. That needs a fast cable, not Wi-Fi.
 
 ## The honest part
