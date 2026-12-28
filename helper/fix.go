@@ -41,7 +41,10 @@ func bad(line string, a ...any) result  { return say(link.Bad, line, a...) }
 func (h *helper) planTemp(ctx context.Context, _ map[string]string) (p plan, err error) {
 	before := h.now().Add(-tempAge)
 	s := h.sweepAll(ctx, before, false)
-	if s.files == 0 {
+	switch {
+	case s.files == 0 && s.astray > 0:
+		return p, errors.New("the folder for temporary files really leads somewhere else, so I leave it alone")
+	case s.files == 0:
 		return p, errors.New("there are no temporary files older than 7 days")
 	}
 	p.Lines = []string{fmt.Sprintf("Delete %s that are older than 7 days, %s together. Programs made them for a short time and forgot them. Files in use stay.", many(s.files, "temporary file", "temporary files"), size(s.bytes))}
@@ -70,7 +73,7 @@ func (h *helper) planPrint(ctx context.Context, _ map[string]string) (p plan, er
 	if jobs > 0 {
 		p.Lines = append(p.Lines, many(jobs, "waiting print job is", "waiting print jobs are")+" lost, for every printer. Print them again afterwards.")
 	}
-	p.Back = "Until I leave I can put the jobs back into the queue. Then they are deleted."
+	p.Back = "As long as the helper runs it can put the jobs back into the queue. When it ends they are deleted."
 	p.Minutes, p.look = 1, "print"
 	p.do = func(ctx context.Context, step func(int, string)) result {
 		dir := h.c.folder("print jobs")
@@ -93,6 +96,9 @@ func (h *helper) planPrint(ctx context.Context, _ map[string]string) (p plan, er
 		r := good("The print service runs again, %s taken out of the queue.", many(jobs, "job was", "jobs were"))
 		if moved < len(files) {
 			r = part("The print service runs again, but %s could not be taken out of the queue.", many(len(files)-moved, "file", "files"))
+		}
+		if jobs == 0 {
+			r.Back = "None is needed, no job was waiting."
 		}
 		if moved > 0 {
 			r.undo = func(ctx context.Context, _ func(int, string)) result {
@@ -171,7 +177,8 @@ func (h *helper) planNetwork(ctx context.Context, _ map[string]string) (p plan, 
 	return
 }
 
-var percent = regexp.MustCompile(`(\d{1,3})(?:[.,]\d+)?\s?%`)
+// 43%, 43.0 %, and %43 as in Turkish
+var percent = regexp.MustCompile(`(\d{1,3})(?:[.,]\d+)?[ \x{a0}\x{202f}]?%|%(\d{1,3})`)
 
 // progress finds the last percentage in what a program of Windows prints. The
 // words around it are in the language of the computer.
@@ -180,7 +187,7 @@ func progress(s string) int {
 	if len(m) == 0 {
 		return -1
 	}
-	n, _ := strconv.Atoi(m[len(m)-1][1])
+	n, _ := strconv.Atoi(m[len(m)-1][1] + m[len(m)-1][2]) // one of the two is empty
 	if n > 100 {
 		return -1
 	}

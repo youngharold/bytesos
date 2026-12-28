@@ -145,8 +145,9 @@ func TestRealSweep(t *testing.T) {
 		os.WriteFile(f, []byte("x"), 0o644)
 		os.Chtimes(f, old, old)
 	}
-	if err := os.Symlink(outside, filepath.Join(dir, "trap")); err != nil {
-		t.Log("no link here:", err)
+	err := os.Symlink(outside, filepath.Join(dir, "trap"))
+	if _, none := os.Lstat(filepath.Join(dir, "trap")); none != nil {
+		t.Log("no link here:", err) // Wine says that it has made one
 	}
 	// Both files were made just now, whatever their other date says. Wine does not know when.
 	if i, _ := os.Lstat(filepath.Join(dir, "a.tmp")); born(i).Equal(i.ModTime()) {
@@ -159,6 +160,10 @@ func TestRealSweep(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(outside, "precious.txt")); err != nil {
 		t.Error("it went out of the folder")
+	}
+	// The folder itself is a way to somewhere else, or one above it
+	if s := sweep(t.Context(), filepath.Join(dir, "trap"), time.Now().Add(time.Hour), true); s.files != 0 {
+		t.Error("it followed a folder that is a link", s)
 	}
 }
 

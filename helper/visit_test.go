@@ -212,7 +212,8 @@ func TestTemp(t *testing.T) {
 	file(t, filepath.Join(r.c.Folders["windows temp"], "d.log"), "old", 9*day, r.c.Now)
 	// A way out of the folder, as a bad program would lay it
 	file(t, filepath.Join(outside, "precious.txt"), "mine", 99*day, r.c.Now)
-	links := os.Symlink(outside, filepath.Join(dir, "trap")) == nil // Wine cannot make them
+	os.Symlink(outside, filepath.Join(dir, "trap"))
+	_, none := os.Lstat(filepath.Join(dir, "trap")) // Wine says yes and makes no link
 	os.Symlink(filepath.Join(outside, "precious.txt"), filepath.Join(dir, "trap.txt"))
 
 	p, err := r.v.Plan("temp", nil)
@@ -226,9 +227,18 @@ func TestTemp(t *testing.T) {
 	if err != nil || d.State != link.Good || !has(d.Lines, "3 files deleted") || d.Undo || d.Check == nil || d.Check.What != "space" {
 		t.Fatal(d, err)
 	}
-	for name, want := range map[string]bool{"old/deep/a.tmp": false, "mixed/b.tmp": false, "mixed/c.tmp": true, "trap": links} {
+	for name, want := range map[string]bool{"old/deep/a.tmp": false, "mixed/b.tmp": false, "mixed/c.tmp": true, "trap": none == nil} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); (err == nil) != want {
 			t.Errorf("%s: there %v, want %v", name, err == nil, want)
+		}
+	}
+	if none == nil { // the whole folder is a way to somewhere else
+		r.c.Folders["temp"] = filepath.Join(dir, "trap")
+		if _, err := r.v.Plan("temp", nil); err == nil || !strings.Contains(err.Error(), "leads somewhere else") {
+			t.Error(err)
+		}
+		if f := r.look(t, "space"); !has(f.Lines, "leads somewhere else") {
+			t.Error(f.Lines)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(outside, "precious.txt")); err != nil {

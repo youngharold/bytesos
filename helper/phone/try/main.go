@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"bytesos/phone"
 	"bytesos/phone/link"
@@ -23,7 +24,12 @@ func main() {
 	flag.Parse()
 	l, err := net.Listener(nil), error(nil)
 	if *card != "" {
-		l, err = phone.Listen(*card)
+		for range 50 { // a card gets its address a moment after the cable is in
+			if l, err = phone.Listen(*card); err == nil {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
 	} else {
 		l, err = net.Listen("tcp", *at)
 	}

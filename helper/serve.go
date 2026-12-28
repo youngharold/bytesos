@@ -259,7 +259,10 @@ func (h *helper) carryOut(ctx context.Context, p plan, step func(int, string)) l
 		return p.do(ctx, step)
 	}()
 	d := r.Done
-	d.Record, d.Name, d.Back, d.Undo = len(h.done)+1, p.Name, p.Back, r.undo != nil
+	d.Record, d.Name, d.Undo = len(h.done)+1, p.Name, r.undo != nil
+	if d.Back == "" {
+		d.Back = p.Back
+	}
 	if r.undo != nil {
 		h.undo[d.Record] = r.undo
 	}

@@ -115,9 +115,16 @@ func (h *helper) lookSpace(ctx context.Context) (f finding) {
 		}
 		f.say(state, "Drive %s has %s free of %s.%s", d.text("DeviceID"), size(free), size(all), word)
 	}
-	if s := h.sweepAll(ctx, h.now().Add(-tempAge), false); s.bytes > 100<<20 {
+	if len(f.Lines) == 0 {
+		f.say(link.Unknown, "Windows does not say how large the drives are.")
+	}
+	s := h.sweepAll(ctx, h.now().Add(-tempAge), false)
+	if s.bytes > 100<<20 {
 		f.say(link.Good, "Old temporary files take %s.", size(s.bytes))
 		f.may("temp")
+	}
+	if s.astray > 0 {
+		f.say(link.Careful, "A folder for temporary files really leads somewhere else. I leave it alone.")
 	}
 	return
 }
