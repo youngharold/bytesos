@@ -283,13 +283,13 @@ int main(int argc, char **argv)
                 for (u32 k = 0, n = 1 + any(4); k < n; k++) program[any(bytes)] ^= 1 << any(8);
                 const struct head *h = (void *)program;
                 if (check(program, any(20) ? bytes : any(bytes), &w)) { refused++; continue; }
-#ifndef __aarch64__
-                // the Mac's translator for x86 programs never comes back from a program that calls
-                // itself without end, no signal reaches it. Those are left to the test in QEMU
                 u64 r[REGISTERS] = { 0 }, fuel = 20000;
                 memcpy(mirror, constants_of(h), h->constants);
                 int a = slowly(h, r, &fuel);
                 memset(mirror, 0, ROOM);
+#ifndef __aarch64__
+                // the Mac's translator for x86 programs never comes back from a program that calls
+                // itself without end, no signal reaches it. Those are left to the test in QEMU
                 if (a == 3 || a == 5) { left_out++; continue; }
 #endif
                 passed++;
@@ -303,9 +303,7 @@ int main(int argc, char **argv)
                 raise(SIGUSR1);
                 ENDS_AFTER(0);
                 if (ending == 4 || !ending) return printf("round %u: it got OUT, address %lx\n", i, bad_address), 1;
-#ifndef __aarch64__
-                if (ending != a) return printf("round %u: a damaged one ends %d instead of %d\n", i, ending, a), 1;
-#endif
+                if (a != 3 && a != 5 && ending != a) return printf("round %u: a damaged one ends %d instead of %d\n", i, ending, a), 1;
                 memset(memory, 0, ROOM);
         }
         printf("%u damaged programs: %u refused, %u still made sense and stayed inside, %u without end were left out\n", rounds, refused, passed, left_out);

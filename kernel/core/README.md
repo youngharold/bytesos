@@ -16,7 +16,7 @@ It is written in C, with the compilers that everybody has. The lowest layers are
 
 ## Two walls around a program
 1. **The check and the translation.** A program cannot name an address outside its own 8 GB, because every address is made from the beginning of its memory and 32 bits. It cannot jump into the middle of a step. It cannot reach the stack. It can only name rights that stand in its own list.
-2. **The processor.** The program runs at the level for programs. On its map only its own memory, code and stack are open to it. This wall is meant for the day the first one has a hole, so we test it alone: a test puts 27 pieces of code for the phone (so far only the virtual one) and 32 for the computer behind the check, each does one forbidden thing, and the processor must stop it.
+2. **The processor.** The program runs at the level for programs. On its map only its own memory, code and stack are open to it. This wall is meant for the day the first one has a hole, so we test it alone: a test puts 27 pieces of code for the phone (so far only the virtual one) and 32 for the computer behind the check, each does one forbidden thing. The processor must stop it, or the kernel when it asks for something.
 
 What the second wall does not cover: the kernel is on the map of every program, closed to it. Older Intel processors leak what is on a closed page (Meltdown). There, only the first wall stands.
 
