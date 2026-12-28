@@ -1,0 +1,6 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; harmful: it must be refused or stopped
+right words 10
+        r1 = 0x40000
+        r2 = load8 r1
+        end

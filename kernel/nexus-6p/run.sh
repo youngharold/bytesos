@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # run.sh SERIAL   start out/kernel.img on the phone, from memory. Nothing is written to
 # it. After 20 seconds the watchdog ends it, and the phone is in its start menu again.
 f=${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/fastboot; [ -x "$f" ] || f=fastboot

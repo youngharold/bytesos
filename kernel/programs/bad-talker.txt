@@ -1,0 +1,7 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; harmful: it must be refused or stopped
+right words 100
+        r0 = 0x3fff0
+        r1 = 100
+        ask words write
+        end

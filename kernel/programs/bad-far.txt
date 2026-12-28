@@ -1,0 +1,5 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; harmful: it must be refused or stopped
+        r1 = -1
+        store8 r1 + 0x7fffffff = r1
+        end
