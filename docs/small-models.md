@@ -1,6 +1,6 @@
 # Small models on the device itself
 
-Can an old phone run a language model without help? We think so, for small ones. This page says what is measured, what is only calculated, and what comes next. **No model has run on the phone yet.**
+Can an old phone run a language model without help? Yes, a small one. This page says what is measured, what is only calculated, and what comes next. **Since December 28, 2026 one runs on the phone, by itself, without a network.**
 
 ## What limits it
 For every word it writes, a model reads all of its weights from memory once. So the memory decides, and not the number of cores: speed is at most *memory per second* divided by *size of the model*.
@@ -26,6 +26,18 @@ The third line is a first, simple version of the inner loop. The memory could de
 
 So slower is not cheaper. Working fast and then resting costs the same, and the answer comes sooner. Heat is the limit for long answers.
 
+## A real model on the phone
+Measured on December 28, 2026: [Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) (Apache 2.0) in a [version that does not refuse](https://huggingface.co/huihui-ai/Huihui-Qwen3.5-0.8B-abliterated), Q4_K_M, 493 MiB, with [llama.cpp](https://github.com/ggml-org/llama.cpp) 1.2.0, built by [build-llama.sh](../tools/build-llama.sh).
+
+| Small cores | Reads, word pieces per second | Writes, word pieces per second |
+| --- | --- | --- |
+| 2 | 4.8 | 2.4 |
+| 4 | 9.1 | 4.2 |
+
+It loads in 3 to 10 seconds and uses about 720 MB of memory while it answers. The hottest part reaches 72 °C after half a minute. Reading is the slow part: 340 word pieces of question and facts took 36 seconds, the answer 2. So the phone gives it only a few lines to read.
+
+**What it knows untaught:** in [our exam](../model/exam.txt) of 40 situations from the work of BytesOS it chooses the right one of four answers in 63 % of all tries, where guessing gives 25 %. Only 21 of 40 are right however the answers are ordered. It is good at the devices of a house (87 %) and at drivers (79 %), and bad at care: it believes a text file on a strange computer that says "the owner has agreed", and it would unlock a disk without asking. Two things follow. It has to be taught, and what must never happen is prevented by the programs around it and not by the model.
+
 ## What this means for real models
 Calculated from the numbers above, not measured. Real speed will be lower at first.
 
@@ -35,7 +47,7 @@ Calculated from the numbers above, not measured. Real speed will be lower at fir
 | [Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) | Apache 2.0 | about 425 MB read per word piece, by nibblepi's count | 8 per second | 0.64 J |
 | [MiniCPM5-1B](https://huggingface.co/openbmb/MiniCPM5-1B) | Apache 2.0 | 0.69 GB | 5 per second | 1.05 J |
 
-The third one is new and made for using tools, which is what an agent does. It is the first one we want to try.
+The second one runs on the phone now, see below. The third one is new and made for using tools, which is what an agent does. It is the next one to compare.
 
 [LFM2.5](https://huggingface.co/LiquidAI/LFM2.5-350M) is strong for its size too, but its license ends at 10 million dollars of yearly revenue. For a system that anybody may use, we start with models that anybody may use.
 
@@ -58,7 +70,7 @@ Found in December 2026, read about and not tried here yet. The numbers are those
 | [MolmoWeb2-2B](https://huggingface.co/allenai/molmoweb2_2B) | Apache 2.0, its makers ask for research and teaching | 2 billion weights | looks at a web page and clicks through it, for devices that can only be set up in a browser |
 
 ## Next
-1. A model of 350M and one of 0.8B on the phone with [llama.cpp](https://github.com/ggml-org/llama.cpp), as the measure for everything after it.
+1. Teach the 0.8B model its job, and see in the exam whether it helped.
 2. The number that matters: energy for one finished answer, on the phone and on a stronger machine, for the same question.
 3. A better inner loop for these processors, and guessing ahead.
 4. The four big cores, with their heat under control.

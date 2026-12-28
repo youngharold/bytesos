@@ -12,6 +12,6 @@ There are many lists of BIOS keys on the web. They contradict each other, and no
 | `settings` | what BytesOS needs, and how this computer calls it |
 | `seen` | how often it worked on a real computer, and with which BIOS version. `0` means: from a list, not tried yet |
 
-An entry has nothing in it that belongs to one person: no serial number, no name, no address. BytesOS shows what it would add and asks before it sends anything.
+An entry has nothing in it that belongs to one person: no serial number, no name, no address. BytesOS shows what it would add and asks before it sends anything, see [how it learns](../docs/learning.md).
 
 **Today every entry is a first guess from public lists.** The first real computers will confirm or correct them.

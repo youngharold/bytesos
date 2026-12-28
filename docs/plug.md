@@ -1,6 +1,6 @@
 # The plug: BytesOS for an old computer, out of your pocket
 
-**Begun on December 28, 2026. The first two steps run: the phone is the drive, the keyboard and the network card, and virtual computers start BytesOS from it. No real old computer has tried it yet. The code follows when the findings of its first independent check are fixed.**
+**Begun on December 28, 2026. The first two steps run: the phone is the drive, the keyboard and the network card, and virtual computers start BytesOS from it. No real old computer has tried it yet.**
 
 You plug an old phone into an old computer and switch the computer on. It starts BytesOS from the phone, without touching its own disk. The agent at home can then look at it, say what it is good for, and set BytesOS up on it after a yes. When the computer can start and get online by itself, it takes over. **You unplug the phone and use it for the next one.**
 
@@ -69,6 +69,20 @@ The same plug helps a computer that is broken and is meant to keep its own syste
 5. **Hand over a record.** What was found, what was done, how to undo it.
 
 What it learns about a fault goes into the book of computers as well: the sign, the cause, what helped. Never anything that belongs to the owner.
+
+## While Windows is running
+**State, December 28, 2026: planned.** Often the computer starts, and only something in it is wrong. Then nobody wants to restart it. You visit your family, plug the phone in, and tell the phone what is wrong.
+
+1. **You plug it in.** To the running system the phone is a drive with one small program on it, the helper, and a network card that leads to the phone and nowhere else.
+2. **Somebody at the computer says yes twice:** they start the helper, and Windows asks whether it may change things. Both screens show the same four digits, so that the right two have found each other. The phone never gets past a locked screen and never guesses a password.
+3. **You say what is wrong,** in your own words, on the phone.
+4. **It looks first.** Reading needs no further question: free space, health of the disks, what starts with Windows, the last errors, updates that failed, drivers, what the virus scanner found.
+5. **It says what it found and how to fix it,** in two or three sentences, with what could go wrong. You say yes on the phone. For a list of small harmless things one yes is enough.
+6. **It keeps a way back:** a restore point, or a copy of what it changes, before it changes it.
+7. **It reports.** What was wrong, what it did, how to undo it, what it could not fix. The report can stay on the computer for its owner.
+8. **It cleans up after itself.** When the phone is pulled out, the helper ends and nothing of it stays.
+
+What the small model on the phone cannot solve goes to a stronger one, if you have switched that on. See [how it learns](learning.md).
 
 ## Your machine, your rules
 This tool can start any computer it is plugged into and look into its disks. That is a lot of power, and it belongs to one person: the owner of that machine.

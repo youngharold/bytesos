@@ -20,6 +20,9 @@ Each step is finished when it has run on real hardware and its results are writt
 | 7g | The locked and the given up: devices that keep their owner out, or that get no more updates while they still work. We look for the way in, one model at a time. [What you own is yours](goals.md) | idea |
 | 7h | Other models, when a job needs a stronger one: the large providers and OpenRouter, with the owner's own key. Local stays the standard, and the device says before anything leaves the house | idea |
 | 7i | A provider's own agent program running on a BytesOS device, signed in by the owner with their subscription. This is the way for subscriptions, because providers do not allow every program to use them | idea |
+| 7j | **It learns a machine once, for everybody**: finds out by itself what it was plugged into, asks from the small model up to a large one, and turns what worked into a capsule for the next version. [How it learns](learning.md) | first piece: notes kept on the phone |
+| 7k | **Plugged into a running Windows**: say on the phone what is wrong. It looks, explains, asks, fixes and reports. [The plug](plug.md#while-windows-is-running) | planned |
+| 7l | **A model on the device itself** answers when nothing stronger can be reached. Next it is taught the work of BytesOS. [Small models](small-models.md) | answers on the Nexus 6P |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |

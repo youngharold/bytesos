@@ -6,8 +6,9 @@
 package main
 
 import (
-	"context"
+	"cmp"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -24,6 +25,8 @@ type Config struct {
 	House string `json:"house"` // address of the watcher's status.json
 	Rest  int    `json:"rest"`  // seconds without a finger until the screen rests
 	Agent *Agent `json:"agent"`
+
+	Own *OwnModel `json:"own"` // the model on this device
 }
 
 func readConfig(file string) (Config, error) {
@@ -35,7 +38,15 @@ func readConfig(file string) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return c, err
 	}
-	if a := c.Agent; a != nil {
+	if m := c.Own; m != nil {
+		if m.Program == "" {
+			return c, fmt.Errorf("the own model needs a program")
+		}
+		m.Name = cmp.Or(m.Name, "this device")
+		m.Model = cmp.Or(m.Model, "own")
+		m.URL = cmp.Or(m.URL, "http://127.0.0.1:8091/v1")
+	}
+	if a := c.asks(); a != nil {
 		if a.URL == "" || a.Model == "" {
 			return c, fmt.Errorf("the agent needs a url and a model")
 		}
@@ -129,13 +140,14 @@ type news struct {
 }
 
 type reply struct {
-	text string
-	err  error
+	text, by string
+	err      error
 }
 
 func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan string) {
-	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
+	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), plug: readPlug("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
 	house, answers := make(chan news, 1), make(chan reply, 1)
+	found, finding, missed := make(chan *Computer, 1), false, 0
 	asking := false
 	look := func() {
 		if !asking {
@@ -164,13 +176,20 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		now := time.Now()
 		// Wake up on the full minute for the clock, more often while somebody
 		// is here, and every second only while the agent thinks
+		rest := time.Duration(conf.Rest) * time.Second
+		if s.plug.Card != "" { // somebody is walking to a computer and back
+			rest = max(rest, 10*time.Minute)
+		}
 		wait := now.Truncate(time.Minute).Add(time.Minute + 20*time.Millisecond).Sub(now)
 		if !s.resting {
 			wait = min(wait, 15*time.Second)
-			wait = min(wait, max(time.Millisecond, time.Until(last.Add(time.Duration(conf.Rest)*time.Second))))
+			wait = min(wait, max(time.Millisecond, time.Until(last.Add(rest))))
 		}
 		if !s.asking.IsZero() {
 			wait = min(wait, time.Second)
+		}
+		if s.plug.Card != "" || s.plug.Off && !s.resting || time.Since(s.switching) < 8*time.Second {
+			wait = min(wait, 2*time.Second)
 		}
 		select {
 		case t := <-touches:
@@ -215,12 +234,14 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			}
 			select {
 			case q := <-s.question:
+				h := s.house
+				if s.trouble != "" { // old news would be taken for the state of now
+					h = nil
+				}
 				go func(h *House, o Own) {
-					ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
-					defer stop()
-					t, err := conf.Agent.ask(ctx, q, h, o)
-					answers <- reply{t, err}
-				}(s.house, s.own)
+					t, by, err := conf.answer(q, h, o)
+					answers <- reply{t, by, err}
+				}(h, s.own)
 			default:
 			}
 			show()
@@ -246,20 +267,63 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			show()
 		case a := <-answers:
 			s.asking = time.Time{}
-			s.answer, s.badly = plain.Replace(a.text), a.err != nil
+			s.answer, s.badly, s.by = plain.Replace(a.text), a.err != nil, a.by
 			if a.err != nil {
-				s.answer = "The model at home does not answer"
-				log.Print(a.err)
+				s.answer = "No model answers"
 			}
 			last = time.Now()
 			show()
 		case <-time.After(wait):
-			if !s.resting && time.Since(last) >= time.Duration(conf.Rest)*time.Second && s.asking.IsZero() {
+			if !s.resting && time.Since(last) >= rest && s.asking.IsZero() {
 				s.resting = true
 				s.way = s.way[:1]
 			}
 			s.own = readOwn("/")
+			before := s.plug
+			if s.plug = readPlug("/"); s.plug.Card != before.Card || s.plug.Off != before.Off {
+				s.switching = time.Time{}
+			}
+			s.loose = s.plug.Off && (s.loose || !s.plug.Power)
+			if s.plug.Card == "" {
+				s.computer = nil
+				os.Remove(onCable) // a late answer may have written it again
+			} else if !finding {
+				finding = true
+				go func(card string) {
+					c, err := findComputer(card)
+					if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+						log.Print("cable: ", err)
+					}
+					found <- c
+				}(s.plug.Card)
+			}
 			look()
+			show()
+		case o := <-found:
+			finding = false
+			if s.plug = readPlug("/"); s.plug.Card == "" { // an answer from before it was stopped
+				continue
+			}
+			if o == nil {
+				if missed++; missed < 4 || s.computer == nil {
+					continue
+				}
+				log.Print("the computer is gone")
+				os.Remove(onCable)
+			} else {
+				missed = 0
+				if s.computer == nil {
+					log.Print("a computer runs BytesOS")
+					s.learn(o)
+					last, s.resting = time.Now(), false
+					s.way = []visit{{page: "home"}, {page: "plug"}}
+				}
+				if err := o.tell(onCable); err != nil {
+					log.Print(err)
+				}
+				s.pressing = ""
+			}
+			s.computer = o
 			show()
 		}
 	}

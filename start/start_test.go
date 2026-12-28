@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func sample(bad bool) *Screen {
@@ -70,8 +71,39 @@ func TestPages(t *testing.T) {
 			s.unsaved = true
 			return s
 		},
-		"log": func() *Screen { s := sample(false); s.open(visit{page: "log"}); return s },
-		"ask": func() *Screen { s := sample(false); s.open(visit{page: "ask"}); return s },
+		"plug-off": func() *Screen { s := sample(false); s.plug.Ready = true; s.open(visit{page: "plug"}); return s },
+		"plug-leave": func() *Screen {
+			s := sample(false)
+			s.plug = Plug{Ready: true, Off: true, Power: true, Why: "USB did not work. Try again."}
+			s.open(visit{page: "plug"})
+			return s
+		},
+		"plug-home": func() *Screen {
+			s := sample(false)
+			s.plug, s.loose = Plug{Ready: true, Off: true}, true
+			s.open(visit{page: "plug"})
+			return s
+		},
+		"plug-wait": func() *Screen {
+			s := sample(false)
+			s.plug, s.pressing, s.pressAt = Plug{Ready: true, Card: "plug0", Heard: true}, "Dell", s.now
+			s.open(visit{page: "plug"})
+			return s
+		},
+		"plug-found": func() *Screen {
+			s := sample(false)
+			s.plug = Plug{Ready: true, Card: "plug0", Heard: true}
+			s.computer = &Computer{Locked: true, Rows: [][2]string{
+				{"Computer", "Dell Latitude E6430, BIOS from 2013"}, {"Started by", "BIOS"}, {"Processor", "Intel Core i5-3320M, 2 cores"},
+				{"Memory", "7.7 GB, reads 17.3 GB in a second"}, {"Disks", "250 GB hard disk, HGST HTS7250, with Windows, start area or FAT, worn: 12 places were replaced"},
+				{"Network", "the plug, cable (e1000e), Wi-Fi chip 8086:0085"}, {"Battery", "81 %, holds 55 % of what it did when new"},
+				{"AI on it", "room for a model of 5.0 GB, roughly 2.1 word pieces a second (estimated)"}}}
+			s.open(visit{page: "plug"})
+			return s
+		},
+		"home-plug": func() *Screen { s := sample(false); s.plug = Plug{Ready: true, Card: "plug0"}; return s },
+		"log":       func() *Screen { s := sample(false); s.open(visit{page: "log"}); return s },
+		"ask":       func() *Screen { s := sample(false); s.open(visit{page: "ask"}); return s },
 		"thinking": func() *Screen {
 			s := sample(false)
 			s.open(visit{page: "ask"})
@@ -327,5 +359,189 @@ func BenchmarkHome(b *testing.B) {
 	c, _ := newCanvas(1440, 2560, topLeft)
 	for b.Loop() {
 		s.draw(c)
+	}
+}
+
+func TestComputer(t *testing.T) {
+	c, err := readComputer(strings.NewReader(`{"rows":[["Computer","A\u001b[2J` + strings.Repeat("ä", 400) + `"]],"disks_locked":true}`))
+	if err != nil || !c.Locked || len(c.Rows[0][1]) > 300 || strings.Contains(c.Rows[0][1], "\x1b") || !utf8.ValidString(c.Rows[0][1]) {
+		t.Errorf("%v %+v", err, c)
+	}
+	for _, bad := range []string{"", "{}", "[]", `{"rows":[]}`, `{"rows":[["a"` + strings.Repeat(`],["a"`, 40) + `]]}`, `{"rows":"x"}`} {
+		if _, err := readComputer(strings.NewReader(bad)); err == nil {
+			t.Errorf("believed %q", bad)
+		}
+	}
+	// The keys on the screen are the ones in the book of computers
+	b, err := os.ReadFile("../computers/computers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var book []struct {
+		Maker string
+		Menu  []string
+	}
+	if err := json.Unmarshal(b, &book); err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]string{}
+	for _, m := range book {
+		keys[m.Maker] = m.Menu[0]
+	}
+	for _, m := range makers {
+		if keys[m[0]] != m[1] {
+			t.Errorf("%s: %s here, %q in the book", m[0], m[1], keys[m[0]])
+		}
+	}
+}
+
+// What the phone knows about itself as a plug, and what goes on to the house
+func TestPlugState(t *testing.T) {
+	root := t.TempDir()
+	put := func(name, s string) {
+		p := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := readPlug(root); p != (Plug{}) {
+		t.Errorf("%+v", p)
+	}
+	put("data/plug/plug.img", "x")
+	put("sys/class/udc/a/state", "configured\n")
+	put("sys/class/power_supply/charger/online", "1\n")
+	put("tmp/plug-off", "")
+	put("tmp/plug-why", "Because.\n")
+	if p := readPlug(root); p != (Plug{Ready: true, Off: true, Power: true, Why: "Because."}) {
+		t.Errorf("%+v", p)
+	}
+	// The cable is in, but the phone uses up its battery on purpose
+	put("sys/class/power_supply/charger/online", "0\n")
+	if p := readPlug(root); p.Power {
+		t.Error("power without a cable")
+	}
+	put("sys/class/power_supply/battery/charge_behaviour", "auto inhibit-charge [force-discharge]\n")
+	if p := readPlug(root); !p.Power {
+		t.Error("it believes to be off the cable while it only uses up its battery")
+	}
+	put("sys/class/power_supply/battery/charge_behaviour", "[auto] inhibit-charge force-discharge\n")
+	if p := readPlug(root); p.Power {
+		t.Error("power without a cable")
+	}
+	put("tmp/plug-on", "plug0\n")
+	if p := readPlug(root); !p.Heard || p.Off || p.Card != "plug0" {
+		t.Errorf("%+v", p)
+	}
+	c, err := readComputer(strings.NewReader(`{"rows":[["Computer","A\u001b[2J\u009b\u202e"]],"disks_locked":true,"more":"<script>"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(root, "computer.json")
+	if err := c.tell(f); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(f); string(b) != `{"rows":[["Computer","A [2J  "]],"disks_locked":true}` {
+		t.Errorf("more than the cleaned lines goes on: %s", b)
+	}
+}
+
+// The way back must be there even when the drive or the storage is gone.
+func TestPlugRow(t *testing.T) {
+	c, _ := newCanvas(1440, 2560, topLeft)
+	for _, p := range []struct {
+		plug Plug
+		row  bool
+	}{{Plug{}, false}, {Plug{Ready: true}, true}, {Plug{Off: true}, true}, {Plug{Card: "plug0"}, true}} {
+		s := sample(false)
+		s.plug = Plug{}
+		s.draw(c)
+		without := len(s.places)
+		s.plug = p.plug
+		if s.draw(c); (len(s.places) > without) != p.row {
+			t.Errorf("%+v: %d places, %d without", p.plug, len(s.places), without)
+		}
+	}
+}
+
+// What worked with a computer is kept, with the key only if it was pressed for it.
+func TestLearn(t *testing.T) {
+	s := sample(false)
+	s.root = t.TempDir()
+	s.pressing, s.pressAt = "Dell", time.Now().Add(-9*time.Second)
+	c, err := readComputer(strings.NewReader(`{"rows":[["Computer","X"]],"maker":"Dell Inc.","model":"E1","bios":"A07","disks":[],"network":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.learn(c)
+	b, err := os.ReadFile(filepath.Join(s.root, "data/learned/dell-inc-e1-a07.json"))
+	if err != nil || !s.learned || !strings.Contains(string(b), `"key": "F12"`) || !strings.Contains(string(b), `"after": 9`) {
+		t.Errorf("%v %s", err, b)
+	}
+}
+
+func TestPlugTouch(t *testing.T) {
+	var ran []string
+	old := command
+	defer func() { command = old }()
+	done := make(chan bool, 4)
+	command = func(name string, arg ...string) { ran = append(ran, name+" "+strings.Join(arg, " ")); done <- true }
+	s := sample(false)
+	c, _ := newCanvas(1440, 2560, topLeft)
+	s.plug.Ready = true
+	s.open(visit{page: "plug"})
+	touch := func(x, y int) {
+		s.draw(c)
+		for i := len(s.places) - 1; i >= 0; i-- {
+			if s.places[i].has(x, y) {
+				s.places[i].do(s)
+				<-done
+				return
+			}
+		}
+		t.Fatalf("nothing at %d, %d", x, y)
+	}
+	touch(400, c.h-200)
+	if s.draw(c); len(s.places) != 1 {
+		t.Error("while it changes, the button must be gone")
+	}
+	s.switching, s.plug.Card = time.Time{}, "plug0"
+	s.draw(c)
+	n := len(s.places)
+	for i := range makers {
+		p := s.places[n-1-len(makers)+i]
+		p.do(s)
+		<-done
+	}
+	touch(400, c.h-200)
+	// Stopped: no way back while it may still be on that computer
+	s.switching, s.plug = time.Time{}, Plug{Ready: true, Off: true, Power: true}
+	if s.draw(c); len(s.places) != 1 {
+		t.Error("it offers to go home before it was taken off")
+	}
+	s.loose = true
+	touch(400, c.h-200)
+	want := "plug on,keys start F12 30,keys start Esc 30,keys start F12 30,keys start F9 30,keys start F12 30,keys start F12 30,plug off,plug home"
+	if got := strings.Join(ran, ","); got != want {
+		t.Errorf("%s", got)
+	}
+}
+
+func TestNoWrongClock(t *testing.T) {
+	picture := func(now time.Time) []uint32 {
+		s := sample(false)
+		s.root, s.now = t.TempDir(), now
+		c, _ := newCanvas(1440, 2560, topLeft)
+		s.draw(c)
+		return slices.Clone(c.pix)
+	}
+	// The picture moves a little every minute, and is in the same place after 49
+	a := time.Date(1970, 1, 1, 8, 0, 0, 0, time.UTC)
+	b := a.Add(49 * time.Minute)
+	if !slices.Equal(picture(a), picture(b)) {
+		t.Error("a clock is shown although the time is not known")
+	}
+	if c := time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC); slices.Equal(picture(a), picture(c)) {
+		t.Error("no clock is shown although the time is known")
 	}
 }

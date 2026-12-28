@@ -1,0 +1,12 @@
+#!/bin/bash
+# Build the drive that starts BytesOS on a computer: out/plug.img. It starts the
+# old way (BIOS), the new way (UEFI) and with Secure Boot on.
+set -eu
+cd "$(dirname "$0")/.."
+img=${PLUG_BUILDER:-bytesos-plug:1}; go=${GOROOT:+$GOROOT/bin/}go
+docker image inspect "$img" >/dev/null 2>&1 || docker build -t "$img" - <tools/plug.Dockerfile
+mkdir -p out build/plug
+(cd plug && "$go" vet ./... && "$go" test ./... && GOOS=linux GOARCH=amd64 "$go" vet ./... &&
+    GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go" build -trimpath -ldflags "-s -w" -o ../build/plug/init .)
+docker run --rm --network none --cpus "${CPUS:-2}" -v "$PWD:/w" "$img" bash /w/tools/make-plug.sh
+ls -l out/plug.img

@@ -1,0 +1,103 @@
+#!/bin/bash
+# Runs in the builder, see build-plug.sh
+set -eu
+w=$(mktemp -d); r=$w/root; pc=/pc
+k=$(basename "$pc"/usr/lib/modules/*); from=$pc/usr/lib/modules/$k; to=$r/lib/modules/$k
+mkdir -p "$to" "$r"/{proc,sys,dev,run}
+
+# Drivers: everything a disk, a keyboard, a network card or a battery may need.
+# Not the ones for USB drives: the plug's own drive is not needed any more once
+# this runs, and nobody else's stick is our business.
+depmod -b "$pc/usr" "$k" 2>/dev/null || depmod -b "$pc" "$k"
+python3 - "$from" "$to" <<'PY'
+import os, re, shutil, sys
+src, dst = sys.argv[1:]
+want = re.compile(r"""^kernel/(
+  drivers/(ata|nvme/host|virtio|usb/host|usb/common|usb/core|hid/usbhid|acpi|thermal/intel)/ |
+  drivers/scsi/(sd_mod|virtio_scsi|mpt3sas/|megaraid/|aacraid/|hpsa|vmw_pvscsi) |
+  drivers/(block/virtio_blk|cpufreq/acpi-cpufreq|hid/hid(-generic)?\.|net/virtio_net) |
+  drivers/(hwmon/(coretemp|k10temp|drivetemp)|mmc/core/|mmc/host/sdhci(-pci|-acpi)?\.|mmc/host/cqhci) |
+  drivers/net/usb/(cdc_ncm|cdc_ether|rndis_host|usbnet)\. |
+  drivers/net/phy/(realtek|broadcom|bcm|marvell|smsc|micrel|intel) |
+  drivers/net/ethernet/(intel/(e100|e1000|e1000e|igb|igc)/?|realtek/(r8169|8139)|broadcom/(tg3|b44|bnx2)\.|atheros/|marvell/sk|nvidia/|sis/|via/) |
+  drivers/platform/x86/(dell/dell-wmi-sysman/|hp/hp-bioscfg/|lenovo/think-lmi|think-lmi|firmware_attributes|wmi) |
+  fs/efivarfs/)""", re.X)
+deps = {}
+for l in open(f"{src}/modules.dep"):
+    f, _, d = l.partition(":"); deps[f] = d.split()
+todo, take = [f for f in deps if want.match(f)], set()
+while todo:
+    f = todo.pop()
+    if f not in take: take.add(f); todo += deps[f]
+for f in take:
+    os.makedirs(os.path.dirname(f"{dst}/{f}"), exist_ok=True); shutil.copy(f"{src}/{f}", f"{dst}/{f}")
+name = lambda f: os.path.basename(f).split(".ko")[0].replace("-", "_")
+names = {name(f) for f in take}
+with open(f"{dst}/modules.dep", "w") as o:
+    for f in sorted(take): print(f + ":", *deps[f], file=o)
+with open(f"{dst}/modules.alias", "w") as o:
+    for l in open(f"{src}/modules.alias"):
+        p = l.split()
+        if len(p) == 3 and p[2].replace("-", "_") in names: o.write(l)
+print(len(take), "drivers")
+PY
+install -m 755 /w/build/plug/init "$r/init"
+mkdir -p "$w/files/plug"
+(cd "$r" && find . -print0 | sort -z | cpio --null -o -H newc -R 0:0 --quiet | xz -T2 -6 --check=crc32) >"$w/files/plug/system"
+cp "$pc/boot/vmlinuz-$k" "$w/files/plug/kernel"
+
+# The start files. shim is signed by Microsoft and trusts Debian, whose grub and
+# kernel follow, so Secure Boot can stay on.
+mkdir -p "$w/files/EFI/BOOT" "$w/files/EFI/debian"
+cp "$pc/usr/lib/shim/shimx64.efi.signed" "$w/files/EFI/BOOT/BOOTX64.EFI"
+cp "$pc/usr/lib/shim/mmx64.efi.signed" "$w/files/EFI/BOOT/mmx64.efi"
+cp "$pc/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed" "$w/files/EFI/BOOT/grubx64.efi"
+cat >"$w/files/EFI/debian/grub.cfg" <<'CFG'
+set timeout=0
+set gfxpayload=keep
+search --no-floppy --fs-uuid --set=root 4279-5465
+echo "BytesOS starts. This can take a minute from a slow port."
+linux /plug/kernel quiet loglevel=3 consoleblank=0 PLUGARGS
+initrd /plug/system
+boot
+CFG
+sed -i "s/ PLUGARGS/${PLUG_ARGS:+ $PLUG_ARGS}/" "$w/files/EFI/debian/grub.cfg"
+cat >"$w/files/README.txt" <<'TXT'
+BytesOS, the plug
+
+Start the computer from this drive. BytesOS looks at the computer and shows what
+is in it. It locks all disks first, so nothing on them is changed. When you
+switch the computer off and take the drive out, it starts as before.
+
+Use it only on computers that belong to you, or whose owner has asked you.
+
+https://bytesos.org
+TXT
+sed -i 's/$/\r/' "$w/files/README.txt"
+
+# One partition that both ways of starting can read
+mb=$(($(du -sm "$w/files" | cut -f1) + 6)); [ "$mb" -ge 40 ] || mb=40
+truncate -s "${mb}M" "$w/part"
+mkfs.fat -F 32 -n BYTESOS -h 2048 -i 42795465 "$w/part" >/dev/null
+mcopy -s -i "$w/part" "$w/files/"* ::/
+cat >"$w/early.cfg" <<'CFG'
+search --no-floppy --fs-uuid --set=root 4279-5465
+configfile /EFI/debian/grub.cfg
+CFG
+grub-mkimage -O i386-pc -d "$pc/usr/lib/grub/i386-pc" -p /EFI/debian -c "$w/early.cfg" -o "$w/core" \
+    biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm
+python3 - "$w" "$pc/usr/lib/grub/i386-pc/boot.img" <<'PY'
+import struct, sys
+w, boot = sys.argv[1:]
+part, core, b = open(w + "/part", "rb").read(), open(w + "/core", "rb").read(), bytearray(open(boot, "rb").read())
+assert len(b) == 512 and len(core) <= 2047 * 512, "the start program does not fit in front of the partition"
+b[0x5c:0x64] = struct.pack("<Q", 1)    # where the rest of it begins
+b[0x66:0x68] = b"\x90\x90"             # some BIOSes do not say which drive they started from
+b[0x1b8:0x1be] = b"BYTS\0\0"
+n = len(part) // 512
+b[0x1be:0x1fe] = struct.pack("<B3sB3sII", 0x80, b"\xfe\xff\xff", 0x0c, b"\xfe\xff\xff", 2048, n) + bytes(48)
+b[0x1fe:] = b"\x55\xaa"
+with open("/w/out/plug.img", "wb") as o:
+    o.write(b + core); o.write(bytes(2048 * 512 - 512 - len(core))); o.write(part)
+PY
+echo "system $(stat -c %s "$w/files/plug/system") bytes, kernel $(stat -c %s "$w/files/plug/kernel") bytes"

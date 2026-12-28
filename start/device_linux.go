@@ -154,3 +154,6 @@ func openTouch(w, h int) (*os.File, *fingers, error) {
 	}
 	return nil, nil, fmt.Errorf("no touch screen found")
 }
+
+// tie ends the program when this one ends.
+func tie(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} }
