@@ -23,6 +23,21 @@ const askScripts = `
   Allow this only if you know why it is needed. It counts until the helper ends.
   Type the word SCRIPTS and Enter to allow it. Only Enter means no: `
 
+// beginScript is what PowerShell really starts. It is the same for every script:
+//
+// PowerShell loads parts of itself, and looks for them first in the documents of
+// the person, where every ordinary program can put something. A script has more
+// rights than those, so only the two places count that administrators can change.
+// Then it writes plain UTF-8 and does not cut long lines in two, and hands on
+// whether the script has worked.
+const beginScript = `$env:PSModulePath = "$PSHOME\Modules;$([Environment]::GetFolderPath('ProgramFiles'))\WindowsPowerShell\Modules"
+try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
+try { $size = $Host.UI.RawUI.BufferSize; $size.Width = 1000; $Host.UI.RawUI.BufferSize = $size } catch { }
+$global:LASTEXITCODE = 0
+& "$PSScriptRoot\script.ps1"
+exit $global:LASTEXITCODE
+`
+
 // planScript is the one way to do something that is not on the list. The rules
 // are in link.Script.
 func (h *helper) planScript(s link.Script, name string) (p plan, err error) {
@@ -37,16 +52,13 @@ func (h *helper) planScript(s link.Script, name string) (p plan, err error) {
 		return p, errors.New("there is no such look: " + link.Clean(s.Look, 40))
 	}
 	p.Name, p.Script, p.Minutes = name, &s, s.Minutes
-	p.breakable, p.alone, p.look, p.compare = true, true, s.Look, true
+	p.breakable, p.look, p.compare = true, s.Look, true
 	p.Lines = append([]string{
 		fmt.Sprintf("This is a script and none of my own repairs. %s has written it, and nobody has tried it. What it is for, in the words of its writer: %s", link.Clean(s.By, 40), link.Clean(s.For, 120)),
-		fmt.Sprintf("It runs with all rights of an administrator, and I stop it after %s.", many(s.Minutes, "minute", "minutes")),
+		fmt.Sprintf("It runs with all rights of an administrator, and I stop it after %s, or when the cable is pulled.", many(s.Minutes, "minute", "minutes")),
 	}, marks...)
 	if s.Undo != "" {
 		p.Back = "Its writer has also written a script that is meant to take it back. It is shown before it runs."
-		if _, err := (link.Script{For: s.For, Text: s.Undo, Minutes: s.Minutes}).Check(); err != nil {
-			return p, err
-		}
 	}
 	p.do = func(ctx context.Context, step func(int, string)) result { return h.runScript(ctx, s, step) }
 	if h.covered { // going back to before the first one takes them all back
@@ -70,15 +82,19 @@ func (h *helper) runScript(ctx context.Context, s link.Script, step func(int, st
 		return bad("There is no safe place for the script: %v. So I changed nothing.", err)
 	}
 	defer os.RemoveAll(dir)
-	file := filepath.Join(dir, "script.ps1")
-	if err := os.WriteFile(file, []byte(s.Text), 0o600); err != nil {
-		return bad("The script could not be written down. So I changed nothing.")
+	for name, text := range map[string]string{"script.ps1": s.Text, "begin.ps1": beginScript} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			return bad("The script could not be written down. So I changed nothing.")
+		}
+	}
+	if ctx.Err() != nil {
+		return bad("The script was not begun, because you wanted to stop or the phone was gone.")
 	}
 	step(10, "the script is running")
 	began := time.Now()
 	run, cancel := context.WithTimeout(ctx, time.Duration(s.Minutes)*time.Minute)
 	defer cancel()
-	o, err := h.c.script(run, file)
+	o, err := h.c.script(run, dir, h.c.home())
 	took := many(int(time.Since(began).Seconds()+0.5), "second", "seconds")
 	switch {
 	case ctx.Err() != nil:
@@ -89,6 +105,8 @@ func (h *helper) runScript(ctx context.Context, s link.Script, step func(int, st
 		return bad("The script did not start: %v.", err)
 	case o.Code != 0:
 		r = bad("The script ended with an error after %s, code %d. A part of it may have been done.", took, o.Code)
+	case o.Errors:
+		r = part("The script ran to its end in %s, but Windows reported errors on the way.", took)
 	default:
 		r = good("The script ran to its end in %s. It does not say itself whether it helped.", took)
 	}
@@ -97,7 +115,8 @@ func (h *helper) runScript(ctx context.Context, s link.Script, step func(int, st
 			h.show("  > " + l)
 		}
 	}
-	r.Output, r.Script = h.hide(ctx, link.CleanText(o.Text, link.MaxOut)), s.Text
+	r.Ran, r.Script = true, s.Text
+	r.Output = link.Hide(h.hideName(link.CleanText(o.Text, link.MaxOut)))
 	if s.Undo != "" {
 		r.script = &link.Script{For: "take back: " + s.For, By: s.By, Text: s.Undo, Minutes: s.Minutes, Look: s.Look}
 	}

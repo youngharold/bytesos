@@ -74,7 +74,10 @@ func interrupted(h *helper, w *window) {
 	for s := range c {
 		if s == os.Interrupt && h.busy.Load() {
 			h.leaving.Store(true)
-			w.say("A repair is running. I finish it first, then I end.")
+			if halt := h.halt.Load(); halt != nil {
+				(*halt)()
+			}
+			w.say("I end. What cannot be left half done I finish first.")
 			continue
 		}
 		h.rescue()

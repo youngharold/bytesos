@@ -294,6 +294,7 @@ func TestPrivate(t *testing.T) {
 				t.Errorf("%s in %.300s", p, s)
 			}
 		}
+		clean(t, "a visit", s)
 	}
 }
 

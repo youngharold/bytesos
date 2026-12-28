@@ -35,25 +35,28 @@ func (h *helper) everything(ctx context.Context, step func(int, string), part fu
 		if late {
 			f = link.Found{What: x.Name, State: link.Unknown, Lines: []string{"Windows did not answer in time."}}
 		}
-		for _, l := range [][]string{f.Lines, f.More} {
-			for i := range l {
-				l[i] = h.hide(ctx, l[i])
-			}
-		}
-		for i := range f.Items {
-			f.Items[i].Text = h.hide(ctx, f.Items[i].Text)
-		}
 		f.Screen = nil
 		part(f)
 	}
 }
 
-// hide takes out what belongs to a person before a text leaves this computer
-func (h *helper) hide(ctx context.Context, s string) string {
-	if h.names == nil {
+// hideName takes the names of people, of the computer and of its networks out of
+// a text before it leaves this computer
+func (h *helper) hideName(s string) string {
+	// Windows may be stuck, so this has an end, and is tried again only now and then
+	if !h.allNames && time.Since(h.named) > time.Minute {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		h.names = h.findNames(ctx)
+		h.allNames, h.named = ctx.Err() == nil, time.Now()
+		cancel()
 	}
-	return link.Hide(link.HideNames(s, h.names))
+	return link.HideNames(s, h.names)
+}
+
+func (h *helper) hideNames(l []string) {
+	for i := range l {
+		l[i] = h.hideName(l[i])
+	}
 }
 
 // words that stand where names stand, but name nobody
@@ -62,7 +65,7 @@ var nobody = regexp.MustCompile(`(?i)^(windows|user|users|admin|administrator|ow
 // findNames gathers the names of people, of the computer and of its networks, and
 // its serial numbers, only to take them out of texts. They go nowhere.
 func (h *helper) findNames(ctx context.Context) []string {
-	all := []string{""} // not nil: they were looked for
+	var all []string
 	add := func(s string) {
 		if s = strings.TrimSpace(s); !nobody.MatchString(s) {
 			all = append(all, s)
@@ -92,6 +95,11 @@ func (h *helper) findNames(ctx context.Context) []string {
 	add(h.c.values(control + `Control\ComputerName\ComputerName`)["ComputerName"].text())
 	add(h.c.values(control + `Services\Tcpip\Parameters`)["Hostname"].text())
 	add(h.c.values(control + `Services\Tcpip\Parameters`)["Domain"].text())
+	r, _ := h.c.ask(ctx, cimv2, "SELECT Name, FullName FROM Win32_UserAccount WHERE LocalAccount = TRUE")
+	for _, x := range r {
+		person(x.text("FullName"))
+		add(x.text("Name"))
+	}
 	for _, x := range [][2]string{
 		{"SerialNumber", "Win32_BIOS"}, {"SerialNumber", "Win32_BaseBoard"}, {"SerialNumber", "Win32_SystemEnclosure"},
 		{"UUID", "Win32_ComputerSystemProduct"}, {"SerialNumber", "Win32_DiskDrive"}, {"VolumeSerialNumber", "Win32_LogicalDisk"}, {"VolumeName", "Win32_LogicalDisk"},

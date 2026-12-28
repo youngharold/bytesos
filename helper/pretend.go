@@ -164,8 +164,10 @@ func (p *pretend) keys(key string) (all []string) {
 	return
 }
 
-func (p *pretend) script(ctx context.Context, file string) (output, error) {
-	b, err := os.ReadFile(file)
+func (p *pretend) home() string { return "" }
+
+func (p *pretend) script(ctx context.Context, dir, _ string) (output, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "script.ps1"))
 	if err != nil {
 		return output{}, err
 	}

@@ -22,7 +22,6 @@ type plan struct {
 	look string // the look that shows afterwards whether it helped
 
 	breakable bool   // it does no harm to stop in the middle
-	alone     bool   // but when the phone is gone it goes on
 	compare   bool   // look before as well: it must not be worse afterwards
 	point     bool   // it makes a restore point first
 	list      []plan // several steps, see steps.go

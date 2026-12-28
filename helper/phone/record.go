@@ -20,8 +20,9 @@ import (
 // Record is what the phone writes down about one visit: every look, every plan,
 // every yes and what came of it, one line each. Whoever uses this package can
 // only add to it. While the visit lasts each line goes to the storage at once.
-// Afterwards the file is packed. It holds no names, no addresses and no places
-// of files.
+// Afterwards the file is packed. Addresses and places of files are not in it, and
+// names only where nobody could know them for one: see Hide. The output of a script
+// can hold more.
 type Record struct {
 	mu   sync.Mutex
 	f    *os.File

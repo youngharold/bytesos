@@ -168,7 +168,7 @@ func TestRealBox(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), most)
 		began := time.Now()
-		o, err := together(ctx, self, "-test.run", "^TestRealBox$")
+		o, err := together(ctx, t.TempDir(), os.Environ(), self, "-test.run", "^TestRealBox$")
 		took := time.Since(began)
 		cancel()
 		if (do == "stay") != (err != nil) || o.Code != code || !strings.Contains(o.Text, "begun") || took > 10*time.Second {
@@ -187,11 +187,24 @@ func TestRealScript(t *testing.T) {
 	if windows.NewLazySystemDLL("ntdll.dll").NewProc("wine_get_version").Find() == nil {
 		t.Skip("no PowerShell in Wine")
 	}
-	file := filepath.Join(t.TempDir(), "script.ps1")
-	os.WriteFile(file, []byte("Write-Output ('a' + [char]252)\nWrite-Error 'b'\nexit 4"), 0o600)
+	dir := t.TempDir()
 	var c windowsComputer
-	if o, err := c.script(soon(t), file); err != nil || o.Code != 4 || !strings.Contains(o.Text, "a\u00fc") || !strings.Contains(o.Text, "b") {
-		t.Error(o, err)
+	for text, want := range map[string]output{
+		"Write-Output ('a' + [char]252)\nexit 4": {Text: "a\u00fc", Code: 4},
+		"Write-Error 'b'\nWrite-Output 'c'":      {Text: "c", Errors: true},
+		"Write-Output ('d' * 300)":               {Text: strings.Repeat("d", 300)},
+		"throw 'e'":                              {Text: "e", Code: 1, Errors: true},
+		"cmd.exe /c exit 7":                      {Code: 7},
+		"Write-Output $env:PSModulePath":         {Text: `\WindowsPowerShell\v1.0\Modules;`},
+		"Write-Output $env:LOCALAPPDATA":         {Text: `C:\Somebody\AppData\Local`},
+		"Get-Module -ListAvailable | Out-Null; Get-NetAdapter | Out-Null": {},
+	} {
+		os.WriteFile(filepath.Join(dir, "script.ps1"), []byte(text), 0o600)
+		os.WriteFile(filepath.Join(dir, "begin.ps1"), []byte(beginScript), 0o600)
+		o, err := c.script(soon(t), dir, `C:\Somebody`)
+		if err != nil || o.Code != want.Code || o.Errors != want.Errors || !strings.Contains(o.Text, want.Text) || strings.Contains(o.Text, `Documents\WindowsPowerShell`) {
+			t.Errorf("%s: %+v %v", text, o, err)
+		}
 	}
 }
 

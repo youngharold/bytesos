@@ -45,7 +45,7 @@ func Report(at time.Time, found []Found, done []Done) string {
 			*to = append(*to, l)
 		}
 		if d.Script != "" {
-			*to = append(*to, "   This script has run:")
+			*to = append(*to, map[bool]string{true: "   This script has run:", false: "   It was about this script:"}[d.Ran])
 			for _, l := range strings.Split(d.Script, "\n") {
 				*to = append(*to, "   | "+l)
 			}
@@ -56,7 +56,7 @@ func Report(at time.Time, found []Found, done []Done) string {
 				*to = append(*to, "   > "+l)
 			}
 		}
-		if d.State != Bad && d.Back != "" {
+		if (d.State != Bad || d.Ran) && d.Back != "" { // half a script may need it most
 			*to = append(*to, "   Way back: "+d.Back)
 		}
 		if d.Restart {

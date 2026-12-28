@@ -285,31 +285,11 @@ func TestTidy(t *testing.T) {
 
 // Only the addresses of the cable, and never a card that has others
 func TestListen(t *testing.T) {
-	if _, err := Listen("not there"); err == nil {
-		t.Error("a card that is not there")
-	}
-	tried := false
-	defer func() {
-		if !tried {
-			t.Skip("no card here has an address of the right kind")
-		}
-	}()
 	all, _ := net.Interfaces()
-	for _, i := range all {
-		if i.Flags&net.FlagLoopback == 0 {
-			continue
-		}
-		l, err := Listen(i.Name)
-		if err != nil {
-			continue // no address of the right kind, which is what most say
-		}
-		tried = true
-		if ip := l.Addr().(*net.TCPAddr).IP; !ip.IsLinkLocalUnicast() {
-			t.Error("it listens for everybody on", ip)
-		}
-		go l.Close()
-		if c, err := l.Accept(); err == nil {
-			t.Error("a call from", c.RemoteAddr())
+	for _, name := range append([]net.Interface{{Name: "not there"}}, all...) {
+		if l, err := Listen(name.Name); err == nil { // none here has the address of the phone's card
+			t.Error("it listens on", name.Name)
+			l.Close()
 		}
 	}
 }

@@ -15,7 +15,7 @@ It is for somebody who sits at the computer and wants help. It cannot get past a
 4. Both screens show four digits. If they are the same, say yes on both.
 5. Look at what the phone shows. For a repair it says first what would happen, how long it takes and what the way back is. Then you decide.
    What the computer shows at each of these steps stands in [What the person at the computer sees](#what-the-person-at-the-computer-sees).
-6. Say goodbye on the phone or pull the cable. Do not close the window and do not sign out while a repair runs. If it happens, Windows gives the helper about five seconds. In this time it starts the print service again, puts waiting jobs and settings back, tells Defender to stop, and clears up. A check of the Windows files is then broken off, and a folder can stay, [see below](#what-it-cannot-do). Ctrl and C is different: a repair is finished first.
+6. Say goodbye on the phone or pull the cable. Do not close the window and do not sign out while a repair runs. If it happens, Windows gives the helper about five seconds. In this time it starts the print service again, puts waiting jobs and settings back, tells Defender to stop, and clears up. A check of the Windows files is then broken off, and a folder can stay, [see below](#what-it-cannot-do). Ctrl and C is different: what cannot be left half done is finished first.
 
 The window on the computer shows every look, every proposal and every change while it happens.
 
@@ -65,7 +65,7 @@ Every repair goes the same way:
 4. **Look again.** Where there is a look for the same thing, the helper repeats it and shows the result, also when it did not help. After a repair that was broken off it does not look again.
 5. **Back.** What the helper can take back itself, it takes back with a plan and a yes of its own, until it ends.
 
-A look can be broken off at any time and ends by itself after two minutes, a plan after fifteen. While a repair runs the computer does not fall asleep by itself. Closing the lid still sends it to sleep. A repair that has begun is finished, even when the cable is pulled, because half a repair is worse than none. Only the search for viruses can be stopped in the middle.
+A look can be broken off at any time and ends by itself after two minutes, a plan after fifteen. While a repair runs the computer does not fall asleep by itself. Closing the lid still sends it to sleep. A repair that has begun is finished, even when the cable is pulled, because half a repair is worse than none. Only the search for viruses and a script can be stopped in the middle.
 
 Three details that are easy to miss:
 
@@ -76,15 +76,15 @@ Three details that are easy to miss:
 ## When the small model does not know further
 The model on the phone is small. When it is stuck, a larger one can think about the problem: a stronger machine at home, or a service on the internet if the owner wants that. The phone's part makes the question and reads the answer. **It sends nothing anywhere itself.**
 
-**1. Everything about the problem, in one text.** The helper does all looks once more, and this time it adds exact numbers: the full version of Windows, the BIOS, the processor, the entries of the log with their numbers and how often they came, the versions of the drivers that are not Microsoft's, the codes of failed updates. The phone adds what the person said, what was tried in this visit, what came of it, and the list of what the helper can do. For the pretended sick computer that is 6 KB; more than 32 KB it never gets.
+**1. Everything about the problem, in one text.** The helper does all looks once more, and this time it adds exact numbers: the full version of Windows, the BIOS, the processor, the entries of the log with their numbers and how often they came, the versions of the drivers that are not Microsoft's, the codes of failed updates. The phone adds what the person said, what was tried in this visit, what came of it, and the list of what the helper can do. For the pretended sick computer that is 7 KB. It is never more than 32 KB: first exact numbers go, then the middle of long outputs.
 
-Names, serial numbers and places of the owner's files are taken out twice. The helper takes out the names it finds on this computer: accounts, owner, computer, networks, drives, serial numbers. Then the phone takes out everything that has the form of something private: places of files outside of Windows and its programs, addresses, mail addresses, account numbers, keys, and every line about a password. **A name that stands nowhere on the computer as a name cannot be recognized.** So the phone shows the text, all of it, letter by letter as it would go, and it goes only when a finger says so. The record notes that and to whom.
+Names, serial numbers and places of the owner's files are taken out twice. The helper takes out the names it finds on this computer: accounts, owner, computer, networks, drives, serial numbers. Then the phone takes out everything that has the form of something private: places of files outside of Windows and its programs, addresses, mail addresses, account numbers, keys, and lines that look like "password: …". **This is a net and has holes.** A name that stands nowhere on the computer as a name cannot be recognized, and neither can the names in a plain list of files. So the phone shows the text, all of it, letter by letter as it would go, and it goes only when a finger says so. The record notes that and to whom.
 
 **2. The answer: known steps.** The larger model answers in a fixed form: what it thinks, what the person has to do, and up to 20 steps. Each step is one of the actions above, or a look. A look as a step means "go on only if this is good". Steps that follow each other are proposed together, up to eight.
 
 - The helper checks and plans every step itself, as if a person had asked for it alone. One wrong step, and the whole list is refused.
 - The phone and the computer show every step with what it changes and its way back. One yes counts for exactly this list.
-- Before a repair the helper looks, and afterwards it looks again at the same thing. It stops when a step did not work, or when something looks worse than before.
+- Before a repair the helper looks, and afterwards it looks again at the same thing. It stops when a step did not work, when something looks worse than before, when it was not good and is not better, when Windows does not answer, and when a restart is needed first. `files`, `point` and `report` have no look of their own. The plan says so, and what counts then is what Windows says about the repair itself.
 - What is done stays, each step with its own number, and each can be taken back alone, with its own yes. The helper takes nothing back by itself.
 - "Stop" on the phone counts between two steps. When the cable is pulled, the step that runs is finished and the next is not begun.
 - `undo` and scripts cannot be in such a list.
@@ -95,20 +95,23 @@ For what no known action covers, the larger model may write a script for PowerSh
 - **Off at the start of every visit.** Two people switch it on, or one person at both ends: a yes on the phone, and the word `SCRIPTS` typed at the keyboard of the computer. The helper can only know that the phone has said yes, so for this it asks the computer's side as well.
 - **Shown word for word**, on both screens, marked as a script, with who wrote it and what it is meant for. The phone compares what the computer wants to run with what it has sent, and refuses if one letter differs.
 - **Its own yes, every time.** It is never part of a list. The script that takes it back, if its writer has made one, is shown and needs its own yes as well.
-- **A limit of time**, 30 minutes at most. When it is over, or somebody says stop, the script ends and with it all that it has started. When the cable is pulled the script goes on until its limit.
-- **Its output is kept**, up to 12 KB, without names and places as above, in the record and for the larger model. The computer's window shows it as it is.
+- **A limit of time**, 30 minutes at most. When it is over, when somebody says stop or goodbye on the phone, when the cable is pulled, and with Ctrl and C at the computer, the script ends, and with it the programs that it has started. What it was doing may then be half done.
+- **It counts as done only if it says so.** An error code stops everything that would follow, and so does anything that Windows reports as an error on the way.
+- **Its output is kept**, up to 12 KB, in the record on the phone and for the larger model. Names and places are taken out as above, with the same holes: a script that lists files brings their names into the record. The computer's window shows the output as it is, up to 4,000 letters.
 - **A restore point first**, where Windows allows them, once in a visit.
-- **Only short and plain text**: 8,000 letters, 200 lines, 200 letters a line, plain ASCII without gaps. Other letters can look like something else than they are, and PowerShell takes curly quotation marks for its own.
-- **Some things are refused**: running text that is not shown, reading passwords, switching protections on or off, deleting logs or restore points, dividing or erasing drives, changing who may use the computer, leaving something behind that starts by itself, starting something hidden, restarting. Other things are allowed and marked for the reader: deleting, the registry, services, loading something from the internet.
+- **Only short and plain text**: 8,000 letters, 200 lines, 200 columns a line, plain ASCII without gaps. Other letters can look like something else than they are, and PowerShell takes curly quotation marks for its own.
+- **The usual words for some things are refused**: running text that is not shown, another PowerShell, passwords, switching protections on or off, deleting logs or restore points, dividing or erasing drives, changing who may use the computer, something that starts by itself later, something hidden, a restart. Other things are allowed and marked for the reader: deleting, the registry, services, starting another file, loading something from the internet.
 
-**These refusals are a net for mistakes and not a wall.** Whoever wants to can write around such a list. What protects is that a person reads the script, and that it comes only from a model that the owner has asked. A script from a file, a web page, a pack of knowledge or anything that a computer says is never run; there is no way into the program for it. Somebody who cannot read a script should not allow one.
+**These refusals are a net for mistakes and not a wall.** Whoever wants to can write around such a list, and no mark does not mean that a script is harmless. What protects is that a person reads the script. Somebody who cannot read one should not allow one.
 
-The script goes to the PowerShell of Windows, as a file in a folder that only administrators can open, with the setting `RemoteSigned`. A stricter rule of a company wins, and then the script does not run. Defender reads it as always. It has all rights of an administrator. Running it with fewer rights is possible and not made yet.
+**Where a script can come from.** The phone's part takes scripts only out of an answer of the larger model that the owner has asked. Text from a file, a web page, a pack of knowledge or from the computer is never run as a script. But the larger model reads what the computer says, and a bad program on it could try to talk to the model through the name of a program or the output of a script. All that comes from the computer is marked as facts and not orders in the text for the model. That helps and is no proof. It is one more reason for the yes to each script.
 
-What a script leaves behind when it is broken off, or through the task planner or WMI, the helper cannot know.
+The script goes to the PowerShell of Windows, as a file in a folder that only administrators can open, with the setting `RemoteSigned`. A stricter rule of a company wins, and then the script does not run. Defender reads it as always. PowerShell loads its own parts only from the two places that administrators can change, because it would otherwise also look into the documents of the person, where every ordinary program can put something. It has all rights of an administrator. Running it with fewer rights is possible and not made yet.
+
+What a script leaves behind when it is broken off the helper cannot know. What it asks Windows to do, through WMI, the installer, a service or a planned task, goes on after it.
 
 ## What stays private
-- Names of people and computers, serial numbers and account numbers are not read, or are left out at once.
+- Serial numbers and account numbers are left out of every finding. The helper looks up the names of the accounts, of the computer, its networks and drives, only to take them out of everything that it says. A person's name that Windows does not know as one, in the name of a program for example, stays.
 - Addresses, places of files and commands are sometimes needed to help. They are sent separately, for the phone's screen only. They go neither into the record nor to a model.
 - The same goes for names that people give: files in the Startup folders, phones, headphones and other Bluetooth devices, printers. Everywhere else they are called "File 1a2b3c4d in the Startup folder" or "A Bluetooth device". Of a script that starts with Windows only the name of its entry is told.
 - Names of programs, updates, parts of the computer and viruses are in the findings, because without them nobody could decide.
@@ -172,11 +175,11 @@ So that nobody is surprised. The third column says how sure this is: *read* mean
 | The phone is plugged in | Windows makes its sound for a new device. A new drive is in the Explorer, perhaps with a small message about it. A new network card is there as well; on Windows 10 perhaps after a short "setting up a device". Windows may show "Unidentified network" or "No internet" for this card. The way to the internet does not change. Nothing starts by itself | read |
 | `helper-amd64.exe` is started | The screen goes dark, and only a yellow window is bright: "Do you want to allow this app from an unknown publisher to make changes to your device?" with the name of the file and "Publisher: Unknown". An administrator chooses Yes or No. Somebody without these rights has to type the name and password of an administrator, into Windows and not into the helper | read |
 | or, with Smart App Control on | "Smart App Control blocked an app that may be unsafe". There is no button to start it anyway. That is the end of it, and it is noted in Windows Security under Protection history | read |
-| The helper runs | A black window with text. It says who it is, that it changes something only after a yes on the phone, how to stop it, and not to close it while a repair runs | tried |
+| The helper runs | A black window with text. It says who it is, that it changes something only after a yes on the phone, how to stop it, and not to close it while a repair runs. Pulling the cable or Ctrl and C ends a look, a search for viruses, a script, or a list between two steps; every other repair is finished first | tried |
 | It has found the phone | Four digits, and the question whether the phone shows the same. `Y` and Enter for yes. Nothing goes on without it. It waits five minutes | tried |
 | The phone asks for a look | One line: "Looking: how full the drives are, …" | tried |
-| The phone asks for a repair | "Proposed on the phone, nothing is done yet:", what it would do, and the way back. For a list all steps, for a script every line of it | tried |
-| Yes on the phone | "A yes on the phone:" and the name of the repair, then what came of it | tried |
+| The phone asks for a repair | "Proposal 1 from the phone, nothing is done yet:", what it would do, and the way back. For a list all steps, for a script every line of it | tried |
+| Yes on the phone | "A yes on the phone to proposal 1:" and the name of the repair, then what came of it | tried |
 | The phone wants to use scripts | A warning in plain words. Only the word `SCRIPTS` allows them | tried |
 | A repair takes long | The window stands still between two lines. The percents are on the phone | tried |
 | A restart is needed | The phone says so. The helper never restarts the computer | tried on the pretended computer |
@@ -217,7 +220,7 @@ A signature is the honest way out. All of these need an account, terms or money,
 ## How it is made so that little can go wrong
 - **No command lines from outside.** It starts five programs of Windows and Defender's, each by its full place, with words that are written in this program: `dism`, `sfc`, `wevtutil`, `ipconfig`, `powercfg`, `MpCmdRun`. Never `cmd`, and PowerShell only for [a script](#scripts-the-exception-and-off) that a person has allowed.
 - **Every language.** It asks Windows for numbers and names that are the same everywhere (WMI, XML of the log, the interface of Windows Update). DISM can speak English. For SFC it reads the log, which is always English, and knows Microsoft's sentences in English, German, French and Spanish as a second way.
-- **Nothing from ordinary programs.** The helper has more rights than the programs of the person at the screen, and one of those may be bad. So it throws away the environment it was started with and takes that of the computer. It finds the folders of the person from a place that only administrators can change. What programs of Windows write for it goes into a folder that only administrators can open. It opens no place on the network, because it would sign in there. For that it looks at each part of the way to a folder of the person, and leaves the folder alone if one part leads somewhere else.
+- **Nothing from ordinary programs.** (For a script this holds only as far as said above.) The helper has more rights than the programs of the person at the screen, and one of those may be bad. So it throws away the environment it was started with and takes that of the computer. It finds the folders of the person from a place that only administrators can change. What programs of Windows write for it goes into a folder that only administrators can open. It opens no place on the network, because it would sign in there. For that it looks at each part of the way to a folder of the person, and leaves the folder alone if one part leads somewhere else.
 - **Nothing half.** All programs that it has started end with it. Only one helper can run at a time. The part of the drive it runs from is loaded whole, so pulling the cable does not break it.
 - **Autostart** is switched off the way the Task Manager does it. The entry stays, and Windows notes that it is off. So everybody can switch it on again without the helper. Entries of a virus scanner cannot be switched off. What counts is where their program lies, not their name. If Windows does not say which scanner is there, the helper switches nothing off.
 - **Whoever sits at the screen** may not be the administrator whose password was typed. The helper finds the person at the screen and takes their temporary files, their autostart and their desktop.
@@ -243,9 +246,9 @@ The second one pretends to be a sick computer. `-pretend testdata/healthy.json` 
 | `helper/cable-test.sh` | the finished program for Windows, in Wine, calls the finished phone program over a network card with the real addresses. Looks, everything for a larger model, a list, a script |
 | `helper/port-test.sh` | who can reach port 4243: a phone with two network cards, a neighbour in the Wi-Fi, a cable that is pulled, a plug that is switched off |
 
-State on December 28, 2026: all 79 tests pass, also with Go's race detector. In Wine 63 pass with the ARM program; two cannot run there, the one that needs PowerShell and the one that reads these notes. The visit over the cable works with both programs, and the port stays shut for the Wi-Fi.
+State on December 28, 2026: all 84 tests pass, also with Go's race detector. In Wine 68 pass with the ARM program; two cannot run there, the one that needs PowerShell and the one that reads these notes. The visit over the cable works with both programs, and the port stays shut for the Wi-Fi.
 
-An independent reviewer read the first version completely and found 25 things. The worst were an environment that a bad program could have changed, folders that others could open, and a window that is closed in the middle of a repair. A second look at the corrections found 11 more, the worst that signing out did not reach the helper, and that a search for viruses went on after the window was closed. All of them were worked in, and most have a test of their own.
+An independent reviewer read the first version completely and found 25 things. The worst were an environment that a bad program could have changed, folders that others could open, and a window that is closed in the middle of a repair. A second look at the corrections found 11 more, the worst that signing out did not reach the helper, and that a search for viruses went on after the window was closed. A third reading, of everything around the larger model, the lists, the scripts and the port, found 20 points. The worst were that PowerShell would have loaded parts of itself from a folder that every program can change, that pulling the cable did not stop a script, and that a computer whose WMI hangs could have held a finished repair for ever. All of them were worked in, and most have a test of their own. Nobody else has read these last corrections.
 
 ## What is tried and what is not
 **This program has never run on a real Windows.** Nobody has seen it there, not even once.
@@ -313,6 +316,8 @@ for w := v.Begin(a); ; {
 err = v.AllowScripts(func() bool { … })   // the finger. Then the computer is asked too
 ```
 For the small model: `v.Menu()`, `phone.ForModel(f)`, `v.Choose(answer)`.
+
+A plan of the larger model also has `p.Why`. One plan takes one yes or no; a second tap is an error and changes nothing. `w.Next()` gives the same plan again until it is answered.
 
 `Listen` ends by itself when the cable is out or the plug is switched off; `Accept` then says `net.ErrClosed`. Call `Listen` again until it works. `ReadProposal` is the only door for scripts: give it only what the model has answered that the owner has asked.
 

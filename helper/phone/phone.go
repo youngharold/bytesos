@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"bytesos/phone/link"
@@ -46,7 +47,7 @@ func Meet(conn net.Conn, rec *Record) (*Visit, error) {
 		conn.Close()
 		return nil, err
 	}
-	return &Visit{Code: l.Code, l: l, reply: make(chan link.Answer, 1), gone: make(chan bool), rec: rec, at: time.Now(), back: map[int]link.Script{}}, nil
+	return &Visit{Code: l.Code, l: l, reply: make(chan link.Answer, 64), gone: make(chan bool), rec: rec, at: time.Now(), back: map[int]link.Script{}}, nil
 }
 
 // Same waits until the people at both screens have compared the digits.
@@ -88,12 +89,14 @@ func (v *Visit) hear() {
 			v.l.Close()
 			return
 		}
-		if a.Kind != "still there" {
-			a.Clean()
-			select {
-			case v.reply <- a:
-			case <-time.After(link.Quiet): // nobody has asked
-			}
+		if a.Kind == "still there" || a.Kind == "step" && len(v.reply) > 32 { // nobody can read that fast
+			continue
+		}
+		a.Clean()
+		select {
+		case v.reply <- a:
+		default: // this computer talks without being asked
+			v.l.Close()
 		}
 	}
 }
@@ -174,6 +177,9 @@ func (v *Visit) Look(name string) (link.Found, error) {
 }
 
 func (v *Visit) see(f link.Found) {
+	if v.Action(f.What, false) == nil { // nothing that this visit could have asked for
+		return
+	}
 	v.book.Lock()
 	defer v.book.Unlock()
 	kept := f
@@ -196,12 +202,17 @@ func (v *Visit) Stop() { v.l.Send(link.Ask{Do: "stop"}) }
 // Steps, and Script word for word, marked as what it is.
 type Plan struct {
 	link.Plan
-	Each func(link.Done) // for a list: called after every step, may be nil
+	Why  []string        // what a larger model gave as its reason, for each step
+	Each func(link.Done) // for a list: called after every step, may be nil. It must not ask the computer for something
 
-	v    *Visit
-	with map[string]string
-	work *Work
+	v        *Visit
+	with     map[string]string
+	work     *Work
+	at       time.Time
+	answered atomic.Bool // one yes or no, one time
 }
+
+var errAnswered = errors.New("this was answered already")
 
 // Plan asks what a repair would do. with holds a value for each thing that the
 // action wants to know.
@@ -233,7 +244,7 @@ func (v *Visit) plan(q link.Ask) (*Plan, error) {
 		e.Script = a.Plan.Script.Text
 	}
 	v.rec.note(e)
-	return &Plan{Plan: *a.Plan, v: v, with: q.With}, nil
+	return &Plan{Plan: *a.Plan, v: v, with: q.With, at: time.Now()}, nil
 }
 
 func stepName(p link.Plan) string {
@@ -282,10 +293,13 @@ func (v *Visit) fits(q link.Ask, p *link.Plan) error {
 // from nowhere else, least of all from what a model has written. One plan can be
 // carried out once.
 func (p *Plan) Yes(step func(percent int, line string)) (link.Done, error) {
-	v := p.v
+	if p.answered.Swap(true) {
+		return link.Done{}, errAnswered
+	}
+	v, parts := p.v, 0
 	v.rec.note(entry{What: "yes", Name: p.Name})
 	a, err := v.ask(link.Ask{Do: "yes", Plan: p.ID}, step, func(a link.Answer) {
-		if a.Done == nil || len(p.Steps) == 0 {
+		if parts++; a.Done == nil || parts > len(p.Steps) {
 			return
 		}
 		if a.Done.Record > 0 { // written down at once: the cable may go before the last step
@@ -300,7 +314,7 @@ func (p *Plan) Yes(step func(percent int, line string)) (link.Done, error) {
 	if err == nil && a.Done == nil {
 		err = errors.New("an answer without a result")
 	}
-	p.work.ended(err == nil && a.Done.State == link.Good)
+	p.work.ended(p, err == nil && a.Done.State == link.Good)
 	if err != nil {
 		v.rec.note(entry{What: "done", Name: p.Name, Why: err.Error()})
 		if err == errGone || a.Why == link.NotSent || a.Why == "" { // everything else means that it was not begun
@@ -351,8 +365,11 @@ func (v *Visit) keep(d link.Done, p *Plan) link.Done {
 
 // No is worth a line in the record as well.
 func (p *Plan) No() {
+	if p.answered.Swap(true) {
+		return
+	}
 	p.v.rec.note(entry{What: "no", Name: p.Name})
-	p.work.ended(false)
+	p.work.ended(p, false)
 }
 
 // Report is the whole visit in words, for a person.

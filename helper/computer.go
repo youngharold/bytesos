@@ -22,9 +22,10 @@ type computer interface {
 	tell(ctx context.Context, space, object, method string, in row) (row, error)
 	// run starts one of the programs of Windows named in programs, and only those
 	run(ctx context.Context, heard func(string), program string, arg ...string) (output, error)
-	// script runs a file with PowerShell, and ends it with all that it has started
-	// when ctx ends. What it has said until then is in output also after an error.
-	script(ctx context.Context, file string) (output, error)
+	// script runs begin.ps1 in dir with PowerShell, and ends it with all that it has
+	// started when ctx ends. What it has said until then is in output also after an
+	// error. home is the folder of the person at the screen, if there is one.
+	script(ctx context.Context, dir, home string) (output, error)
 
 	values(key string) map[string]value // of the registry, nil if there is no such key
 	keys(key string) []string           // the keys below it
@@ -40,6 +41,7 @@ type computer interface {
 	awake() (rest func())              // the computer does not fall asleep until rest is called
 
 	folder(which string) string // see the names in computer_windows.go, "" for none
+	home() string               // the folder of that person
 	person() string             // the number (SID) of whoever sits at the screen
 
 	history(ctx context.Context) ([]update, error) // the last updates, newest first
@@ -65,6 +67,8 @@ type update struct {
 type output struct {
 	Text string `json:"text"`
 	Code uint32 `json:"code"`
+
+	Errors bool `json:"errors"` // of a script: it has written something as an error
 }
 
 // value is one value of the registry

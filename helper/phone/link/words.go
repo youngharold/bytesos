@@ -115,7 +115,8 @@ type Done struct {
 	Back    string   `json:"back"`            // how a person does it
 	Restart bool     `json:"restart,omitempty"`
 	Output  string   `json:"output,omitempty"` // what a script has said, without names and places as far as the helper knows them
-	Script  string   `json:"-"`                // what has run. Both sides know it already
+	Ran     bool     `json:"ran,omitempty"`    // of a script: it was begun
+	Script  string   `json:"-"`                // word for word. Both sides know it already
 }
 
 // What one message may hold

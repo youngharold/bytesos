@@ -41,6 +41,7 @@ check "and the way to the phone's own IPv6 address there" yes "$(reach $n-other 
 check "Wi-Fi: the cable's address" no "$(reach $n-other 169.254.98.121 4243)"
 check "Wi-Fi: the phone's own address there, $own" no "$(reach $n-other "$own" 4243)"
 check "Wi-Fi: the same with IPv6" no "$(reach $n-other "$own6%eth0" 4243)"
+# Linux keeps this kind of address to its card by itself, so there is no open port to compare with
 check "Wi-Fi: the cable's IPv6 address" no "$(reach $n-other "fe80::62:79ff:fe74:6502%eth0" 4243)"
 check "it still listens" yes "$(listens)"
 docker network disconnect $n-cable $n-phone

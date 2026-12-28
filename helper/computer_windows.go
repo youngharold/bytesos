@@ -1,15 +1,20 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
 
@@ -87,19 +92,34 @@ func (windowsComputer) run(ctx context.Context, heard func(string), name string,
 // files of this computer run; where an administrator has ruled something else for
 // all programs, that rule wins, and the script does not run. The virus scanner
 // reads it as always.
-func (windowsComputer) script(ctx context.Context, file string) (output, error) {
+func (windowsComputer) script(ctx context.Context, dir, home string) (output, error) {
 	s, err := windows.GetSystemDirectory()
 	if err != nil {
 		return output{}, err
 	}
-	return together(ctx, filepath.Join(s, "WindowsPowerShell", "v1.0", "powershell.exe"),
-		"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", file)
+	return together(ctx, dir, scriptEnv(os.Environ(), dir, home), filepath.Join(s, "WindowsPowerShell", "v1.0", "powershell.exe"),
+		"-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-ExecutionPolicy", "RemoteSigned", "-File", filepath.Join(dir, "begin.ps1"))
+}
+
+// scriptEnv says where the folders of the person at the screen are. Without it
+// "$env:LOCALAPPDATA\Temp\*" would mean \Temp\* and "$env:APPDATA\*" the whole
+// drive. When nobody is there they are folders that go away with the script.
+func scriptEnv(env []string, dir, home string) []string {
+	if home == "" {
+		home = filepath.Join(dir, "nobody")
+	}
+	drive := filepath.VolumeName(home)
+	for _, v := range []string{"USERPROFILE=" + home, "HOMEDRIVE=" + drive, "HOMEPATH=" + home[len(drive):], "APPDATA=" + home + `\AppData\Roaming`, "LOCALAPPDATA=" + home + `\AppData\Local`,
+		"PSModuleAnalysisCachePath=" + filepath.Join(dir, "cache")} { // PowerShell would write one into the person's folder
+		env = append(env, v) // the last one counts
+	}
+	return env
 }
 
 // together runs a program in a box of its own (a job). When the program is done,
 // or ctx ends, everything ends that is still in the box. Only what the program has
 // asked Windows itself to start is not in it.
-func together(ctx context.Context, file string, arg ...string) (output, error) {
+func together(ctx context.Context, dir string, env []string, file string, arg ...string) (output, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return output{}, err
@@ -112,8 +132,9 @@ func together(ctx context.Context, file string, arg ...string) (output, error) {
 	}
 	c := exec.CommandContext(ctx, file, arg...)
 	l := &listener{}
-	c.Stdout, c.Stderr = l, l
-	c.Dir = filepath.Dir(file)
+	wrong := &complaints{to: l}
+	c.Stdout, c.Stderr = l, wrong
+	c.Dir, c.Env = dir, env
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_SUSPENDED}
 	c.Cancel = func() error { return windows.TerminateJobObject(job, 1) }
 	c.WaitDelay = 5 * time.Second
@@ -134,6 +155,9 @@ func together(ctx context.Context, file string, arg ...string) (output, error) {
 		c.Wait()
 		return output{}, err
 	}
+	if ctx.Err() != nil { // it ended an empty box a moment ago
+		windows.TerminateJobObject(job, 1)
+	}
 	ended := make(chan bool)
 	go func() { // what it leaves running would hold the pipe, and Wait would wait for that
 		windows.WaitForSingleObject(p, windows.INFINITE)
@@ -144,7 +168,7 @@ func together(ctx context.Context, file string, arg ...string) (output, error) {
 	<-ended
 	l.Lock()
 	defer l.Unlock()
-	o := output{Text: oem(l.b)}
+	o := output{Text: oem(l.b), Errors: wrong.any.Load()}
 	var e *exec.ExitError
 	if ctx.Err() != nil {
 		err = ctx.Err()
@@ -156,12 +180,28 @@ func together(ctx context.Context, file string, arg ...string) (output, error) {
 	return o, err
 }
 
+// complaints notices that a program has written something as an error
+type complaints struct {
+	to  io.Writer
+	any atomic.Bool
+}
+
+func (c *complaints) Write(b []byte) (int, error) {
+	if len(bytes.TrimSpace(b)) > 0 {
+		c.any.Store(true)
+	}
+	return c.to.Write(b)
+}
+
+// resume lets a program go that was started standing still. All its threads: a
+// virus scanner may have added one.
 func resume(process uint32) error {
 	all, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
 	if err != nil {
 		return err
 	}
 	defer windows.CloseHandle(all)
+	began := false
 	e := windows.ThreadEntry32{Size: uint32(unsafe.Sizeof(windows.ThreadEntry32{}))}
 	for err = windows.Thread32First(all, &e); err == nil; err = windows.Thread32Next(all, &e) {
 		if e.OwnerProcessID != process {
@@ -171,15 +211,21 @@ func resume(process uint32) error {
 		if err != nil {
 			return err
 		}
-		defer windows.CloseHandle(t)
 		_, err = windows.ResumeThread(t)
-		return err
+		windows.CloseHandle(t)
+		if err != nil {
+			return err
+		}
+		began = true
 	}
-	return errors.New("it did not start")
+	if !began {
+		return errors.New("it did not start")
+	}
+	return nil
 }
 
-// oem reads what PowerShell prints into a pipe: in the old letters of the
-// computer's language, not in UTF-8
+// oem reads what programs print that do not write UTF-8: the old letters of the
+// computer's language
 func oem(b []byte) string {
 	if len(b) == 0 || utf8.Valid(b) {
 		return decode(b)
@@ -193,7 +239,7 @@ func oem(b []byte) string {
 	if _, err := windows.MultiByteToWideChar(old, 0, &b[0], int32(len(b)), &u[0], n); err != nil {
 		return decode(b)
 	}
-	return windows.UTF16ToString(u)
+	return string(utf16.Decode(u))
 }
 
 // place splits "HKLM\..." into the part that Windows knows and the rest

@@ -16,13 +16,14 @@ import (
 )
 
 const (
-	lookTime  = 2 * time.Minute  // no look takes longer
 	agreeTime = 2 * time.Minute  // so long a person at the computer can think about scripts
 	askTime   = 15 * time.Minute // Microsoft's list of updates can take long, so can counting files
 	fixTime   = 8 * time.Hour    // a full search for viruses can take most of it
 	planTime  = 10 * time.Minute // so long a person can think before the yes
 	mostOpen  = 20               // plans that wait for a yes
 )
+
+var lookTime = 2 * time.Minute // no look takes longer. Only a test changes it
 
 // helper is one visit at one computer
 type helper struct {
@@ -42,6 +43,10 @@ type helper struct {
 	covered     bool                       // there is a restore point from before the first script
 	agree       func(context.Context) bool // asks that person. nil: there is nobody to ask
 	names       []string                   // to take out of texts, see findNames
+	named       time.Time                  // when they were looked for
+	allNames    bool                       // Windows has answered all of it
+	proposals   int                        // so that the window can say which one got the yes
+	halt        atomic.Pointer[func()]     // ends what may be ended in the middle, or between two steps
 	scriptsBack map[int]link.Script        // what takes a script back
 
 	guard sync.Mutex // see rescue.go
@@ -52,7 +57,8 @@ type helper struct {
 
 type waiting struct {
 	plan
-	until time.Time
+	number int
+	until  time.Time
 }
 
 func newHelper(c computer, show func(string)) *helper {
@@ -80,15 +86,13 @@ func (h *helper) serve(l *link.Link) error {
 			}
 		}
 	}()
-	var running, fixing, alone bool // alone: it goes on when the phone is gone
+	var running, fixing bool
 	stop := func() {}
 	finished := make(chan link.Answer)
 	leave := func(err error) error {
-		if !alone {
-			stop()
-		}
+		stop()
 		if running {
-			if fixing || alone {
+			if fixing {
 				h.show("The phone is gone. I finish what I have begun, then I end.")
 			}
 			<-finished
@@ -98,7 +102,7 @@ func (h *helper) serve(l *link.Link) error {
 	for {
 		select {
 		case b := <-finished:
-			running, fixing, alone = false, false, false // before the phone knows, because it may ask the next thing at once
+			running, fixing = false, false // before the phone knows, because it may ask the next thing at once
 			if err := l.Send(b); err != nil {
 				l.Send(link.Answer{N: b.N, Kind: "answer", Why: link.NotSent})
 			}
@@ -133,8 +137,9 @@ func (h *helper) serve(l *link.Link) error {
 			halt, halted := context.WithCancel(ctx)
 			running, stop = true, cancel
 			if a.Do == "yes" {
-				p := h.plans[a.Plan]
-				fixing, alone, stop = !p.breakable, p.alone, halted
+				fixing, stop = !h.plans[a.Plan].breakable, halted
+				end := func() { halted() }
+				h.halt.Store(&end)
 			}
 			go func() {
 				b := h.answer(ctx, halt, a, h.steps(l, a.N), func(b link.Answer) {
@@ -145,6 +150,7 @@ func (h *helper) serve(l *link.Link) error {
 						l.Send(b)
 					}
 				})
+				h.halt.Store(nil)
 				halted()
 				cancel()
 				b.N, b.Kind = a.N, "answer"
@@ -230,7 +236,12 @@ func (h *helper) answer(ctx, halt context.Context, a link.Ask, step func(int, st
 			return link.Answer{Why: "Too many plans are waiting for a yes"}
 		}
 		p.ID = strings.ToLower(rand.Text()[:12])
-		h.plans[p.ID] = waiting{p, h.now().Add(planTime)}
+		for _, q := range append(p.Steps, p.Plan) {
+			h.hideNames(q.Lines)
+		}
+		h.proposals++
+		h.plans[p.ID] = waiting{p, h.proposals, h.now().Add(planTime)}
+		h.show(fmt.Sprintf("Proposal %d from the phone, nothing is done yet: %s", h.proposals, title(p.Name)))
 		h.showPlan(p.Plan)
 		b.Plan = &p.Plan
 	case "yes":
@@ -239,6 +250,7 @@ func (h *helper) answer(ctx, halt context.Context, a link.Ask, step func(int, st
 		if !ok || h.now().After(w.until) {
 			return link.Answer{Why: "This plan is not valid any more. Ask for a new one"}
 		}
+		h.show(fmt.Sprintf("A yes on the phone to proposal %d: %s", w.number, title(w.Name)))
 		var d link.Done
 		if w.list != nil {
 			d = h.oneByOne(ctx, halt, w.plan, step, func(d link.Done) { part(link.Answer{Done: &d}) })
@@ -280,7 +292,6 @@ func (h *helper) plan(ctx context.Context, a link.Ask) (p plan, err error) {
 // showPlan puts the whole proposal on this computer's screen too, whatever the
 // phone shows
 func (h *helper) showPlan(p link.Plan) {
-	h.show("Proposed on the phone, nothing is done yet: " + title(p.Name))
 	tell := func(p link.Plan, in string) {
 		for _, l := range slices.Concat(p.Lines, p.Screen) {
 			h.show(in + link.Clean(l, link.MaxLine))
@@ -319,6 +330,11 @@ func (h *helper) look(ctx context.Context, x *action) link.Found {
 		return f
 	}
 	f.Clean()
+	h.hideNames(f.Lines)
+	h.hideNames(f.More)
+	for i := range f.Items {
+		f.Items[i].Text = h.hideName(f.Items[i].Text)
+	}
 	if i := slices.IndexFunc(h.found, func(o link.Found) bool { return o.What == f.What }); i >= 0 {
 		h.found[i] = f
 	} else {
@@ -358,18 +374,19 @@ func (h *helper) check(x *action, with map[string]string) error {
 // carryOut does what a person has agreed to. halt ends early only what is made
 // for it.
 func (h *helper) carryOut(ctx, halt context.Context, p plan, step func(int, string)) link.Done {
-	h.show("A yes on the phone: " + title(p.Name))
 	h.busy.Store(true)
 	defer h.busy.Store(false)
 	defer h.c.awake()()
 	if p.breakable {
 		ctx = halt
 	}
-	look := func() *link.Found {
+	look := func() *link.Found { // nil when Windows did not answer in time
 		short, cancel := context.WithTimeout(ctx, lookTime)
 		defer cancel()
-		f := h.look(short, find(p.look, false))
-		return &f
+		if f := h.look(short, find(p.look, false)); short.Err() == nil {
+			return &f
+		}
+		return nil
 	}
 	var before *link.Found
 	if p.look != "" && p.compare {
@@ -383,6 +400,9 @@ func (h *helper) carryOut(ctx, halt context.Context, p plan, step func(int, stri
 				h.show(fmt.Sprintf("  Unexpected: %v", e))
 			}
 		}()
+		if halt.Err() != nil || h.leaving.Load() {
+			return bad("It was not begun, because you wanted to stop or the phone was gone.")
+		}
 		return p.do(ctx, step)
 	}()
 	d := r.Done
@@ -399,14 +419,23 @@ func (h *helper) carryOut(ctx, halt context.Context, p plan, step func(int, stri
 	if p.look != "" && ctx.Err() == nil {
 		step(99, "looking again")
 		d.Check = look()
-		if before != nil && worse[d.Check.State] > worse[before.State] && d.State != link.Bad {
-			d.State = link.Careful
-			d.Lines = append(d.Lines, fmt.Sprintf("But %s looks worse than before.", p.look))
+		if p.compare && d.State == link.Good {
+			why := ""
+			switch {
+			case d.Check == nil || d.Check.State == link.Unknown:
+				why = "But Windows did not say afterwards how it is now, so I cannot tell whether it helped: %s."
+			case before != nil && worse[d.Check.State] > worse[before.State]:
+				why = "But this looks worse than before: %s."
+			case d.Check.State != link.Good && (before == nil || worse[d.Check.State] == worse[before.State]):
+				why = "But this is not better than before: %s."
+			}
+			if why != "" {
+				d.State = link.Careful
+				d.Lines = append(d.Lines, fmt.Sprintf(why, p.look))
+			}
 		}
 	}
-	for i := range d.Lines {
-		d.Lines[i] = h.hide(context.Background(), d.Lines[i])
-	}
+	h.hideNames(d.Lines)
 	h.done = append(h.done, d)
 	for _, l := range d.Lines {
 		h.show("  " + link.Clean(l, link.MaxLine))

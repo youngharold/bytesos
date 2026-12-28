@@ -146,8 +146,9 @@ func TestSteps(t *testing.T) {
 
 func TestStepsStop(t *testing.T) {
 	const three = `{"cause":"x","steps":[{"do":"fix","name":"temp"},{"do":"look","name":"disks"},{"do":"fix","name":"network"}]}`
-	r := begin(t, "sick.json") // its disk is failing
+	r := begin(t, "healthy.json")
 	r.old(t)
+	r.c.WMI["MSFT_PhysicalDisk"][0]["HealthStatus"] = 2.0
 	w := r.work(t, three)
 	p, err := w.Next()
 	if err != nil {
@@ -224,11 +225,12 @@ func TestStepsRefused(t *testing.T) {
 const harmless = `Get-Service -Name Spooler\nWrite-Output 'done'`
 
 func script(text, rest string) string {
-	return `{"cause":"x","steps":[{"do":"fix","name":"network"},{"do":"script","why":"z","script":{"for":"look at a service","text":"` + text + `","minutes":2` + rest + `}},{"do":"fix","name":"temp"}]}`
+	return `{"cause":"x","steps":[{"do":"fix","name":"point"},{"do":"script","why":"z","script":{"for":"look at a service","text":"` + text + `","minutes":2` + rest + `}},{"do":"fix","name":"temp"}]}`
 }
 
 func TestScript(t *testing.T) {
 	r := begin(t, "sick.json")
+	r.old(t)
 	r.c.Script = map[string]output{"Spooler": {Text: "Running  Spooler\r\nfor annae on DESKTOP-KU7 in C:\\Users\\annae\\letter.txt\r\nto 192.168.1.20\r\ndone\r\n"}}
 	// Off: the phone does not even read one, and the helper refuses it by itself
 	if _, err := r.v.ReadProposal([]byte(script(harmless, "")), "a model"); err == nil || !strings.Contains(err.Error(), "off") {
@@ -249,7 +251,7 @@ func TestScript(t *testing.T) {
 	if err := r.v.AllowScripts(func() bool { return true }); err != nil || !r.v.Scripts() {
 		t.Fatal(err)
 	}
-	w := r.work(t, script(harmless, `,"undo":"Write-Output 'back'","look":"load"`))
+	w := r.work(t, script(harmless, `,"undo":"Write-Output 'back'","look":"print"`))
 	p, err := w.Next()
 	if err != nil || p.Script != nil || len(p.Steps) != 1 {
 		t.Fatal("the script is not alone", p, err)
@@ -279,9 +281,15 @@ func TestScript(t *testing.T) {
 	if left := filesIn(r.c.Folders["windows temp"]); slices.ContainsFunc(left, func(s string) bool { return strings.HasPrefix(s, keptName) }) {
 		t.Error("the script stays on the computer", left)
 	}
-	// The same plan does not run twice
+	// The same plan does not run twice, and a second tap does not end the work
 	if _, err := p.Yes(nil); err == nil {
 		t.Error("one yes counts twice")
+	}
+	p.No()
+	if n, err := w.Next(); err != nil || n == nil || len(n.Steps) != 1 {
+		t.Error("the rest is lost", n, err)
+	} else if again, err := w.Next(); again != n || err != nil {
+		t.Error("a screen that is opened again makes another plan")
 	}
 	// The way back is a script too, shown and with a yes of its own
 	u, err := r.v.Plan("undo", map[string]string{"record": "2"})
@@ -298,7 +306,7 @@ func TestScript(t *testing.T) {
 		t.Error(s)
 	}
 	b, err := r.v.Everything("", nil)
-	if err != nil || !strings.Contains(b.Text, "The script:\nGet-Service") || !strings.Contains(b.Text, "It said:\nRunning") || !strings.Contains(b.Text, "has allowed scripts") {
+	if err != nil || !strings.Contains(b.Text, "This script has run:\n> Get-Service") || !strings.Contains(b.Text, "It said:\n> Running") || !strings.Contains(b.Text, "has allowed scripts") {
 		t.Error(b, err)
 	}
 	clean(t, "the bundle", b.Text)
@@ -338,6 +346,29 @@ func TestScriptEnds(t *testing.T) {
 	go func() { time.Sleep(100 * time.Millisecond); r.v.Stop() }()
 	if d, err := p.Yes(nil); err != nil || d.State != link.Bad || !has(d.Lines, "broken off") || d.Output != "half" {
 		t.Error(d, err)
+	}
+	// The cable is pulled, or somebody presses Ctrl and C at the computer
+	for i, end := range []func(*try){func(r *try) { r.cable.Close() }, func(r *try) { r.h.leaving.Store(true); (*r.h.halt.Load())() }} {
+		r := begin(t, "healthy.json")
+		r.allows = true
+		if err := r.v.AllowScripts(func() bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+		r.c.Script = map[string]output{"Start-Sleep": {Text: "half"}}
+		p, err := r.work(t, `{"cause":"x","steps":[{"do":"script","script":{"for":"x","text":"Start-Sleep 900","minutes":9}}]}`).Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.c.then = func(string) { go end(r) }
+		go p.Yes(nil)
+		select {
+		case <-r.ended:
+		case <-time.After(5 * time.Second):
+			t.Error(i, "the script goes on")
+		}
+		if d := r.h.done; len(d) != 1 || !has(d[0].Lines, "broken off") || !d[0].Ran {
+			t.Error(i, d)
+		}
 	}
 	// Its time is over
 	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
@@ -398,5 +429,86 @@ func TestScriptPlace(t *testing.T) {
 	os.RemoveAll(r.c.Folders["windows temp"])
 	if got := r.h.runScript(t.Context(), link.Script{For: "x", Text: "Get-Date", Minutes: 1}, func(int, string) {}); got.State != link.Bad || !has(got.Lines, "changed nothing") {
 		t.Error(got)
+	}
+}
+
+// A step after which nothing is better ends the list, and one that asks for a restart
+func TestStepsNoBetter(t *testing.T) {
+	r := begin(t, "sick.json") // its drive is too full, and stays so
+	r.old(t)
+	p, err := r.work(t, `{"cause":"x","steps":[{"do":"fix","name":"temp","why":"it is full"},{"do":"fix","name":"point","why":"to be safe"}]}`).Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Why, []string{"it is full", "to be safe"}) || !has(p.Steps[1].Lines, "no look that shows") || has(p.Steps[0].Lines, "no look") {
+		t.Error(p.Why, p.Steps)
+	}
+	var first link.Done
+	p.Each = func(d link.Done) { first = d }
+	if d, err := p.Yes(nil); err != nil || !has(d.Lines, "Step 1 of 2") || first.State != link.Careful || !has(first.Lines, "not better than before: space") {
+		t.Error(d, first, err)
+	}
+	r.look(t, "updates")
+	p, err = r.work(t, `{"cause":"x","steps":[{"do":"fix","name":"point"},{"do":"fix","name":"update","with":{"update":"11111111-aaaa"}},{"do":"fix","name":"point"}]}`).Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := p.Yes(nil); err != nil || !d.Restart && !has(d.Lines, "Step 2 of 3") || len(r.h.done) != 3 {
+		t.Error(d, err, r.h.done)
+	}
+}
+
+func TestStepsLate(t *testing.T) {
+	defer func(old time.Duration) { lookTime = old }(lookTime)
+	lookTime = 50 * time.Millisecond
+	r := begin(t, "healthy.json")
+	r.c.slow = func() { time.Sleep(100 * time.Millisecond) }
+	p, err := r.h.planList(t.Context(), []link.Step{{Do: "look", Name: "errors"}, {Do: "fix", Name: "network"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := r.h.oneByOne(t.Context(), t.Context(), p, func(int, string) {}, func(link.Done) { t.Error("a look that never came") }); !has(d.Lines, "did not answer in time") {
+		t.Error(d)
+	}
+}
+
+// Nothing happens after a yes when the phone is gone before it began
+func TestNotBegun(t *testing.T) {
+	r := begin(t, "healthy.json")
+	halt, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, name := range []string{"network", "report"} {
+		p, err := r.h.plan(t.Context(), link.Ask{Do: "plan", Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := r.h.carryOut(t.Context(), halt, p, func(int, string) {}); d.State != link.Bad || !has(d.Lines, "not begun") {
+			t.Error(d)
+		}
+	}
+	if len(r.c.did) > 0 {
+		t.Error(r.c.did)
+	}
+}
+
+// Windows may complain without giving up
+func TestScriptComplains(t *testing.T) {
+	r := begin(t, "healthy.json")
+	r.h.scripts = true
+	r.c.Script = map[string]output{"Get-Date": {Text: "Access denied", Errors: true}}
+	d := r.h.runScript(t.Context(), link.Script{For: "x", Text: "Get-Date", Minutes: 1}, func(int, string) {})
+	if d.State != link.Careful || !has(d.Lines, "reported errors") {
+		t.Error(d)
+	}
+}
+
+// What a script had half done is where the way back matters most
+func TestReportHalf(t *testing.T) {
+	d := link.Done{Record: 1, Name: "script", State: link.Bad, Lines: []string{"broken off"}, Back: "the restore point", Script: "Get-Date", Ran: true}
+	if s := link.Report(time.Now(), nil, []link.Done{d}); !strings.Contains(s, "This script has run") || !strings.Contains(s, "Way back: the restore point") {
+		t.Error(s)
+	}
+	if d.Ran = false; strings.Contains(link.Report(time.Now(), nil, []link.Done{d}), "has run") {
+		t.Error("it has not run")
 	}
 }

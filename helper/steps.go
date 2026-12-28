@@ -59,7 +59,9 @@ func (h *helper) planStep(ctx context.Context, s link.Step) (p plan, err error) 
 		if p, err = h.plan(ctx, link.Ask{Do: "plan", Name: s.Name, With: s.With}); err == nil && ctx.Err() != nil {
 			err = errors.New("Windows did not answer in time")
 		}
-		p.compare = true
+		if p.compare = true; p.look == "" && err == nil {
+			p.Lines = append(p.Lines, "There is no look that shows whether this helped. I go on when Windows says that it worked.")
+		}
 		return
 	}
 	return p, errors.New("a step is a look or a fix")
@@ -96,10 +98,10 @@ func (h *helper) oneByOne(ctx, halt context.Context, p plan, step func(int, stri
 			look, cancel := context.WithTimeout(halt, lookTime)
 			f := h.look(look, find(one.look, false))
 			late := look.Err() != nil
-			cancel()
-			if part(link.Done{Name: "look", State: f.State, Check: &f}); late {
+			if cancel(); late {
 				return stop(i, "the look was broken off, or Windows did not answer in time.")
 			}
+			part(link.Done{Name: "look", State: f.State, Check: &f})
 			if f.State != link.Good {
 				return stop(i, "this is not good, so I stop here.")
 			}
@@ -110,7 +112,11 @@ func (h *helper) oneByOne(ctx, halt context.Context, p plan, step func(int, stri
 		if d.State != link.Good {
 			return stop(i, "it did not help as it should, so I stop here.")
 		}
-		all.Restart = all.Restart || d.Restart
+		if d.Restart {
+			if all.Restart = true; i+1 < n {
+				return stop(i+1, "it was not begun, because the computer needs a restart first.")
+			}
+		}
 	}
 	all.Lines = []string{fmt.Sprintf("All done: %s.", many(n, "step", "steps"))}
 	return
