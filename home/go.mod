@@ -2,6 +2,12 @@ module bytesos/home
 
 go 1.24
 
-require bytesos/door v0.0.0
+require (
+	bytesos/door v0.0.0
+	bytesos/wifi v0.0.0
+)
 
-replace bytesos/door => ../door
+replace (
+	bytesos/door => ../door
+	bytesos/wifi => ../wifi
+)

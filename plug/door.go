@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -54,6 +55,8 @@ type doorway struct {
 	// for the code, see door.Code
 	own, other, shown string
 	runs              int
+	air               *air                                                 // the computer's own Wi-Fi
+	join              func(n network, proved bool) (trial bool, err error) // see hardware.join
 }
 
 // lets in everybody as long as there was no first one, and then only that one.
@@ -235,6 +238,9 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 	if d.work != nil {
 		d.work.handle(mux, &d.busy)
 	}
+	if d.air != nil {
+		d.air.handle(mux, d.join)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !d.first(door.Other(r.TLS)) {
 			http.Error(w, "another phone was here first", http.StatusForbidden)
@@ -361,6 +367,9 @@ func (d *doorway) settle(r *http.Request) (string, error) {
 		return "", err
 	}
 	own := Own{Key: base64.RawURLEncoding.EncodeToString(key.Seed()), Home: home}
+	if n, ok := d.air.brought(); ok { // so it stays in the Wi-Fi when the stick is gone
+		own.Wifi, own.WifiKey = n.Name, n.Key
+	}
 	err = d.onDisk(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), func(to disk, size int64) error {
 		err := install(to, size, f, i.Size(), own)
 		if err == nil && d.made != nil {
@@ -407,16 +416,16 @@ func (d *doorway) handOver(system string) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	b := make([]byte, (4-i.Size()%4)%4)
-	n := len(b)
-	entry := func(name, data string, mode int) { // as the kernel wants it, see cpio
-		b = fmt.Appendf(b, "070701%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%08X%s\x00", 1, mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name)+1, 0, name)
-		b = append(b, make([]byte, (4-(len(b)-n)%4)%4)...)
-		b = append(b, data...)
-		b = append(b, make([]byte, (4-(len(b)-n)%4)%4)...)
+	at := int(i.Size())
+	b := door.Put(nil, at, "door.next", door.Name(ed25519.PublicKey(d.key.Seed()))+" "+door.Name(d.phone)+" "+strings.ReplaceAll(d.shown, " ", "-")+"\n", 0o100600)
+	if n, ok := d.air.brought(); ok {
+		w, err := json.Marshal(n)
+		if err != nil {
+			return err
+		}
+		b = door.Put(b, at, "wifi.next", string(w), 0o100600)
 	}
-	entry("door.next", door.Name(ed25519.PublicKey(d.key.Seed()))+" "+door.Name(d.phone)+" "+strings.ReplaceAll(d.shown, " ", "-")+"\n", 0o100600)
-	entry("TRAILER!!!", "", 0)
+	b = door.End(b, at)
 	_, err = f.Write(b)
 	return err
 }

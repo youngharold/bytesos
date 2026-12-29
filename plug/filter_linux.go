@@ -42,8 +42,22 @@ var asks = []int{
 	441, // epoll_pwait2
 }
 
-// filter makes the list into what the kernel wants to have.
-func filter() (f []syscall.SockFilter) {
+// What the station of the Wi-Fi may ask for, see wifi_linux.go: memory, time,
+// threads and its sockets. It opens no file and starts no program.
+var airAsks = []int{
+	syscall.SYS_READ, syscall.SYS_WRITE, syscall.SYS_CLOSE, syscall.SYS_MMAP, syscall.SYS_MPROTECT, syscall.SYS_MUNMAP, syscall.SYS_MADVISE,
+	syscall.SYS_RT_SIGACTION, syscall.SYS_RT_SIGPROCMASK, syscall.SYS_RT_SIGRETURN, syscall.SYS_SIGALTSTACK, syscall.SYS_SCHED_YIELD, syscall.SYS_NANOSLEEP,
+	syscall.SYS_GETPID, syscall.SYS_GETTID, syscall.SYS_TGKILL, syscall.SYS_FUTEX, syscall.SYS_SCHED_GETAFFINITY, syscall.SYS_CLOCK_GETTIME, syscall.SYS_CLOCK_NANOSLEEP,
+	syscall.SYS_EXIT, syscall.SYS_EXIT_GROUP, syscall.SYS_EPOLL_CREATE1, syscall.SYS_EPOLL_CTL, syscall.SYS_EPOLL_PWAIT, syscall.SYS_EVENTFD2, syscall.SYS_PIPE2, syscall.SYS_FCNTL,
+	syscall.SYS_IOCTL, syscall.SYS_BIND, syscall.SYS_SENDTO, syscall.SYS_RECVFROM, syscall.SYS_SETSOCKOPT, syscall.SYS_GETSOCKOPT, syscall.SYS_GETSOCKNAME,
+	318, // getrandom
+}
+
+// filter makes the list for a program of home into what the kernel wants to have.
+func filter() []syscall.SockFilter { return filterOf(asks, []uint32{syscall.AF_UNIX}) }
+
+// filterOf does that for any list, and says for which kinds of sockets.
+func filterOf(asks []int, sockets []uint32) (f []syscall.SockFilter) {
 	const (
 		load, equal, set, give = 0x20, 0x15, 0x45, 0x06 // load a word, compare, any of these bits, answer
 		yes, kill              = 0x7fff0000, 0x80000000
@@ -62,12 +76,14 @@ func filter() (f []syscall.SockFilter) {
 		add(equal, 0, 1, uint32(n))
 		add(give, 0, 0, yes)
 	}
-	// A socket only for talking on this computer
+	// Sockets of these kinds only
 	for _, n := range []int{syscall.SYS_SOCKET, syscall.SYS_SOCKETPAIR} {
-		add(equal, 0, 4, uint32(n))
+		add(equal, 0, uint8(2+2*len(sockets)), uint32(n))
 		add(load, 0, 0, first)
-		add(equal, 0, 1, syscall.AF_UNIX)
-		add(give, 0, 0, yes)
+		for _, kind := range sockets {
+			add(equal, 0, 1, kind)
+			add(give, 0, 0, yes)
+		}
 		add(give, 0, 0, no)
 	}
 	// Threads and children, but no new spaces

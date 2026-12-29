@@ -69,6 +69,8 @@ func rows(r Report) (all [][2]string) {
 		switch {
 		case c.Kind == "plug":
 			net = append(net, "the plug")
+		case c.Kind == "Wi-Fi" && c.Name != "":
+			net = append(net, "Wi-Fi ("+c.Driver+")"+map[bool]string{true: ", joined"}[c.Joined])
 		case c.Kind == "Wi-Fi":
 			net = append(net, "Wi-Fi chip "+c.ID)
 		default:
@@ -136,7 +138,7 @@ func page(r Report, done, met bool, code, doing string) string {
 	}
 	if r.Stick && !met {
 		if code == "" {
-			b.WriteString("  It waits for its home on the network cable. There: reach new\n")
+			b.WriteString("  It waits for its home on the network. There: reach new\n")
 		} else {
 			b.WriteString("  Its home is here and must show \x1b[1;35m" + code + "\x1b[0m.\n")
 		}

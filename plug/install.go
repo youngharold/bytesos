@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
+	"strings"
 )
 
 // Installing puts the same bytes on a disk from which the plug starts a
@@ -47,6 +49,48 @@ type Own struct {
 	Use    int `json:"use,omitempty"`
 	Fine   int `json:"fine,omitempty"`
 	Starts int `json:"starts,omitempty"`
+	// The network that home has given it, see wifi.go
+	Wifi    string `json:"wifi,omitempty"`
+	WifiKey string `json:"wifi_key,omitempty"`
+
+	more string // what else is written there
+}
+
+// The first system on a disk is never changed, but it writes these lines at every
+// start. It may be older than the one that runs. So it keeps what it does not know.
+type ownLines Own
+
+func (o Own) MarshalJSON() ([]byte, error) {
+	b, err := json.Marshal(ownLines(o))
+	if err != nil || o.more == "" {
+		return b, err
+	}
+	all := map[string]json.RawMessage{}
+	if err := errors.Join(json.Unmarshal([]byte(o.more), &all), json.Unmarshal(b, &all)); err != nil {
+		return nil, err
+	}
+	return json.Marshal(all)
+}
+
+func (o *Own) UnmarshalJSON(b []byte) error {
+	var l ownLines
+	all := map[string]json.RawMessage{}
+	if err := errors.Join(json.Unmarshal(b, &l), json.Unmarshal(b, &all)); err != nil {
+		return err
+	}
+	for f, t := 0, reflect.TypeFor[ownLines](); f < t.NumField(); f++ {
+		name, _, _ := strings.Cut(t.Field(f).Tag.Get("json"), ",")
+		delete(all, name)
+	}
+	if len(all) > 0 {
+		more, err := json.Marshal(all) // the names in order, so the same lines are the same text
+		if err != nil {
+			return err
+		}
+		l.more = string(more)
+	}
+	*o = Own(l)
+	return nil
 }
 
 func install(d disk, size int64, image io.ReaderAt, length int64, own Own) error {

@@ -104,8 +104,9 @@ func built(sys, n string) bool {
 	return true
 }
 
-// atHome serves one of the computer's own network cards until it is gone.
-func (d *doorway) atHome(name string, h http.Handler) error {
+// atHome serves one of the computer's own network cards until it is gone, or
+// until still says no.
+func (d *doorway) atHome(name string, h http.Handler, still func() bool) error {
 	own, i, err := waitForAddress(name)
 	if err != nil {
 		return err
@@ -132,7 +133,7 @@ func (d *doorway) atHome(name string, h http.Handler) error {
 			if a, err := ownAddress(name); err == nil && !a.IP.Equal(own.IP) {
 				return
 			}
-			if d.over != nil && d.over() { // this computer has got a new home
+			if d.over != nil && d.over() || !still() { // this computer has got a new home
 				return
 			}
 		}

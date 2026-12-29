@@ -78,3 +78,26 @@ func TestFilter(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterOfTheStation(t *testing.T) {
+	f := filterOf(airAsks, []uint32{syscall.AF_NETLINK, syscall.AF_PACKET, syscall.AF_INET})
+	const x86, yes, no = 0xc000003e, 0x7fff0000, 0x50001
+	for _, kind := range []uint32{syscall.AF_NETLINK, syscall.AF_PACKET, syscall.AF_INET} {
+		if judge(f, x86, syscall.SYS_SOCKET, kind) != yes {
+			t.Error("socket", kind)
+		}
+	}
+	for _, kind := range []uint32{syscall.AF_UNIX, syscall.AF_INET6, 38, 40} {
+		if judge(f, x86, syscall.SYS_SOCKET, kind) != no {
+			t.Error("socket", kind, "is open")
+		}
+	}
+	for _, n := range []uint32{syscall.SYS_OPEN, syscall.SYS_OPENAT, syscall.SYS_EXECVE, syscall.SYS_CONNECT, syscall.SYS_KILL, syscall.SYS_PTRACE, syscall.SYS_MOUNT, syscall.SYS_CHROOT, syscall.SYS_SETUID, syscall.SYS_PRCTL, 321, 322, 437} {
+		if judge(f, x86, n, 0) != no {
+			t.Error("call", n, "is open")
+		}
+	}
+	if judge(f, x86, syscall.SYS_CLONE, syscall.CLONE_NEWUSER) != no || judge(f, x86, syscall.SYS_CLONE, syscall.CLONE_THREAD) != yes {
+		t.Error("clone")
+	}
+}

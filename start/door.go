@@ -61,6 +61,7 @@ var through = map[string]string{
 	"GET /file": "read", "GET /machine": "read what the kernel knows",
 	"PUT /system": "starts another BytesOS in its memory", "POST /wish": "asks",
 	"PUT /disk": "puts BytesOS on its disk",
+	"GET /wifi": "asks about its Wi-Fi", "PUT /wifi": "gives it a Wi-Fi", "DELETE /wifi": "takes its Wi-Fi away",
 }
 
 const (

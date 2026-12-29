@@ -56,6 +56,12 @@ const help = `reach  works on a computer that was started from the plug, through
                               and the limits that fit this very computer
   reach end NAME              end it
   reach open NAME 127.0.0.1:8091   speak to it through a port of this machine
+  reach wifi NAME             BytesOS is installed there and shall join this
+                              Wi-Fi. Asks for the password, which stays here
+  reach wifi                  has it joined?
+  reach wifi-off              forget the Wi-Fi
+  reach wifi-file NAME FILE   a file with this Wi-Fi for a stick, see
+                              tools/make-stick.sh
   reach install DISK PLUG.IMG put BytesOS on one of its disks, for example sda.
                               EVERYTHING ON THAT DISK IS GONE THEN. The phone
                               asks first, and somebody there has to say yes
@@ -123,6 +129,17 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 	}
 	computers, guest := file+".computers", file+".guest"
 	known := append(book(computers), book(guest)...)
+	if do[0] == "wifi-file" && len(do) == 3 {
+		password, err := askPassword("Password of this Wi-Fi: ")
+		if err != nil {
+			return err
+		}
+		n, err := networkOf(do[1], password)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(do[2], door.End(door.Put(nil, 0, "wifi.next", string(n), 0o100600), 0), 0o600)
+	}
 	if do[0] == "new" && len(do) == 1 {
 		return meetNew(out, os.Stdin, key, book(computers), guest, 5*time.Second)
 	}
@@ -281,6 +298,16 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 			return err
 		}
 		return openWork(c.Transport, do[1], do[2], os.Stderr)
+	case do[0] == "wifi" && len(do) == 1:
+		return ask("GET", "/wifi", nil, 0, text)
+	case do[0] == "wifi" && len(do) == 2:
+		password, err := askPassword("Password of this Wi-Fi: ")
+		if err != nil {
+			return err
+		}
+		return joinWifi(ask, do[1], password, text, letters{os.Stderr}, 4*time.Minute, 2*time.Second)
+	case do[0] == "wifi-off" && len(do) == 1:
+		return ask("DELETE", "/wifi", nil, 0, text)
 	case do[0] == "system" && len(do) == 3:
 		return send("/system", url.Values{}, [][2]string{{"kernel", do[1]}, {"system", do[2]}}, text)
 	case do[0] == "update" && len(do) == 3 && on != "":

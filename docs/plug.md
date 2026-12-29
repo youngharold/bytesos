@@ -104,7 +104,7 @@ The phone is the loader, not a part of the computer. It stays plugged in until t
 
 1. **Ask.** The owner sees what is on the disk, what would be lost and what can be copied away first. Then comes the yes, for this one disk.
 2. **Install.** BytesOS goes onto the disk with its start area. Behind it is room for two newer versions, so that a bad update can go back.
-3. **Its own network.** The agent looks for a way online that belongs to the computer: a cable, or its own Wi-Fi chip with the driver and files it needs. The owner enters the Wi-Fi password at the computer or allows the phone to hand it over. If there is no such way, the phone says so, and names what is missing.
+3. **Its own network.** The agent looks for a way online that belongs to the computer: a cable, or its own Wi-Fi chip with the driver and files it needs. The owner gives it the Wi-Fi from home, or through the phone while it is still plugged in. If there is no such way, the phone says so, and names what is missing.
 4. **Rehearsal.** The computer restarts from its own disk with the phone still plugged in, but silent: no drive, no network. It has to come up, get online, find the house and answer the agent, three times in a row, once of them after the power was cut.
 5. **Hand over.** Only then the phone says "you can unplug me". The computer is a device of the house of its own, with a key of its own, and the key of the plug is void.
 6. **Way back.** If the rehearsal fails, the phone takes over again by itself, and the agent goes on from there. The same plug also rescues a computer that does not start one day.
@@ -150,7 +150,7 @@ This tool can start any computer it is plugged into and look into its disks. Tha
 
 ## Rules
 - **Looking comes first.** Disks are locked in the kernel before anything else runs. Opening one for writing is a right of its own, for one disk and one job.
-- **No key to the house in the computer.** While it runs from the plug, it gets neither the Wi-Fi password nor a login. The way in goes from home to the phone to the computer, never the other way.
+- **No key to the house in the computer.** While it runs from the plug, it gets neither the Wi-Fi nor a login. An installed one can [be given the Wi-Fi](#its-own-wi-fi), and even then not the password, only the key that is made from it. The way in goes from home to the phone to the computer, never the other way.
 - **A new key for every start from the plug.** It lives in memory and is gone when the computer is switched off. A computer that has taken over makes its own.
 - **The model is not on the plug.** The agent runs on a machine at home. An old computer that turns out to be strong enough [works for its home](work.md) and can run a model there.
 - **Small.** The aim is less than 64 MB for everything, so that it starts quickly from a slow port and fits into a computer with 512 MB.
@@ -174,6 +174,15 @@ out/reach -on latitude report                       # from here on as always
 out/reach -on latitude install sda out/plug.img     # it asks here before it takes the disk
 ```
 
+**Without a cable** the stick brings the Wi-Fi along:
+
+```sh
+out/reach wifi-file "Name of the Wi-Fi" wifi.cpio   # asks for the password, the file gets only the key
+tools/make-stick.sh "$(out/reach name)" stick.img wifi.cpio
+```
+
+The computer joins, waits there for its home, and stays in this Wi-Fi when BytesOS is on its disk. Whoever finds such a stick can use your Wi-Fi, so erase it when you are done.
+
 The line on the stick is no secret, it is only the name of your home. The computer has another key at every start, so the digits have to be compared each time, until BytesOS is on its disk. What a stick cannot do is press the keys: you choose it in the start menu of the computer yourself. Take the stick out after the installation: as long as it is in and starts first, the computer is a stranger again. `tools/stick-test.sh` does all of it with a virtual computer.
 
 **An update can go wrong without harm.** The system that the phone put on the disk is never changed from afar. A newer one goes into a place behind it and is tried once. If home does not reach it within 15 minutes, or it does not even start, the one before comes back by itself. A newer one that was fine and later fails three starts in a row makes room for the first system.
@@ -182,7 +191,7 @@ The line on the stick is no secret, it is only the name of your home. The comput
 
 **A new owner begins with the phone.** When the phone or a stick has started a computer, the home it had until then finds no open door until the next start without them, also if the cable is loose for a moment. So start it that way: a phone that comes to a computer that already runs does not shut its home out. BytesOS belongs on one built-in disk only, and an installation on a second one is refused. After an installation for another home the jobs of the one before end and nothing it says counts any more. Until the next start the new home can look at the computer, start another system and restart it, but it cannot keep anything on the disk.
 
-**Without the phone** it belongs to one home. Home asks on its own network who is there, and only a computer that belongs to it answers. It opens the door to this one key and stays silent to everybody else: no other port is open. It takes no address from the router and knows no way to the internet. The address that every network card gives itself is enough for two machines on the same network. Today this works over a network cable; Wi-Fi comes later.
+**Without the phone** it belongs to one home. Home asks on its own network who is there, and only a computer that belongs to it answers. It opens the door to this one key and stays silent to everybody else: no other port is open. It takes no address from the router and knows no way to the internet. The address that every network card gives itself is enough for two machines on the same network. It is there over a network cable, or [over Wi-Fi](#its-own-wi-fi).
 
 ```sh
 out/reach find                       # which of your computers are there now
@@ -194,6 +203,28 @@ out/reach -on latitude update KERNEL SYSTEM   # the same, and keep it when it is
 A new system in the memory is gone after the next start. The first system comes onto a disk only through the phone and with a yes.
 
 `tools/install-test.sh` does all of it with three virtual computers.
+
+### Its own Wi-Fi
+Many old laptops stand where no network cable is. So an installed computer can join the Wi-Fi of its home:
+
+```sh
+out/reach wifi "Name of the Wi-Fi"               # through the phone, before you unplug it
+out/reach -on latitude wifi "Name of the Wi-Fi"  # or later, over a network cable
+out/reach -on latitude wifi                      # has it joined, and if not, why?
+out/reach -on latitude wifi-off                  # forget it
+```
+
+`reach` asks for the password and keeps it. The computer gets the key that is made from name and password, as every Wi-Fi device has it. This key lies on its disk and is not encrypted: who takes the disk out can use your Wi-Fi. A guest network that lets its devices see each other is a good place for such computers.
+
+**On the Wi-Fi the same rules count as on a cable.** Only its own home gets an answer. It has no address there before the network has proved that it knows the password as well, and it takes none from the router.
+
+**A new network is on trial.** If the computer is in a Wi-Fi and gets another one, it counts only when it has joined there and its home still reaches it. After two refusals or three minutes it goes back to the one before. So a wrong letter in the password does not lose a computer that stands in the attic.
+
+**The station is our own,** about 700 lines in [wifi/](../wifi), in a language that does not let a wrong length write over memory. It knows WPA2 with AES and nothing weaker. A network that allows only WPA3 has to allow WPA2 as well for now. It runs as a process of its own that belongs to nobody, sees no file and no other process, and may do two things only: set up network cards, and send and receive bare packets. Everything else is refused by the kernel.
+
+**Which chips:** for now those of Atheros that need no file of their maker (ath5k, ath9k), found in many laptops from about 2005 to 2014. The chips of Intel, Realtek, Broadcom and Ralink need such a file. They come next.
+
+`tools/wifi-test.sh` tries the station against a pretended router. `tools/wifi-home-test.sh` does it with a whole computer that has no cable at all, begun with the phone or with a stick. Both use simulated radios. **No real Wi-Fi chip has tried it yet.**
 
 ## Limits known today
 - Some computers accept only Microsoft's own systems under Secure Boot, or have a password on their start menu. There you have to change the setting once by hand.
@@ -230,5 +261,6 @@ Each one is finished when it has run and its result is written down.
 | 6 | Its own network, rehearsal and handover | three starts without the phone, one after a power cut | works with virtual computers: home finds it by its name, strangers hear nothing, a new system starts in its memory over the network, and it comes back after three power cuts. The rehearsal is not yet done by BytesOS itself |
 | 6b | Two places for a system on the disk, updates over the network | power cut at any moment of an update: the old one or the new one starts | works with virtual computers: an update runs after half a minute, a broken one makes room for the one before after about a minute, and with a damaged place the first system stays |
 | 6c | It [works for its home](work.md): programs that home sends run there, locked in | a program that tries everything to get out | works with virtual computers: about 70 ways out are shut, and a program that eats all of the memory, has thousands of children or never rests leaves the others alone |
+| 6d | [Its own Wi-Fi](#its-own-wi-fi) | a computer without any cable: a wrong password, a restart, a new network that does not work | works with simulated radios |
 | 7 | The same on the first real old computer, then the phone is unplugged | it does its job for a week without help | planned |
-| 8 | A stick, for people without such a phone | a computer without the phone | works with virtual computers over a network cable: only its own home finds it, and installs after a yes. No real computer has started from it yet, and Wi-Fi is still missing |
+| 8 | A stick, for people without such a phone | a computer without the phone | works with virtual computers over a network cable: only its own home finds it, and installs after a yes. With simulated radios also without any cable: the stick brings the Wi-Fi along. No real computer has started from it yet |

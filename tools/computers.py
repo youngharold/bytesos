@@ -44,10 +44,14 @@ class Computer:
         if plug == "stick":                      # only a drive, and one line in it says whose it is
             open(f"{self.d}/home.cfg", "w").write("set whose=plug.home=" + self.home("name")[1] + "\n")
             run("mcopy", "-o", "-i", f"{self.d}/plug.img@@1M", f"{self.d}/home.cfg", "::/")
+            if os.path.exists(f"{self.d}/wifi.cpio"): run("mcopy", "-o", "-i", f"{self.d}/plug.img@@1M", f"{self.d}/wifi.cpio", "::/")
         elif plug:
             a += f"-netdev tap,id=c,ifname={self.card},script=no,downscript=no -device usb-net,netdev=c,id=cable".split()
         self.lan = f"lan{self.kind[:4]}{self.n}"; card(self.lan)  # its own network card, in the house's network
-        a += f"-netdev tap,id=l,ifname={self.lan},script=no,downscript=no -device {'e1000' if self.kind == 'old' else 'e1000e'},netdev=l".split()
+        if getattr(self, "wired", True): a += f"-netdev tap,id=l,ifname={self.lan},script=no,downscript=no -device {'e1000' if self.kind == 'old' else 'e1000e'},netdev=l".split()
+        if getattr(self, "air", False):          # behind the pretended router, see wifi-home-test.py
+            self.lan = f"air{self.kind[:4]}{self.n}"; card(self.lan)
+            a += f"-netdev tap,id=w,ifname={self.lan},script=no,downscript=no -device virtio-net-pci,netdev=w,csum=off,gso=off,guest_csum=off,guest_tso4=off,guest_tso6=off,guest_ecn=off,guest_ufo=off".split()
         a += f"-drive if=none,id=s,format=raw,file={self.d}/sata -device ich9-ahci,id=ah -device ide-hd,drive=s,bus=ah.0,serial=S1,bootindex=2".split()
         a += f"-drive if=none,id=v,format=raw,file={self.d}/nvme -device nvme,drive=v,serial=N1 -serial file:{self.log} -serial null".split()
         if getattr(self, "monitor", False): a += ["-monitor", f"unix:{self.d}/monitor,server,nowait"]  # to look at its screen
@@ -66,9 +70,9 @@ class Computer:
         read = lambda f, n: open(f, "rb").read()[-n:].decode(errors="replace").strip() if os.path.exists(f) else ""
         why = f"the virtual machine ended with {self.q.poll()}" if self.q.poll() is not None else f"it still runs after {time.time() - self.at:.0f} s"
         raise Exception(f"{self.kind}: no report from start {self.n}, {why}. QEMU: {read(self.log + '.qemu', 300)!r}. Its last words: {read(self.log, 300)!r}")
-    def reach(self, *do, wait=90, key="home"):
+    def reach(self, *do, wait=90, key="home", types=""):
         p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/{key}", "-at", f"[{self.ip}%{self.card}]:4244", *do], capture_output=True, timeout=wait,
-            input=(do[1] + "\n").encode() if do[0] == "install" else b"")   # there is no phone that asks
+            input=(do[1] + "\n").encode() if do[0] == "install" else types.encode())   # there is no phone that asks
         return p.returncode, p.stdout.decode(errors="replace").strip(), p.stderr.decode(errors="replace").strip()
     def home(self, *do, key="home", wait=90, types=""):   # without the phone, by its name
         p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/{key}", *do], capture_output=True, timeout=wait, input=types.encode())

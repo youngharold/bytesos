@@ -216,11 +216,20 @@ func (h *hardware) own() (name string, own Own, err error) {
 // mine opens this disk for writing. What it says now decides whose it is, not
 // what it said a moment ago.
 func (h *hardware) mine(do func(d disk, size, keep int64, own Own) error) (wrote bool, name string, err error) {
-	if name, _, err = h.own(); err != nil {
+	return h.ownDisk(h.belongs, do)
+}
+
+// ownDisk does it for an installation that who says yes to
+func (h *hardware) ownDisk(who func(Own) bool, do func(d disk, size, keep int64, own Own) error) (wrote bool, name string, err error) {
+	name, now, err := ownHome("/sys", "/dev")
+	if err != nil {
 		return false, name, err
 	}
 	if name == "" {
-		return false, name, errors.New("its disk is not there")
+		return false, name, errors.New("there is no disk here with an installed BytesOS")
+	}
+	if !who(now) {
+		return false, name, errMoved
 	}
 	wrote, err = h.write(name, "", func(d disk, size int64) error {
 		at, err := keepsAt(d)
@@ -231,7 +240,7 @@ func (h *hardware) mine(do func(d disk, size, keep int64, own Own) error) (wrote
 		if err != nil {
 			return err
 		}
-		if !h.belongs(own) {
+		if !who(own) {
 			return errMoved
 		}
 		return do(d, size, at, own)
@@ -241,17 +250,12 @@ func (h *hardware) mine(do func(d disk, size, keep int64, own Own) error) (wrote
 
 // shelf opens it for the jobs
 func (h *hardware) shelf(do func(d disk, size, keep int64) error) error {
-	again := func() { // so that the screen says it
-		select {
-		case h.changed <- true:
-		default:
-		}
-	}
-	wrote, name, err := h.mine(func(d disk, size, keep int64, _ Own) error { again(); return do(d, size, keep) })
+	// So that the screen says it
+	wrote, name, err := h.mine(func(d disk, size, keep int64, _ Own) error { h.again(); return do(d, size, keep) })
 	if wrote {
 		h.did.Store(&name)
 	}
-	again()
+	h.again()
 	return err
 }
 
@@ -281,6 +285,49 @@ func (h *hardware) shelfRead(do func(d io.ReaderAt, size, keep int64) error) err
 		return cmp.Or(err, errMoved)
 	}
 	return do(f, size, at)
+}
+
+// join writes down in which Wi-Fi this computer should be. here says that the wish
+// comes over the phone's cable or from a stick: whoever stands there with that
+// could take the disk out as well, so it may be any installation.
+// When it works in one Wi-Fi, another one is tried first and written down when home
+// has reached it there: proved.
+func (h *hardware) join(a *air, n network, proved, here bool) (trial bool, err error) {
+	who := h.belongs
+	if here {
+		who = func(Own) bool { return true }
+	}
+	if !proved && n.Name != "" && n != a.wanted() && a.works() {
+		if name, own, err := ownHome("/sys", "/dev"); err != nil || name == "" || !who(own) {
+			return false, cmp.Or(err, errMoved)
+		}
+		a.try(n, time.Now().Add(longestTrial))
+		return true, nil
+	}
+	wrote, name, err := h.ownDisk(who, func(d disk, _, at int64, own Own) error {
+		now := own
+		now.Wifi, now.WifiKey = n.Name, n.Key
+		if now != own {
+			if err := putOwn(d, at, now); err != nil {
+				return err
+			}
+		}
+		a.put(own.Key, n)
+		return nil
+	})
+	if wrote {
+		h.did.Store(&name)
+		h.again()
+	}
+	return false, err
+}
+
+// again looks at the computer once more, for the report and the screen
+func (h *hardware) again() {
+	select {
+	case h.changed <- true:
+	default:
+	}
 }
 
 // remember changes what this computer keeps about itself

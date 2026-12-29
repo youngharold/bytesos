@@ -45,6 +45,9 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == lockedIn {
 		lockIn()
 	}
+	if len(os.Args) == 2 && os.Args[1] == onAir {
+		airMain()
+	}
 	if os.Getpid() != 1 {
 		b, _ := json.MarshalIndent(look("/"), "", "  ")
 		fmt.Println(string(b))
@@ -128,6 +131,12 @@ func main() {
 	}
 	d := &doorway{root: "/", next: next, seen: fresh, onDisk: h.onDisk, made: func(o Own) { h.made.Store(&o.Key); h.home.Store(&o.Key) }}
 	d.takeOver()
+	air := newAir()
+	if err := air.bring("/wifi.next"); err != nil {
+		note("the Wi-Fi of the stick: %v", err)
+	}
+	d.air, d.join = air, func(n network, proved bool) (bool, error) { return h.join(air, n, proved, true) }
+	go air.run(h.load, h.again)
 	var lasting atomic.Pointer[doorway]
 	guest := guestOf(text("/proc/cmdline"))
 	// Whoever starts a computer with the phone or a stick is alone with it: the home
@@ -171,7 +180,7 @@ func main() {
 			if !met.Swap(true) {
 				fresh()
 			}
-		}, d, &lasting, guest != nil, &h.led)
+		}, d, &lasting, guest != nil, &h.led, air)
 	}()
 	for {
 		r := look("/")
@@ -196,6 +205,9 @@ func main() {
 				}
 			}()
 		}
+		for i, c := range r.Network {
+			r.Network[i].Joined = c.Name != "" && air.isUp(c.Name)
+		}
 		r.Place, r.Stick, r.Led = placeNow(), guest != nil, h.led.Load()
 		var own Own
 		var two error
@@ -204,6 +216,7 @@ func main() {
 			lasting.Store(nil)
 			note("%v", two)
 		}
+		air.load(own)
 		if o := h.did.Load(); o != nil {
 			r.Changed = *o
 		}
@@ -248,6 +261,7 @@ func main() {
 					}
 				}
 				l.work = shop
+				l.air, l.join = air, func(n network, proved bool) (bool, error) { return h.join(air, n, proved, false) }
 				l.seen = func() { // home was here
 					select {
 					case reached <- true:
@@ -296,7 +310,7 @@ var ready = make(chan bool) // there is a first report
 // installed computer listens to its home, see lasting.go.
 // With a stick that says whose it is, they listen to that home until there is an
 // installation.
-func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], stick bool, led *atomic.Bool) {
+func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], stick bool, led *atomic.Bool, air *air) {
 	<-ready
 	busy := map[string]bool{}
 	ejected := map[string]int{}
@@ -308,19 +322,26 @@ func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer
 			if l != nil && l.old && led.Load() {
 				l = nil
 			}
-			if c.Kind == "cable" && stick && d.key != nil && l == nil {
-				l = d
-			}
-			if busy[c.Name] || c.Kind != "plug" && (c.Kind != "cable" || l == nil) {
+			if c.Name == "" { // a chip without a driver
 				continue
 			}
-			if err := up(c.Name); err != nil {
+			still := func() bool { return true }
+			if c.Kind == "Wi-Fi" { // its station switches it on, see wifi_linux.go
+				still = func() bool { return air.isUp(c.Name) }
+			}
+			if c.Kind != "plug" && stick && d.key != nil && l == nil {
+				l = d
+			}
+			if busy[c.Name] || c.Kind != "plug" && l == nil || !still() {
+				continue
+			}
+			if c.Kind != "Wi-Fi" && up(c.Name) != nil {
 				continue
 			}
 			busy[c.Name] = true
 			go func() {
 				if c.Kind != "plug" {
-					l.atHome(c.Name, l.handler(report, kernelLog, all))
+					l.atHome(c.Name, l.handler(report, kernelLog, all), still)
 					gone <- c.Name
 					return
 				}

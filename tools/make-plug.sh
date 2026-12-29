@@ -19,6 +19,7 @@ want = re.compile(r"""^kernel/(
   drivers/(watchdog/(iTCO_wdt|sp5100_tco|wdat_wdt)|mfd/lpc_ich|i2c/busses/i2c-i801)\. |
   drivers/(hwmon/(coretemp|k10temp|drivetemp)|mmc/core/|mmc/host/sdhci(-pci|-acpi)?\.|mmc/host/cqhci) |
   drivers/net/usb/(cdc_ncm|cdc_ether|rndis_host|usbnet)\. |
+  drivers/net/wireless/ath/(ath5k|ath9k)/ | crypto/(ccm|ctr|cmac|gcm)\. |
   drivers/net/phy/(realtek|broadcom|bcm|marvell|smsc|micrel|intel) |
   drivers/net/ethernet/(intel/(e100|e1000|e1000e|igb|igc)/?|realtek/(r8169|8139)|broadcom/(tg3|b44|bnx2)\.|atheros/|marvell/sk|nvidia/|sis/|via/) |
   drivers/platform/x86/(dell/dell-wmi-sysman/|hp/hp-bioscfg/|lenovo/think-lmi|think-lmi|firmware_attributes|wmi) |
@@ -76,7 +77,7 @@ if [ -f /home.cfg ]; then source /home.cfg; fi    # on a stick, see tools/make-s
 function bytesos {
     echo "BytesOS starts. This can take a minute from a slow port."
     linux /plug/kernel quiet loglevel=3 consoleblank=0 panic=30 oops=panic PLUGARGS $whose
-    initrd /plug/system
+    if [ -f /wifi.cpio ]; then initrd /plug/system /wifi.cpio; else initrd /plug/system; fi    # as above
     boot
 }
 menuentry "BytesOS" --hotkey=ESCAPE { bytesos; }

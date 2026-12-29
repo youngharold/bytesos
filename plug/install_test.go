@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"math/rand"
 	"testing"
@@ -199,5 +200,25 @@ func TestOwn(t *testing.T) {
 	p.b[40] ^= 1
 	if _, err := getOwn(p, 0); err == nil {
 		t.Error("took a damaged one")
+	}
+}
+
+// The first system on a disk may be older than the one that runs, and it writes at every start
+func TestOwnKeepsWhatItDoesNotKnow(t *testing.T) {
+	var o Own
+	if err := json.Unmarshal([]byte(`{"key":"k","home":"h","use":1,"new":{"b":2,"a":1},"another":"x","wifi":"n"}`), &o); err != nil || o.Key != "k" || o.Wifi != "n" {
+		t.Fatal(o, err)
+	}
+	_, now := o.next()
+	b, err := json.Marshal(now)
+	if err != nil || string(b) != `{"another":"x","home":"h","key":"k","new":{"b":2,"a":1},"wifi":"n"}` {
+		t.Fatal(string(b), err)
+	}
+	var again Own
+	if err := json.Unmarshal(b, &again); err != nil || again != now {
+		t.Fatal("the same lines are not the same", again, now, err)
+	}
+	if b, _ := json.Marshal(Own{Key: "k", Home: "h"}); string(b) != `{"key":"k","home":"h"}` {
+		t.Fatal(string(b))
 	}
 }

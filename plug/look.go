@@ -63,6 +63,7 @@ type Card struct {
 	Kind   string `json:"kind"` // "cable", "Wi-Fi", "plug"
 	Driver string `json:"driver,omitempty"`
 	ID     string `json:"id,omitempty"`
+	Joined bool   `json:"joined,omitempty"` // it is in the Wi-Fi of its home
 }
 
 type Battery struct {
@@ -322,15 +323,18 @@ func cards(sys string) (list []Card) {
 		case ".":
 			c.Driver = ""
 		}
+		if _, err := os.Stat(filepath.Join(p, "phy80211")); err == nil {
+			c.Kind = "Wi-Fi"
+		}
 		if v := text(p, "device/vendor"); v != "" {
 			c.ID = strings.TrimPrefix(v, "0x") + ":" + strings.TrimPrefix(text(p, "device/device"), "0x")
 		}
 		list = append(list, c)
 	}
-	// Wi-Fi needs a driver and mostly a file of its maker, so it is known by its number only
+	// Most Wi-Fi chips need a file of their maker. Without it they are known by their number only
 	pci, _ := filepath.Glob(filepath.Join(sys, "bus/pci/devices/*"))
 	for _, p := range pci {
-		if strings.HasPrefix(text(p, "class"), "0x0280") {
+		if on, _ := os.ReadDir(filepath.Join(p, "net")); len(on) == 0 && strings.HasPrefix(text(p, "class"), "0x0280") {
 			list = append(list, Card{Kind: "Wi-Fi", ID: strings.TrimPrefix(text(p, "vendor"), "0x") + ":" + strings.TrimPrefix(text(p, "device"), "0x")})
 		}
 	}
