@@ -50,7 +50,7 @@ for name, says, r in (("a name that leads elsewhere", "a name has small letters"
 want(do("report")[0] == 0, "the computer still answers")
 job("deep", "deep", again=True); time.sleep(5); r = state("deep", lambda s: "started" in s); n = int((re.findall(r"folders: (\d+)", r) or [9999])[-1]); want("started" in r and n < 20, f"one that fills its folder gets {n} and begins again", r); want("ended" in do("end", "deep")[1], "deep ends")
 r = job("parts", "sleep"); want(r[0] == 0 and do("end", "parts")[0] == 0 and do("work", "parts")[0] == 1, "a job can be called parts", r)
-r = job("big1", "sleep", mb=500), job("big2", "sleep", mb=500); want(r[0][0] == 0 and r[1][0] == 1 and "to give" in r[1][2], "memory is promised once", r); do("end", "big1")
+r = job("big1", "sleep", mb=400), job("big2", "sleep", mb=400); want(r[0][0] == 0 and r[1][0] == 1 and "to give" in r[1][2], "memory is promised once", r); do("end", "big1")
 r = do("work"); want(all(n in r[1] for n in ("good", "thief", "hungry", "trick")), "home sees all of them", r)
 for n in ("good", "thief", "hungry", "trick", "back"): r = do("end", n); want("it has ended" in r[1], f"{n} ends", r)
 r = do("work"); want(r[0] == 0 and r[1] == "", "nothing is left", r); r = json.loads(do("report")[1]); want(r["disks_locked"], "all disks are locked")
