@@ -22,8 +22,8 @@ import (
 
 const patience = 5 * time.Minute // for one answer
 
-// setUp does one of these jobs: i puts BytesOS on a disk, h lets a home in, and w
-// joins a Wi-Fi.
+// setUp does one of these jobs: i puts BytesOS on a disk, h lets a home in, w joins
+// a Wi-Fi, k chooses a stronger AI, and s asks it something.
 func (h *hardware) setUp(what byte, f *face, d *doorway) {
 	if !h.setting.CompareAndSwap(false, true) {
 		return
@@ -45,10 +45,18 @@ func (h *hardware) setUp(what byte, f *face, d *doorway) {
 			err = h.letIn(f, d)
 		case 'w':
 			err = h.joinHere(f, d.air)
+		case 'k':
+			err = h.strongHere(f, h.far, h.way)
+		case 's':
+			first := ""
+			if q := f.asked.Swap(nil); q != nil && time.Since(q.at) < 10*time.Second {
+				first = q.question
+			}
+			err = h.askHere(f, h.far, h.way, *h.facts.Load(), first)
 		}
 		if err != nil {
 			note("setting up: %v", err)
-			f.ask(sheet("That did not work", capital(err.Error())+".", "Press Enter to go on."), patience, nil)
+			f.ask(sheet("That did not work", sentence(err.Error()), "Press Enter to go on."), patience, nil)
 		}
 	}()
 }

@@ -27,7 +27,7 @@ What is known is done by programs. When something goes wrong, the agent works on
 1. **Look.** Programs collect what counts: messages, versions, what changed last.
 2. **Think.** The model on the device names the likely cause and the next step. One change at a time, and each with a way back.
 3. **Try and check.** Did the step help? If not, it is taken back, and what was seen goes into the next thought.
-4. **Ask a larger model** after a few steps without progress. It gets everything that is known, in one go: the machine, the messages, what was tried and what happened. Names, passwords and files of the owner are not in it. The first piece is there: [the owner passes a question on with one touch](../start/README.md#a-stronger-model-with-your-own-key), after seeing all of it.
+4. **Ask a larger model** after a few steps without progress. It gets everything that is known, in one go: the machine, the messages, what was tried and what happened. Names, passwords and files of the owner are not in it. The first piece is there: [the owner passes a question on with one touch](../start/README.md#a-stronger-model-with-your-own-key), after seeing all of it. [An old computer](plug.md#a-stronger-ai-with-your-own-key) can do the same at its own keyboard.
 5. **What comes back is tried, not believed.** It may be a plan made of steps that the system knows. It may also be new code, a driver for example. New code first runs where it can break nothing: from memory, on a copy, or with rights to this one device only. The agent on the device does the work and checks the result.
 6. **Report.** What was wrong, what was done, how to undo it. What worked becomes a capsule.
 

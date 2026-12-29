@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"bytesos/door"
 )
@@ -48,6 +49,7 @@ type Report struct {
 	Room     bool     `json:"-"`                      // it can go on a disk of this computer now
 	Brain    string   `json:"-"`                      // how the AI of the stick is, see brain.go
 	Wakes    bool     `json:"-"`                      // and it can be woken now
+	Strong   string   `json:"-"`                      // the stronger AI outside that it may ask
 	Led      bool     `json:"-"`                      // the phone or a stick started it, so the home it had stays outside
 }
 
@@ -98,6 +100,12 @@ func number(p ...string) int {
 var filler = regexp.MustCompile(`(?i)^(to be filled by o\.?e\.?m\.?|system (manufacturer|product name|version)|default string|not (specified|applicable|available)|none|unknown|o\.?e\.?m\.?|invalid|0+|x+)$`)
 
 func clean(s string) string {
+	s = strings.Map(func(r rune) rune { // it comes from strangers, and the page of text would obey some of it
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return ' '
+	}, s)
 	s = strings.Join(strings.Fields(s), " ")
 	if filler.MatchString(s) {
 		return ""

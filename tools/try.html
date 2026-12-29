@@ -14,7 +14,7 @@ input { flex: 1; min-width: 160px; max-width: 420px } p { margin: 0; padding: 0 
 <form id="type"><input id="text" placeholder="Type here, or use the screen" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Text for the computer"><button>Enter</button>
 <button type="button" data-key="up" aria-label="Up">↑</button><button type="button" data-key="down" aria-label="Down">↓</button><button type="button" data-key="esc">Esc</button></form>
 <nav><button data-to="stick">Start from the stick</button><button data-to="disk">Start without it</button><button data-to="off">Pull the plug</button></nav>
-<p id="says">Choose a row on its screen, or press its letter: I installs, O switches off.</p>
+<p id="says">Choose a row on its screen, or press its letter: I installs, K chooses a stronger AI, O switches off.</p>
 <script>
 const $ = q => document.querySelector(q), screen = $("#screen"), pen = screen.getContext("2d")
 const send = (path, what) => fetch(path, { method: "POST", headers: { "X-Try": "1" }, body: JSON.stringify(what) }).catch(() => {})
@@ -48,10 +48,14 @@ screen.addEventListener("pointerup", e => { if (e.pointerType == "mouse") return
 let dx = 0, dy = 0; addEventListener("mousemove", e => { if (document.pointerLockElement == screen) dx += e.movementX, dy += e.movementY })
 setInterval(() => { const x = Math.round(dx), y = Math.round(dy); if (x || y) dx = dy = 0, events([{ type: "rel", data: { axis: "x", value: x } }, { type: "rel", data: { axis: "y", value: y } }]) }, 40)
 for (const [on, down] of [["mousedown", true], ["mouseup", false]]) addEventListener(on, e => { if (document.pointerLockElement == screen) events([{ type: "btn", data: { down, button: "left" } }]) })
+// A computer that nobody uses turns its picture off. Here that would look as if it were broken
+const small = Object.assign(document.createElement("canvas"), { width: 64, height: 48 }).getContext("2d", { willReadFrequently: true })
+const dark = p => { small.drawImage(p, 0, 0, 64, 48); return !small.getImageData(0, 0, 64, 48).data.some((v, i) => i % 4 != 3 && v > 6) }
+const hint = () => { pen.fillStyle = "#a3a0b0"; pen.textAlign = "center"; pen.font = `${Math.round(screen.width / 36)}px system-ui, sans-serif`; pen.fillText("Its screen is dark. If it stays like this, press a key.", screen.width / 2, screen.height / 2) }
 const draw = async () => {
   try {
     const r = await fetch("/screen")
-    if (r.status == 200) { const p = await createImageBitmap(await r.blob()); if (screen.width != p.width || screen.height != p.height) { screen.width = p.width; screen.height = p.height; screen.style.aspectRatio = p.width / p.height } pen.drawImage(p, 0, 0) }
+    if (r.status == 200) { const p = await createImageBitmap(await r.blob()); if (screen.width != p.width || screen.height != p.height) { screen.width = p.width; screen.height = p.height; screen.style.aspectRatio = p.width / p.height } pen.drawImage(p, 0, 0); if (dark(p)) hint() }
     else { pen.clearRect(0, 0, screen.width, screen.height); $("#says").textContent = "It is off. Start it with one of the buttons." }
   } catch { $("#says").textContent = "The virtual computer has been taken away." }
   setTimeout(draw, document.hidden ? 2000 : 250)

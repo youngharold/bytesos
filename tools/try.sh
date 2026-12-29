@@ -6,14 +6,16 @@
 # it (tools/make-stick.sh) it also answers questions.
 # Then open http://localhost:4180. AT=0.0.0.0 lets other devices in your house see it
 # too, PORT is another number, MEMORY how many MB it has, and DISK the file of its disk.
+# ONLINE=1 lets it into your network and the internet, so it can ask a stronger AI. A key
+# that you type on that page goes through your house without a lock: use one with a limit.
 set -eu
 cd "$(dirname "$0")/.."
-[ "${1:-}" != --help ] && [ $# -le 1 ] || { sed -n '2,9s/^# *//p' "$0"; exit 2; }
+[ "${1:-}" != --help ] && [ $# -le 1 ] || { sed -n '2,11s/^# *//p' "$0"; exit 2; }
 stick=${1:-out/plug.img}; disk=${DISK:-build/try/disk.img}; mkdir -p "$(dirname "$disk")"
 [ -f "$stick" ] || { echo "there is no $stick, tools/build-plug.sh makes one"; exit 1; }
 [ -f "$disk" ] || { : >"$disk"; python3 -c 'import os, sys; os.truncate(sys.argv[1], 8 << 30)' "$disk"; }
 full() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
 fast=(); [ ! -w /dev/kvm ] || [ "$(uname -m)" != x86_64 ] || fast=(--device /dev/kvm)
 echo "The computer is at http://localhost:${PORT:-4180}. Ctrl+C takes it away, its disk stays in $disk"
-exec docker run --rm -i --init --cpus "${CPUS:-4}" --memory "$((${MEMORY:-2048} + 1024))m" -p "${AT:-127.0.0.1}:${PORT:-4180}:4180" ${fast[@]+"${fast[@]}"} -e MEMORY="${MEMORY:-2048}" \
+exec docker run --rm -i --init --cpus "${CPUS:-4}" --memory "$((${MEMORY:-2048} + 1024))m" -p "${AT:-127.0.0.1}:${PORT:-4180}:4180" ${fast[@]+"${fast[@]}"} -e MEMORY="${MEMORY:-2048}" -e ONLINE="${ONLINE:-}" \
     -v "$PWD/tools:/tools:ro" -v "$(full "$stick"):/stick.img:ro" -v "$(full "$disk"):/disk.img" "${PLUG_BUILDER:-bytesos-plug:1}" python3 -u /tools/try.py

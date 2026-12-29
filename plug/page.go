@@ -180,7 +180,7 @@ type presses struct {
 }
 
 func (p *presses) add(k byte) {
-	const all = "awhilro"
+	const all = "aswkhilro" // of two keys the later one here counts
 	if k |= 0x20; strings.IndexByte(all, k) < 0 {
 		return
 	}
@@ -215,6 +215,8 @@ type screenful struct {
 	Air   bool        `json:"air"`
 	Brain string      `json:"brain"`
 	Wakes bool        `json:"wakes"`
+
+	Strong string `json:"strong"`
 }
 
 func lookOf(r Report, done, met bool, code, doing string) screenful {
@@ -222,7 +224,7 @@ func lookOf(r Report, done, met bool, code, doing string) screenful {
 		return screenful{}
 	}
 	l := screenful{Name: called(r), Done: true, Rows: rows(r), Notes: remarks(r, met, code, doing), Code: code, Who: "home", Doing: doing,
-		Works: r.Works, Asks: r.Asks, Own: r.Own != "" && !r.Alone || r.In, Safe: r.Locked || r.Writing, Room: r.Room, Open: r.Open, Air: r.Air, Brain: r.Brain, Wakes: r.Wakes}
+		Works: r.Works, Asks: r.Asks, Own: r.Own != "" && !r.Alone || r.In, Safe: r.Locked || r.Writing, Room: r.Room, Open: r.Open, Air: r.Air, Brain: r.Brain, Wakes: r.Wakes, Strong: r.Strong}
 	if met {
 		l.Who = "phone"
 	}
@@ -279,6 +281,11 @@ func page(r Report, done, met bool, code, doing string) string {
 	}
 	if len(more) > 0 {
 		b.WriteString("  " + strings.Join(more, "     ") + "\n")
+	}
+	if r.Strong == "" {
+		b.WriteString("  K  use a stronger AI with your own key\n")
+	} else {
+		b.WriteString("  S  ask " + r.Strong + "     K  change it\n")
 	}
 	return b.String()
 }

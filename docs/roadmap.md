@@ -12,7 +12,7 @@ Our own kernel comes later. Until then a Linux kernel does its work below, and o
 | C | Set it up there: its name, its Wi-Fi, its home. No second computer and no terminal needed | works with virtual computers: [its disk, its Wi-Fi, its home and an AI from the stick](plug.md#at-its-own-screen-without-a-second-computer). A name of its own and the time come next |
 | D | Plug the phone into a running Windows and let it look for the fault | tested in parts, [not yet on a real Windows](helper.md) |
 | E | Speak to the phone instead of typing | understands speech from a file, its microphones are next |
-| F | Lights and switches, and [a stronger model with your own key](../start/README.md#a-stronger-model-with-your-own-key) when the small one is stuck | the key: tested with virtual companies, not yet on the phone. The lights: planned |
+| F | Lights and switches, and [a stronger model with your own key](../start/README.md#a-stronger-model-with-your-own-key) when the small one is stuck | the key: tested with pretended companies, on [old computers](plug.md#a-stronger-ai-with-your-own-key) as well, not yet on the phone. The lights: planned |
 
 The table below has all steps, also those far away.
 

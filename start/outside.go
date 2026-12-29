@@ -30,6 +30,10 @@ func (l letter) text() string {
 
 // write opens the page with the letter about the question that was asked last.
 func (s *Screen) write() {
+	if s.pc != nil { // the first program shows it, and only that one can send it
+		s.pc.order(Order{"strong", []byte(s.asked)})
+		return
+	}
 	h := s.house
 	if s.trouble != "" { // old news would be taken for the state of now
 		h = nil

@@ -193,6 +193,8 @@ Write `out/plug.img` onto a stick as it is, with no name in it. The old computer
 | `I` | **It puts BytesOS on one of its disks.** It lists the disks and what is on them. Everything on the chosen one will be gone, so it wants the word `erase`. The system comes from the stick, not from the internet. |
 | `W` | **It joins a Wi-Fi.** It lists the networks it hears and asks for the password. The new network counts only when it works, otherwise the computer goes back to the one before. The password is not kept, only the key that is made from it. |
 | `A` | **It asks the AI,** if one runs there or has come on the stick. |
+| `K` | **It gets a stronger AI,** of a company or at home, with your own key. [More about it](#a-stronger-ai-with-your-own-key). |
+| `S` | **It asks the stronger AI,** after it has shown you all of what would be sent. |
 | `H` | **It lets a home in.** For ten minutes it answers whoever types `reach new` in the same network. Both sides show six digits, and both have to say yes. |
 
 The order is up to you. A computer without a home is nobody's: no door is open, and nobody on the network hears from it.
@@ -241,6 +243,18 @@ out/reach -on latitude update KERNEL SYSTEM   # the same, and keep it when it is
 A new system in the memory is gone after the next start. The first system comes onto a disk only when the phone, a stick or somebody at its keyboard is there, and always with a yes.
 
 `tools/install-test.sh` does all of it with three virtual computers.
+
+### A stronger AI with your own key
+A small model knows a lot, but not everything. When it is stuck, the old computer can ask a large one: at OpenRouter, Claude, OpenAI or Grok with a key that you have from there, or any other that speaks the interface of OpenAI, such as one on your own strong machine. Press `K`, choose, and type the key. The computer asks one test question that has nothing of yours in it, and keeps the key only if an answer comes.
+
+- **You see everything first, every time.** `S` asks for your question and then shows the whole text that would go out, page by page: the question, what the computer says about its parts, and the last two answers. Only `yes` on the last page sends it. `short` takes out what the computer says about itself. Numbers of disks and network cards are never in it.
+- **There is no way into the internet before that.** A computer with BytesOS has no address there and asks for none. It asks the router for one when a stronger AI is chosen, and stops using it when you choose `0`. Nothing there waits for strangers, and it does not even answer a ping.
+- **Two locked rooms.** One helper asks the router for the address, another one carries the question. Both see no files, no disks and no other programs, both have a list of the few things they may ask the kernel for, and the second one has no rights at all. The first program has all rights, so it never speaks to a stranger itself.
+- **An answer is only text.** Everything in it that is no plain letter is taken out before it is shown. The computer never does what an answer says. You do.
+- **An old clock is no problem.** Many old computers think that it is the year 2009, because their battery is empty. Then no certificate can be checked. So for that question the helper asks the router, or a public clock, for the time. Nobody can turn the time back that way to make an old certificate count again. The clock of the computer stays as it is.
+- **The key lies on its disk and is not encrypted,** like the one of the Wi-Fi. Give it a key of its own with a small limit, which most companies offer. `0` wipes it. On a stick nothing is kept: the key is gone when the computer is switched off, unless you put BytesOS on the disk before that. And a stick does not touch the choice of a BytesOS that is on the disk already, nor use its key.
+
+`tools/setup-test.sh old strong` does all of it with a virtual computer in a pretended internet. No real company has been asked by an old computer yet.
 
 ### Its own Wi-Fi
 Many old laptops stand where no network cable is. So an installed computer can join the Wi-Fi of its home:
@@ -302,5 +316,6 @@ Each one is finished when it has run and its result is written down.
 | 6b | Two places for a system on the disk, updates over the network | power cut at any moment of an update: the old one or the new one starts | works with virtual computers: an update runs after half a minute, a broken one makes room for the one before after about a minute, and with a damaged place the first system stays |
 | 6c | It [works for its home](work.md): programs that home sends run there, locked in | a program that tries everything to get out | works with virtual computers: about 70 ways out are shut, and a program that eats all of the memory, has thousands of children or never rests leaves the others alone |
 | 6d | [Its own Wi-Fi](#its-own-wi-fi) | a computer without any cable: a wrong password, a restart, a new network that does not work | works with simulated radios |
+| 6e | [A stronger AI with the owner's own key](#a-stronger-ai-with-your-own-key), and the way into the internet that it needs | nothing goes out before a yes, a wrong clock, a restart, and the key is gone after `0` | works with virtual computers and pretended companies |
 | 7 | The same on the first real old computer, then the phone is unplugged | it does its job for a week without help | planned |
 | 8 | A stick, for people without such a phone | a computer without the phone | works with virtual computers over a network cable: only its own home finds it, and installs after a yes. With simulated radios also without any cable: the stick brings the Wi-Fi along. No real computer has started from it yet |

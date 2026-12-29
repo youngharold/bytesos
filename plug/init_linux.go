@@ -45,8 +45,15 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == lockedIn {
 		lockIn()
 	}
-	if len(os.Args) == 2 && os.Args[1] == onAir {
-		airMain()
+	if len(os.Args) == 2 { // one of its helpers, see helper_linux.go
+		switch os.Args[1] {
+		case onAir:
+			airMain()
+		case onWay:
+			wayMain()
+		case onAsk:
+			farMain()
+		}
 	}
 	if os.Getpid() != 1 {
 		b, _ := json.MarshalIndent(look("/"), "", "  ")
@@ -140,6 +147,13 @@ func main() {
 		note("the Wi-Fi of the stick: %v", err)
 	}
 	go air.run(h.load, h.again)
+	h.far, h.way = &far{}, newWay()
+	h.facts.Store(new(string))
+	if err := h.far.bring("/far.next"); err != nil {
+		note("the stronger AI of the system before: %v", err)
+	}
+	h.way.set(h.far.now() != strong{})
+	go h.way.run(air)
 	code := func() string { // only one of the two doors is there for a new home
 		if l := lasting.Load(); d.code() == "" && l != nil {
 			return l.code()
@@ -154,6 +168,7 @@ func main() {
 	}
 	// The key of a Wi-Fi goes only to an installation of the same home. The phone
 	// says whom it has let in. With a stick there is one home, and it is here itself
+	d.far = h.far
 	d.air, d.join = air, func(n network, proved bool, home string) (bool, error) {
 		if guest := h.guestNow(); guest != nil {
 			home = door.Name(guest)
@@ -281,6 +296,17 @@ func main() {
 				air.load(own, n)
 			}
 		}
+		if r.Own != "" && !h.far.knows(own) && !h.guestOf(own) {
+			if s, err := farOf(r.Own, own); err != nil {
+				note("the stronger AI on %s: %v", r.Own, err)
+			} else {
+				h.far.load(own, s)
+				if h.far.now() != (strong{}) { // nobody closes it here: somebody may just be trying a new one
+					h.way.set(true)
+				}
+			}
+		}
+		r.Strong = h.far.now().name()
 		if o := h.did.Load(); o != nil {
 			r.Changed = *o
 		}
@@ -368,8 +394,10 @@ func main() {
 					if r.Wakes {
 						go h.wake(shop, false)
 					}
-				case 'i', 'h', 'w':
-					if k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air {
+				case 'i', 'h', 'w', 'k', 's':
+					if k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air || k == 'k' || k == 's' && r.Strong != "" {
+						facts := factsOf(lookOf(r, true, met.Load(), code(), ""))
+						h.facts.Store(&facts)
 						h.setUp(k, f, d)
 					}
 				}
@@ -609,6 +637,9 @@ type hardware struct {
 	guest    atomic.Pointer[ed25519.PublicKey] // see guestNow
 	window   atomic.Pointer[doorway]           // for a new home, see letIn
 	redraw   func()
+	far      *far                   // the stronger AI that it may ask
+	way      *way                   // into the internet, for that one
+	facts    atomic.Pointer[string] // about this computer, for whoever is asked
 }
 
 func newHardware() *hardware {

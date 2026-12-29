@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"bytesos/outside"
 )
 
 // On an ordinary computer the start screen is a program without any rights: it has
@@ -44,6 +46,8 @@ type Look struct {
 	Air   bool        `json:"air"`   // it can join a Wi-Fi
 	Brain string      `json:"brain"` // how the AI is that its stick has brought, as long as it does not run
 	Wakes bool        `json:"wakes"` // and it can be woken
+
+	Strong string `json:"strong"` // the stronger AI of a company that it may ask
 }
 
 type Remark struct {
@@ -53,7 +57,7 @@ type Remark struct {
 
 // Order is what the person wants, or a question to the model.
 type Order struct {
-	Do   string `json:"do"` // off, restart, look, install, home, wifi, wake, ask
+	Do   string `json:"do"` // off, restart, look, install, home, wifi, wake, ask, key, strong
 	Body []byte `json:"body,omitempty"`
 }
 
@@ -67,10 +71,12 @@ type pc struct {
 	deaf   time.Time // until then keys were meant for what was on the screen before
 }
 
-func (p *pc) want(do string) {
-	for {
+func (p *pc) want(do string) { p.order(Order{Do: do}) }
+
+func (p *pc) order(o Order) {
+	for do := o.Do; ; {
 		select {
-		case p.orders <- Order{Do: do}:
+		case p.orders <- o:
 			return
 		default: // too many are waiting already
 		}
@@ -288,9 +294,9 @@ func (s *Screen) stroke(k string) {
 	// The same letters as on the plain page of text. One in the middle of a word is
 	// no order: whoever writes a question must not switch the computer off with it
 	k = strings.ToLower(k)
-	do := map[string]string{"o": "off", "r": "restart", "l": "look", "i": "install", "h": "home", "w": "wifi"}[k]
+	do := map[string]string{"o": "off", "r": "restart", "l": "look", "i": "install", "h": "home", "w": "wifi", "k": "key", "s": "strong"}[k]
 	switch {
-	case page == "ask" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air:
+	case page == "ask" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air, do == "strong" && p.look.Strong == "":
 	case do != "" && !quick:
 		p.want(do)
 	case k == "a" && p.look.Asks:
@@ -414,6 +420,10 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 					s.way = s.way[:1]
 				}
 				p.look = *n.look
+				s.conf.Outside = nil
+				if p.look.Strong != "" {
+					s.conf.Outside = &outside.Model{Name: p.look.Strong}
+				}
 			}
 			s.now = time.Now()
 			if n.keys != nil && awake() { // the first key only wakes it
@@ -601,6 +611,11 @@ func (s *Screen) pcHome(c *canvas) {
 	if l.Open && l.Doing == "" {
 		all = append(all, row{"home", "Let a home in", "", "Then your other computer can work on this one"})
 	}
+	if l.Strong != "" && !l.Asks {
+		all = append(all, row{"strong", "Ask " + l.Strong, "", "You see all of it before anything leaves this computer"})
+	} else if l.Strong == "" && l.Done && l.Code == "" && l.Doing == "" && len(all) < 8 { // it is the least important one, and K does it too
+		all = append(all, row{"key", "Use a stronger AI", "", "OpenRouter, Claude, OpenAI or Grok, with your own key"})
+	}
 	all = append(all, row{"off", "Switch off", "", "Or restart, or look at everything again"})
 	left, top, wide, high := split, margin-20, c.w-margin-split, c.h-2*margin+40
 	if c.w < c.h {
@@ -613,7 +628,7 @@ func (s *Screen) pcHome(c *canvas) {
 		r := rect{left, top + i*each, wide, each}
 		s.touchable(c, r, func(s *Screen) {
 			switch a.page {
-			case "install", "home", "wifi": // the first program asks everything about it
+			case "install", "home", "wifi", "key", "strong": // the first program asks everything about it
 				s.pc.want(a.page)
 				return
 			case "wake":

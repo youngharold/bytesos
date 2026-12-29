@@ -28,6 +28,7 @@ type face struct {
 	texts chan leaf
 	keys  *presses // for the first program
 	shop  atomic.Pointer[workshop]
+	asked atomic.Pointer[asked] // a question for the stronger AI that was typed on the start screen
 
 	mu    sync.Mutex
 	page  string
@@ -40,6 +41,11 @@ type face struct {
 	kept  bool          // for its questions, also between two of them
 	last  time.Time     // when a key was pressed
 	deaf  time.Time     // until then keys were meant for the start screen
+}
+
+type asked struct {
+	question string
+	at       time.Time
 }
 
 // leaf is a page of text. asks says that it has a question
@@ -343,8 +349,13 @@ func (f *face) orders(ctx context.Context, h *http.Client) {
 			continue
 		}
 		switch o.Do {
-		case "off", "restart", "look", "install", "home", "wifi":
+		case "off", "restart", "look", "install", "home", "wifi", "key":
 			f.keys.add(o.Do[0])
+		case "strong": // with a question that was typed there, or without one
+			if len(o.Body) <= 4*mostAsked {
+				f.asked.Store(&asked{string(o.Body), time.Now()})
+				f.keys.add('s')
+			}
 		case "wake":
 			f.keys.add('a')
 		case "ask":

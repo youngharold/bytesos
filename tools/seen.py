@@ -25,8 +25,8 @@ class Seen:
             if ok(p) or time.time() > t + most: return p
             time.sleep(1)
     def keys(self, text):
-        names = {" ": "spc", "?": "shift-slash", ".": "dot", "\n": "ret", "\b": "backspace", "\x1b": "esc"}
-        self.tell(*["sendkey " + names.get(k, k) for k in text], pause=0.15)
+        names = {" ": "spc", "?": "shift-slash", ".": "dot", "\n": "ret", "\b": "backspace", "\x1b": "esc", ":": "shift-semicolon", "/": "slash", "-": "minus"}
+        self.tell(*["sendkey " + names.get(k, "shift-" + k.lower() if k.isupper() else k) for k in text], pause=0.15)
     def mouse(self, x, y):                                        # slow moves all go equally far, see far() in start/glass.go
         step = (10 * max(self.wide, 800) + 1300) // 2600
         self.tell(*["mouse_move -120 -120"] * 25, *["mouse_move 5 0"] * (x // step), *["mouse_move 0 5"] * (y // step), pause=0.05)

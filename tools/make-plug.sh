@@ -70,6 +70,8 @@ if radio:
     print(len(got), "files of chip makers,", sum(os.path.getsize(f) for f in got) >> 10, "KB. Not there:", *missing)
 PY
 install -m 755 /w/build/plug/init /w/build/plug/start "$r/"
+# Who says that a company is who it says it is, see plug/far_linux.go
+install -D -m 644 /etc/ssl/certs/ca-certificates.crt "$r/etc/ssl/certs/ca-certificates.crt"
 mkdir -p "$w/files/plug"
 (cd "$r" && find . -print0 | sort -z | cpio --null -o -H newc -R 0:0 --quiet | xz -T2 -6 --check=crc32) >"$w/files/plug/system"
 cp "$pc/boot/vmlinuz-$k" "$w/files/plug/kernel"

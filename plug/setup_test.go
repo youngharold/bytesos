@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -51,7 +52,7 @@ func TestSheets(t *testing.T) {
 }
 
 func TestLine(t *testing.T) {
-	for in, want := range map[string]string{"erase\r": "erase", "erb\x7fase\n": "erase", "\b\bé !\r": "é !", "a|\x1b": escape, "a|\x1b[A|b\r": "ab", strings.Repeat("x", 100) + "\r": strings.Repeat("x", 70)} {
+	for in, want := range map[string]string{"erase\r": "erase", "erb\x7fase\n": "erase", "\b\bé !\r": "é !", "a|\x1b": escape, "a|\x1b[A|b\r": "ab", strings.Repeat("x", 400) + "\r": strings.Repeat("x", mostAsked)} {
 		l := &line{text: "?", done: make(chan string, 1), open: true}
 		for _, k := range strings.Split(in, "|") {
 			l.typed([]byte(k))
@@ -71,4 +72,13 @@ func TestLine(t *testing.T) {
 		t.Error("an answer while another program has the screen")
 	}
 	(&line{text: "one moment", open: true}).typed([]byte("x\r"))
+	l = &line{text: "?", in: []rune(strings.Repeat("k", 164)), done: make(chan string, 1)} // a long key
+	if p := l.page(); strings.Count(p, "k") != 164 || slices.ContainsFunc(strings.Split(p, "\n"), func(s string) bool { return strings.Count(s, "k") > wide }) {
+		t.Errorf("a long line: %q", p)
+	}
+	for in, want := range map[string]string{"no disk": "No disk.", "Is it in?": "Is it in?", "It is.": "It is.", "": ""} {
+		if got := sentence(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
 }

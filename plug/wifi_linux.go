@@ -10,11 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"bytesos/wifi"
 )
@@ -208,9 +206,6 @@ type heard struct {
 
 // station makes ready to start that program in its small world
 func station(o airOrder) (c *exec.Cmd, group *os.File, err error) {
-	if err := airRooms(); err != nil {
-		return nil, nil, err
-	}
 	// The system before this one, or its key, may have switched the radio off
 	switches, _ := filepath.Glob("/sys/class/net/" + o.Card + "/phy80211/rfkill*/soft")
 	for _, s := range switches {
@@ -222,14 +217,7 @@ func station(o airOrder) (c *exec.Cmd, group *os.File, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if group, err = airGroup(); err != nil {
-		return nil, nil, fmt.Errorf("no limits for the station: %w", err)
-	}
-	c = exec.Command("/init", onAir)
-	c.Env, c.Dir, c.Stdin = []string{}, "/", strings.NewReader(string(b))
-	c.SysProcAttr = &syscall.SysProcAttr{Chroot: airRoom, Setsid: true, Credential: &syscall.Credential{Uid: airUser, Gid: airUser},
-		AmbientCaps: []uintptr{setUpNets, barePkts}, UseCgroupFD: true, CgroupFD: int(group.Fd()), Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS}
-	return
+	return helper{mode: onAir, room: airRoom, user: airUser, rights: []uintptr{setUpNets, barePkts}, group: "air", share: "50000 100000"}.ready(b)
 }
 
 // around asks one card which networks it hears
@@ -261,23 +249,6 @@ func around(card string) ([]wifi.Near, error) {
 	return h.Near, nil
 }
 
-// airGroup is where all stations are counted
-func airGroup() (*os.File, error) {
-	g := groups + "/air"
-	if err := limits(); err != nil {
-		return nil, err
-	}
-	if err := os.Mkdir(g, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, err
-	}
-	for name, most := range map[string]string{"memory.max": "134217728", "pids.max": "64", "cpu.max": "50000 100000"} {
-		if err := os.WriteFile(g+"/"+name, []byte(most), 0); err != nil {
-			return nil, err
-		}
-	}
-	return os.Open(g)
-}
-
 func printable(s string, most int) string {
 	s = strings.Map(func(r rune) rune {
 		if r < ' ' || r > '~' {
@@ -286,31 +257,6 @@ func printable(s string, most int) string {
 		return r
 	}, s)
 	return s[:min(len(s), most)]
-}
-
-// airRooms makes the station's world: a folder with nothing in it but this program
-func airRooms() error {
-	me := airRoom + "/init"
-	if _, err := os.Stat(me); err == nil {
-		return nil
-	}
-	if err := os.Mkdir(airRoom, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
-		return err
-	}
-	f, err := os.OpenFile(me+".new", os.O_CREATE|os.O_RDONLY, 0o555)
-	if err != nil {
-		return err
-	}
-	f.Close()
-	// It gets its name last, so whoever finds it finds all of it
-	if err := os.Rename(me+".new", me); err != nil {
-		return err
-	}
-	if err := syscall.Mount("/init", me, "", syscall.MS_BIND, ""); err != nil {
-		os.Remove(me)
-		return err
-	}
-	return syscall.Mount("", me, "", syscall.MS_BIND|syscall.MS_REMOUNT|syscall.MS_RDONLY|syscall.MS_NOSUID|syscall.MS_NODEV, "")
 }
 
 // airMain is the station itself
@@ -351,31 +297,4 @@ func airMain() {
 }
 
 // airOnly is the last lock: a list of what the station may ask the kernel for.
-// It counts for all threads of this process.
-func airOnly() error {
-	for what, most := range map[int]uint64{syscall.RLIMIT_CORE: 0, syscall.RLIMIT_NOFILE: 64} {
-		if err := syscall.Setrlimit(what, &syscall.Rlimit{Cur: most, Max: most}); err != nil {
-			return err
-		}
-	}
-	if os.Getuid() != airUser || os.Geteuid() != airUser {
-		return errors.New("it still belongs to somebody")
-	}
-	if _, err := os.Open("/proc/self"); err == nil {
-		return errors.New("it sees more than it should")
-	}
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	if err := call(syscall.SYS_PRCTL, noNewRights, 1, 0); err != nil {
-		return err
-	}
-	f := filterOf(airAsks, airSockets, airOrders)
-	p := struct {
-		n uint16
-		f *syscall.SockFilter
-	}{uint16(len(f)), &f[0]}
-	const sysSeccomp, filterMode, allThreads = 317, 1, 1
-	err := call(sysSeccomp, filterMode, allThreads, uintptr(unsafe.Pointer(&p)))
-	runtime.KeepAlive(f)
-	return err
-}
+func airOnly() error { return lockHelper(airUser, airAsks, airSockets, airOrders) }

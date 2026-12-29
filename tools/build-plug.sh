@@ -8,11 +8,11 @@ img=${PLUG_BUILDER:-bytesos-plug:1}; go=${GOROOT:+$GOROOT/bin/}go
 docker image inspect "$img" >/dev/null 2>&1 || docker build -t "$img" - <tools/plug.Dockerfile
 mkdir -p out build/plug
 (cd plug && "$go" vet ./... && "$go" test ./... && GOOS=linux GOARCH=amd64 "$go" vet ./... &&
-    GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go" build -trimpath -ldflags "-s -w" -o ../build/plug/init .)
+    GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go" build -trimpath -ldflags "-s -w -X main.madeOn=$(date -u +%F)" -o ../build/plug/init .)
 # The start screen of a computer, see start/pc.go
 (cd start && "$go" vet ./... && "$go" test ./... && GOOS=linux GOARCH=amd64 "$go" vet ./... &&
     GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go" build -trimpath -ldflags "-s -w" -o ../build/plug/start .)
-for m in door wifi ai; do (cd $m && "$go" vet ./... && "$go" test ./...); done
+for m in door wifi ai internet outside; do (cd $m && "$go" vet ./... && GOOS=linux GOARCH=amd64 "$go" vet ./... && "$go" test ./...); done
 (cd home && "$go" vet ./... && "$go" build -trimpath -ldflags "-s -w" -o ../out/reach . &&
     GOOS=linux GOARCH="${BUILDER_ARCH:-$("$go" env GOARCH)}" CGO_ENABLED=0 "$go" build -trimpath -o ../build/plug/reach .)
 TRY=1 OUT="$PWD/build/plug/first-try" kernel/computer/build.sh

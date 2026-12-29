@@ -234,7 +234,7 @@ func TestCodeGoes(t *testing.T) {
 
 func TestPresses(t *testing.T) {
 	p := presses{c: make(chan byte, 1)}
-	for in, want := range map[string]byte{"llll": 'l', "lOl": 'o', "Rl": 'r', "xolr[A": 'o'} {
+	for in, want := range map[string]byte{"llll": 'l', "lOl": 'o', "Rl": 'r', "xolr[A": 'o', "k": 'k', "s": 's', "ks": 'k'} {
 		for _, k := range []byte(in) {
 			p.add(k)
 		}

@@ -65,6 +65,7 @@ type doorway struct {
 	said              bool // the same at the window, and now the other door opens
 	runs              int
 	air               *air                                                              // the computer's own Wi-Fi
+	far               *far                                                              // and its stronger AI
 	join              func(n network, proved bool, home string) (trial bool, err error) // see hardware.join
 }
 
@@ -438,7 +439,12 @@ func (d *doorway) putOn(name, id string, image []byte, own Own, here bool) error
 	}
 	also := func(to disk, keep int64) error {
 		if n, ok := d.air.brought(); ok { // so it stays in the Wi-Fi when the stick is gone
-			return putAir(to, keep, own, n)
+			if err := putAir(to, keep, own, n); err != nil {
+				return err
+			}
+		}
+		if s, ok := d.far.brought(); ok {
+			return putFar(to, keep, own, s)
 		}
 		return nil
 	}
@@ -495,6 +501,13 @@ func (d *doorway) handOver(system string) error {
 			return err
 		}
 		b = door.Put(b, at, "wifi.next", string(w), 0o100600)
+	}
+	if s, ok := d.far.brought(); ok {
+		w, err := json.Marshal(s)
+		if err != nil {
+			return err
+		}
+		b = door.Put(b, at, "far.next", string(w), 0o100600)
 	}
 	b = door.End(b, at)
 	_, err = f.Write(b)

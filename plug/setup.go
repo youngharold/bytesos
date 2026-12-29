@@ -185,7 +185,15 @@ func (l *line) page() string {
 	if l.done == nil {
 		return l.text
 	}
-	return l.text + "\n  > " + string(l.in) + "\x1b[1;35m_\x1b[0m\n"
+	in := []string{}
+	for r := l.in; ; r = r[wide-2:] { // a key is longer than a line
+		if len(r) < wide-2 {
+			in = append(in, string(r))
+			break
+		}
+		in = append(in, string(r[:wide-2]))
+	}
+	return l.text + "\n  > " + strings.Join(in, "\n    ") + "\x1b[1;35m_\x1b[0m\n"
 }
 
 // typed takes what the keyboard sent, and says whether the page is another one now
@@ -214,7 +222,7 @@ func (l *line) typed(b []byte) bool {
 			return end(string(l.in))
 		case r == 0x7f || r == '\b':
 			l.in = l.in[:max(0, len(l.in)-1)]
-		case r >= ' ' && r != utf8.RuneError && len(l.in) < 70:
+		case r >= ' ' && r != utf8.RuneError && len(l.in) < mostAsked:
 			l.in = append(l.in, r)
 		}
 	}
@@ -236,4 +244,15 @@ func endOf(device string) string {
 		}
 	}
 	return ""
+}
+
+// sentence ends with one mark, whatever it came with
+func sentence(s string) string {
+	if s = strings.TrimSpace(s); s == "" {
+		return s
+	}
+	if s = capital(s); strings.HasSuffix(s, ".") || strings.HasSuffix(s, "?") {
+		return s
+	}
+	return s + "."
 }

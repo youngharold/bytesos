@@ -32,6 +32,11 @@ type Model struct {
 	Model   string `json:"model"`
 	Name    string `json:"name"` // as the owner calls it
 	Key     string `json:"key"`  // the file with the key, never the key itself
+
+	// For a program that keeps its key elsewhere, or that has to find the way out itself
+	Secret string           `json:"-"` // the key
+	Dialer *net.Dialer      `json:"-"`
+	Now    func() time.Time `json:"-"`
 }
 
 // Company is one that this program knows. A model in it is one that does not go
@@ -117,6 +122,15 @@ const (
 
 // key reads the file each time, so that a new one counts at once.
 func (m *Model) key() (string, error) {
+	if m.Secret != "" {
+		if !Plausible(m.Secret) {
+			return "", NoKey
+		}
+		return m.Secret, nil
+	}
+	if m.Key == "" && m.Company == "" { // one of somebody's own, which may need none
+		return "", nil
+	}
 	f, err := os.Open(m.Key)
 	if err != nil {
 		return "", NoKey
@@ -159,7 +173,7 @@ func (m *Model) request(ctx context.Context, key, text string) (*http.Request, e
 	if m.Company == "anthropic" {
 		r.Header.Set("x-api-key", key)
 		r.Header.Set("anthropic-version", version)
-	} else {
+	} else if key != "" {
 		r.Header.Set("Authorization", "Bearer "+key)
 	}
 	return r, nil
@@ -167,15 +181,23 @@ func (m *Model) request(ctx context.Context, key, text string) (*http.Request, e
 
 // Another address could be somebody else's, and it would get the key. So nobody
 // is followed there.
-var client = &http.Client{
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	Transport: &http.Transport{
-		DisableKeepAlives:   true,
-		DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-		TLSHandshakeTimeout: 15 * time.Second,
-		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
-	},
+func (m *Model) client() *http.Client {
+	d := m.Dialer
+	if d == nil {
+		d = &net.Dialer{Timeout: 10 * time.Second}
+	}
+	return &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{
+			DisableKeepAlives:   true,
+			DialContext:         d.DialContext,
+			TLSHandshakeTimeout: 15 * time.Second,
+			TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12, Time: m.Now, RootCAs: roots},
+		},
+	}
 }
+
+var roots *x509.CertPool // those of the system. Only a test has others
 
 // Ask sends the text and returns the answer, or a Trouble.
 func (m *Model) Ask(ctx context.Context, text string) (string, error) {
@@ -189,7 +211,7 @@ func (m *Model) Ask(ctx context.Context, text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	got, err := client.Do(r)
+	got, err := m.client().Do(r)
 	if err != nil {
 		return "", why(err)
 	}
