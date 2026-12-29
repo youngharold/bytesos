@@ -1,12 +1,13 @@
 # Talking to BytesOS
 
-You can type to BytesOS with a finger on glass. Talking is easier. This page says how a phone from 2015 turns speech into text by itself, what was measured, and how sound gets into it, because its own microphones do not work yet.
+You can type to BytesOS with a finger on glass. Talking is easier. This page says how an old phone turns speech into text by itself, what was measured, and how sound gets into it.
 
-**In short, December 28, 2026**
+**In short, December 29, 2026**
 - `hear` turns speech into text on the phone itself, without a network. One program, one folder with models.
+- **The phone hears through its own microphone.** Touch the sign on the page for your own words, say a sentence, and it stands there as text. Then you read it, and ask.
 - It needs 0.3 seconds of work for one second of speech, so 1.5 seconds for a sentence of five. At most 203 MB of memory. In sentences it was not prepared for, it found 92 of 100 key words such as BIOS or driver. Computer voices spoke them, no person yet.
-- Until the phone has a microphone, another phone at home can be the one you speak into. It sends text, not sound. `pair` does that, tested between two computers.
-- Not built: any microphone of its own.
+- Where a device has no microphone, another phone at home can be the one you speak into. It sends text, not sound. `pair` does that, tested between two computers.
+- Not tested yet: a person who speaks into it. So far the recognizer got recordings, and the microphone got the quiet of a room.
 
 ## The model
 We looked for small models that may be used and passed on freely, and tried seven of them on the same recordings. The numbers are wrong words out of a hundred, so less is better.
@@ -65,15 +66,16 @@ some-microphone | hear -m model -w model/words.txt
 ```
 | Measured on the phone, four small cores | |
 | --- | --- |
-| Work for one second of speech | 0.30 s (53 s of speech in 15.7 s) |
-| Most memory | 203 MB |
-| Ready after the start | 1.6 s |
-| Sentences without a mistake | 21 of 24, still without the word list |
-| Heat after 22 s of work without a rest | 58 °C |
+| Work for one second of speech | 0.35 s (39.5 s of speech in 13.7 s) |
+| Most memory | 184 MB |
+| Ready after the start | 1.6 to 2.4 s |
+| 18 of our sentences, six computer voices | 17 word for word. In one the first word was missing: "Control Alt Delete" without "Press" |
+| The whole phone while it works | 2.9 W |
+| The whole phone while the microphone is on and nobody speaks | 0.96 W, against 0.82 to 0.95 W before |
 
-This was the first version. **The finished one has not run on the phone yet**: it has the word list, begins earlier, and is five times smaller. On another 64-bit ARM computer it passes all its tests, and in ten seconds of silence it uses less than a hundredth of one core.
+On another 64-bit ARM computer it passes all its tests, and in ten seconds of silence it uses less than a hundredth of one core.
 
-Not measured yet: power of `hear` itself, the wait after the last word as a person feels it, and silence on the phone. With other models at full work the whole phone took about 4.2 W, against 0.75 W with the screen on and nothing to do. So a second of speech should cost about one joule more. That is calculated.
+Not measured yet: the wait after the last word as a person feels it.
 
 It is built from source by one script, with [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) reduced to the 47 operations that these models need. The whole program is 5.3 MB and the models are 77 MB. The usual build of ONNX Runtime can send reports about use to its maker. Ours is built without that part.
 
@@ -86,9 +88,9 @@ It is built from source by one script, with [ONNX Runtime](https://github.com/mi
 | The microphone of the computer on the cable | no | a small part in the [helper](plug.md) | no |
 | USB microphone or headset | no | kernel options, and 5 volts out of the port | an adapter |
 | Bluetooth headset | no | everything above the radio | a headset |
-| **The phone's own microphones** | no | three drivers | no |
+| **The phone's own microphones** | **yes** | a try with a person | no |
 
-**Quickest: another phone. Right in the end: its own microphones.** The others are detours. They need nearly as much work and leave something else to carry around.
+**Its own microphones are the right way, and they work.** For a device without one there is the other phone. The rest are detours: much work, and something else to carry around.
 
 ### Another phone or computer at home (built)
 Your own phone already understands speech, in every text field: there is a microphone on its keyboard. `pair` uses that.
@@ -114,36 +116,36 @@ While the phone is the plug, it hangs on a computer, and a laptop has a micropho
 ### Bluetooth headset (not tried)
 The chip (Broadcom BCM4358) hangs on a serial port, and the kernel has a driver for its family. It needs the maker's file from the phone's own storage. A [project for a phone with the same processor](https://github.com/luvingiane/oneplus2-mainline) reports working Bluetooth sound. Above it, the headset part (calls, not music) needs a program that does not exist in our small system. And one must have such a headset, and keep it charged.
 
-### Its own microphones (the goal)
-This phone has several. One is enough. What is known, from the [maker's kernel](https://android.googlesource.com/kernel/msm/) for it:
+### Its own microphones (built)
+The phone has three, and all three hear. The one at the lower edge is used. The way of the sound, from the chip to the program:
 
-| Part | State |
+| Part | |
 | --- | --- |
-| Main microphone, on input 1 of the sound chip WCD9330 (supply: bias 1, gain step 12) | known |
-| Driver for that chip | **missing.** Linux has one for the next two generations (WCD9335 and WCD934x, over 5,000 lines each) |
-| The bus to that chip (SLIMbus) | a driver exists for newer processors (version 1.5 and up), this one has 1.4 |
-| The sound processor (ADSP) that owns this bus | the kernel can start it, with the file from the phone's own storage. Not tried here |
-| Way of the sound from there to a program | the kernel has it for newer processors |
+| The microphone, on input 1 of the sound chip WCD9330 | described in the [device tree](https://github.com/youngharold/second-shift/blob/main/docs/patches.md) of Second Shift |
+| The driver for that chip | from [msm8994-mainline](https://github.com/msm8994-mainline/linux), made for another phone with the same processor. We added input 1 |
+| The bus to that chip (SLIMbus) and its memory mover | the kernel had both. Our first description gave the memory mover the register plan of a younger chip, and the phone hung. With the right one (BAM 1.4) it works |
+| The processor for sound (ADSP) | started with its program from the phone's own storage. That program is never copied out of the phone |
+| [mic](https://github.com/youngharold/second-shift/blob/main/initramfs/mic.c) | opens the way, passes the sound on, closes the way |
+| [listen](https://github.com/youngharold/second-shift/blob/main/initramfs/listen) | one sentence, from the microphone to text |
 
-Two other projects work on phones with this processor. One has loudspeakers, but the bus to the microphones [does not answer](https://github.com/luvingiane/oneplus2-mainline): it waits for a first message that never comes. The other has [not begun with sound](https://github.com/a7ex-turcan/relumia-950xl/issues/14). So this is new ground, and nobody can say honestly how long it takes.
-
-**The first step** is small and decides everything: start the sound processor from memory, and read the name of the sound chip over the bus (four numbers, `00 00 05 01` expected). If that works, the rest is work of a known kind: about 400 lines for one microphone instead of 5,000 for the whole chip. If not, look at the two others first. The socket for a headset with a plug goes through the same chip, so it is no shortcut.
+**The processor for sound starts with the first touch and then stays on** until the phone starts again. It needs 0.4 s to start and 0.12 W while nothing happens. Stopping it would be worse: afterwards the phone takes 0.7 to 1 W more than before, in all four ways of stopping that we tried. Why is not known. Never started, it takes nothing.
 
 ## Privacy
 - **Nothing spoken is kept or leaves the device.** `hear` has no file and no network: after loading its models, it gives up the right to open files, connections and other programs, for good, and checks that. All that comes out is text, into the pipe.
 - **A larger model gets text only,** and only when the owner asks one.
-- **It listens after a touch, and only for one sentence.** The start screen starts the microphone and `hear -1`, which ends by itself after one line, and with `-g 8` also after eight seconds without speech. Then the microphone is closed because nothing runs any more, not because a setting says so.
-- **The screen shows it.** `hear -s FD` says `ready`, `speech`, `thinking` and `rest`. The sign on the screen belongs to these words: from the touch until `rest`. This part of the start screen is not built yet.
+- **It listens after a touch, and only for one sentence.** The start screen starts the microphone and `hear -1`, which ends by itself after one line, and with `-g 8` also after eight seconds without speech. Then the microphone is closed because nothing runs any more, not because a setting says so. A second touch, a key, another page or a dark screen end it, too. And when the start screen itself is killed, the microphone is off 0.2 seconds later. All of that was tried on the phone.
+- **What it heard is never sent by itself.** It stands where typed words stand. Somebody reads it, may change it, and asks.
+- **The screen shows it.** `hear -s FD` says `ready`, `speech`, `thinking` and `rest`. The sign on the screen belongs to these words: from the touch until `rest`. On the start screen the microphone is purple for as long as it is on.
 - **Speech from anywhere is not an order from the owner.** A television can say "erase the disk". What was heard is shown first, and dangerous steps need a finger.
 
 ## Should it speak?
 Not now, on this phone.
-- Its loudspeakers hang on two amplifiers (MAX98925). The kernel has a driver for them, but the sound comes through the same sound processor that does not run yet. This part has been done [elsewhere](https://github.com/luvingiane/oneplus2-mainline), so it will be easier than the microphones, and it is the natural second step after starting that processor.
+- Its loudspeakers hang on two amplifiers (MAX98925). The kernel has a driver for them, and the sound would come from the processor that now runs. Nobody has described the wires between them for this phone yet.
 - An answer on the screen is faster to read, can be read twice, and disturbs nobody at night. Spoken answers are worth it when the eyes are elsewhere: under a desk, behind a computer.
 - Until then the paired phone could read an answer aloud, its browser can do that. There are small free voices for later, such as [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0, so a separate program again) and Kokoro (Apache 2.0). None was measured.
 
 ## Next
-1. The finished `hear` and `pair` on the phone, with power and silence: `voice/measure/phone.sh`.
-2. The start screen: a microphone sign to touch, the state while it listens, what it heard, yes or no.
-3. A person, a real phone and `pair`, in a real kitchen.
-4. The sound processor from memory, and the name of the sound chip.
+1. A person speaks into the phone, in a real room with real noise.
+2. The wait between the last word and the text, and whether it can be shorter.
+3. `pair` with a real phone, for computers without a microphone.
+4. The loudspeakers, for the moments when nobody looks at the screen.

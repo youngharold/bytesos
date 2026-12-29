@@ -190,9 +190,8 @@ int main(int argc, char **argv) try {
             if (once) stop = true;
         }
     };
-    sign("ready");
     while (!stop && fill(piece.data())) {
-        pieces++;
+        if (!pieces++) sign("ready");  // not before the microphone gives something
         float p = speech(piece.data());
         if (!talking) {
             last.push_back(piece);
@@ -229,6 +228,8 @@ int main(int argc, char **argv) try {
         }
     }
     if (talking && !stop && !chance.empty()) write_line(chance.size());
+    // The sound ended before somebody could speak: that is a fault, not silence
+    if (once && !stop && !result) result = double(pieces) / kSecond < (patience ? patience : 1) ? 1 : 3;
     sign("rest");
     if (tell) {
         rusage r;
