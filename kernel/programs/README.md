@@ -10,6 +10,7 @@ A program is a text like the ones in this folder. [make.py](../core/make.py) tur
 | [network.txt](network.txt) | the driver of the network card of a virtual computer. Its only right is this card |
 | [talk.txt](talk.txt) | speaks through that card: gives itself an address, says who has it, answers an echo ("ping"), receives a file in pieces |
 | bad-*.txt | nine harmful ones. Eight must be refused or stopped. The ninth runs for ever, and the others must not notice |
+| bad-card-*.txt | nine harmful drivers. Each wants its card to reach what is not theirs. All must be stopped |
 
 ## Write one
 ```

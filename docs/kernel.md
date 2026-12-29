@@ -50,7 +50,7 @@ What comes next, in which order, and how we know that a piece is done: [the way 
 | K4 | Time and sleep | the power it needs while it waits is measured and lower than with the scaffolding | cores went off and came back on the phone, power not measured. The current code has run on a virtual phone only |
 | K5 | Touch and buttons | a finger moves something on the screen | the touch chip answered on the phone, no finger yet |
 | K6 | Checked programs | a harmful program is refused, a good one runs at the speed of machine code | on an ordinary computer (virtual) and a virtual phone, not on the real one yet |
-| K7 | The same kernel on a computer | a virtual one first, then a real old one | virtual ones done, December 28, 2026, started by UEFI and by an old BIOS, with keyboard and mouse: [126 checks](../kernel/computer/README.md). A real one is next, [from the plug](plug.md#the-first-try-of-our-own-kernel) |
+| K7 | The same kernel on a computer | a virtual one first, then a real old one | virtual ones done, December 28, 2026, started by UEFI and by an old BIOS, with keyboard and mouse: [139 checks](../kernel/computer/README.md). A real one is next, [from the plug](plug.md#the-first-try-of-our-own-kernel) |
 | K8 | The cable | the phone is a drive, a keyboard and a network card with this kernel, see [the plug](plug.md) | |
 | K9 | Storage and network | it keeps something, and answers over Wi-Fi | a wired card of virtual computers answers, December 28, 2026 |
 | K10 | A model on the kernel | it answers, with its energy measured | |
@@ -63,6 +63,10 @@ What comes next, in which order, and how we know that a piece is done: [the way 
 The driver is a program with one right: this card. It works with virtual computers (QEMU 10) only, no real card yet. How it is built: [a driver is a program](../kernel/core/README.md#a-driver-is-a-program).
 
 What was tested, all of it in [test.sh](../kernel/computer/test.sh): 70,000 echoes of all lengths up to 1,514 bytes came back as they were and none had to be asked for again. That is more than 65,536, where the card begins to count from zero. 4,014 packets that were cut, turned or meant for others did no harm. While nothing comes, the processor sleeps. The kernel started by UEFI and from an old BIOS, on two kinds of virtual boards. Once we also let the network code of an ordinary Linux talk to it, 2,000 echoes, because our own test could have the same mistake as our program.
+
+**A driver cannot give its card a wrong address.** Nothing in an old computer stands between a card and the memory, so a card that is told a wrong address writes over whatever lies there. Our driver says where in its own memory the buffers shall be, and the kernel writes the addresses after it has looked. Nine harmful drivers try to get around that: with the address registers themselves, with buffers that end outside, with numbers so large that they begin again at zero, with a buffer that is not in the table or longer than it is, by moving the buffers while the card has them, with the signal of the card, and with a mode in which the card would find its addresses in the memory of the driver. Each is stopped, and after them the good driver finds a working card. On an imagined card a driver that asks for anything did not get through in 20,000 lives, [the tests of the core](../kernel/core/README.md#tests).
+
+What that does not cover: a card that does not do what it is told. Against that only the guard helps that newer computers have between cards and memory (IOMMU). We do not use it yet.
 
 Where the facts come from:
 

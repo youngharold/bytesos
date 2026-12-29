@@ -100,16 +100,31 @@ void programs_harm(void)                        // each of these must be refused
         for (const u8 *p = bad; p < bad_end;) {
                 u32 bytes = *(const u64 *)(p + 24);
                 print("harmful: "); print((const char *)p); line();
-                if (start_program(2, p + 32, bytes, for_guest, sizeof for_guest / sizeof *for_guest)) {
-                        for (u64 end = now_us() + 200000; program(2)->state != OVER && now_us() < end;)
+                u32 n = 2, count = sizeof for_guest / sizeof *for_guest;
+                const struct given *given = for_guest;
+#if PROGRAMS > 3
+                if (card_there() && p[0] == 'c' && p[1] == 'a' && p[4] == '-') {        // it gets the card
+                        end(DRIVER);
+                        driver.keep = 0;
+                        n = DRIVER;
+                        given = for_driver;
+                        count = 1;
+                }
+#endif
+                if (start_program(n, p + 32, bytes, given, count)) {
+                        for (u64 end = now_us() + 200000; program(n)->state != OVER && now_us() < end;)
                                 turn();
-                        if (program(2)->state != OVER) {
-                                print("it still runs, "); decimal(program(2)->used); print(" us, and the others too\n");
+                        if (program(n)->state != OVER) {
+                                print("it still runs, "); decimal(program(n)->used); print(" us, and the others too\n");
                         }
                 }
-                end(2);
+                end(n);
                 p += 32 + ((bytes + 7) & ~7U);
         }
+#if PROGRAMS > 3
+        if (card_there())
+                start_driver(FILE(network), 1);         // and the good one finds a card that works
+#endif
 #endif
 }
 

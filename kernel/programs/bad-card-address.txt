@@ -1,0 +1,9 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; tells the card itself where its table of buffers lies: at the logo, for example
+right card 0
+memory 256
+        r0 = 32
+        r1 = 4
+        r2 = 0x100000
+        ask card set
+        end

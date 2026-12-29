@@ -9,7 +9,7 @@ You need clang, or GCC on a computer with such a processor, and python3. For the
 
 1. `PRESS=4 ./build.sh` makes `out/kernel.efi`, about 1.5 MB, almost all of it the logo. The same file starts both ways.
 2. `./run.sh` starts it by UEFI, `OLD=1 ./run.sh` by an old BIOS. The log is `out/run.txt`. With `PICTURE_AT=6` the screen after 6 seconds is `out/run.ppm`. `KEYS="sendkey spc"` types on its keyboard.
-3. `./test.sh` does everything at once in about a minute: 126 checks in 32 virtual computers.
+3. `./test.sh` does everything at once in about a minute: 139 checks in 33 virtual computers.
 
 There is no linker for this processor on many machines, so [efi.py](efi.py) puts the compiled parts together, 99 lines.
 

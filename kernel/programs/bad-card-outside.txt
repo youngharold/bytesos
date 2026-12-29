@@ -1,0 +1,8 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; its buffers begin in its own memory, the last one lies behind it
+right card 0
+memory 256
+        r0 = 0
+        r1 = 196608
+        ask card ring
+        end

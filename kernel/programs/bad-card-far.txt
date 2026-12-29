@@ -1,0 +1,8 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; so far away that the end of the buffers comes back to the beginning of the numbers
+right card 0
+memory 256
+        r0 = 0
+        r1 = -2048
+        ask card ring
+        end

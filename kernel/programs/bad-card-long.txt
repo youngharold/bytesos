@@ -1,0 +1,12 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; offers the last buffer, longer than it is
+right card 0
+memory 256
+        r0 = 0
+        r1 = 194560
+        ask card ring
+        r0 = 0
+        r1 = 31
+        r2 = 2049
+        ask card offer
+        end
