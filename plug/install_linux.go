@@ -338,6 +338,20 @@ func airOf(disk string, own Own) (network, error) {
 	return getAir(f, at, own)
 }
 
+// tagOf reads how somebody calls this installation
+func tagOf(disk string, own Own) (tag, error) {
+	f, err := os.Open("/dev/" + disk)
+	if err != nil {
+		return tag{}, err
+	}
+	defer f.Close()
+	at, err := keepsAt(f)
+	if err != nil {
+		return tag{}, err
+	}
+	return getTag(f, at, own)
+}
+
 // again looks at the computer once more, for the report and the screen
 func (h *hardware) again() {
 	select {
@@ -357,6 +371,72 @@ func (h *hardware) rememberOf(who func(Own) bool, change func(Own) Own) error {
 		return nil
 	})
 	return err
+}
+
+// hears what time it is at home. A computer that has BytesOS on its disk writes it down,
+// but only when it is new, and nothing is written anywhere when the plug has started it.
+func (h *hardware) hears(said string, stays bool) {
+	a, err := ahead(said, time.Now())
+	if err != nil {
+		return
+	}
+	if old := h.ahead.Load(); old == nil || farApart(*old, a) {
+		h.ahead.Store(&a)
+		h.redraw()
+	}
+	if old := h.noted.Load(); !stays || old != nil && !farApart(*old, a) || !h.noting.CompareAndSwap(false, true) {
+		return
+	}
+	go func() { // if the disk has something else to do now, the next word of home brings it again
+		defer h.noting.Store(false)
+		if h.busy() {
+			return
+		}
+		err := h.retag(func(t *tag) { t.Clock = a.String() })
+		if err == nil {
+			h.noted.Store(&a)
+		}
+		note("the clock on the wall is %v ahead of the one in here, written down: %v", a, err)
+	}()
+}
+
+// tag is what a new installation for this home takes over
+func (h *hardware) tag(home string) (t tag) {
+	if name, own, err := h.own(); err == nil && name != "" && own.Home == home {
+		t, _ = tagOf(name, own)
+	}
+	t.Clock = ""
+	if a := h.ahead.Load(); a != nil {
+		t.Clock = a.String()
+	}
+	return t
+}
+
+func (h *hardware) retag(change func(*tag)) error {
+	_, _, err := h.mine(func(d disk, _, at int64, own Own) error {
+		t, err := getTag(d, at, own)
+		if err != nil {
+			return err
+		}
+		old := t
+		if change(&t); t == old {
+			return nil
+		}
+		return putTag(d, at, own, t)
+	})
+	return err
+}
+
+// call gives it a name that stays
+func (h *hardware) call(name string) error {
+	if h.busy() {
+		return errBusy
+	}
+	if err := h.retag(func(t *tag) { t.Name = name }); err != nil {
+		return err
+	}
+	h.again()
+	return nil
 }
 
 // keep puts a new system into the spare place. It is tried once. When home does

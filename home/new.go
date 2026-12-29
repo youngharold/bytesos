@@ -131,11 +131,13 @@ func meetNew(out io.Writer, in io.Reader, key ed25519.PrivateKey, known []one, c
 	if err != nil {
 		return err
 	}
-	var r struct{ Maker, Model string }
+	var r struct{ Maker, Model, Called string }
 	if err := json.Unmarshal([]byte(report), &r); err != nil {
 		return err
 	}
-	o.label = strings.TrimSpace(r.Maker + " " + r.Model)
+	if o.label = strings.TrimSpace(plain(r.Called)); o.label == "" {
+		o.label = strings.TrimSpace(r.Maker + " " + r.Model)
+	}
 	if o.label == "" {
 		o.label = "computer"
 	}

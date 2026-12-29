@@ -141,7 +141,7 @@ func main() {
 		}
 		return startNext(kernel, system, place, guest)
 	}
-	d = &doorway{root: "/", next: next, writing: h.busy, news: fresh, onDisk: h.onDisk, made: func(o Own, here bool) {
+	d = &doorway{root: "/", next: next, writing: h.busy, hears: h.hears, tag: h.tag, call: h.call, news: fresh, onDisk: h.onDisk, made: func(o Own, here bool) {
 		h.made.Store(&o.Key)
 		h.home.Store(&o.Key)
 		if here { // whoever sits here has the say at once, and nobody from afar has had a door in this start
@@ -234,6 +234,7 @@ func main() {
 		return true
 	}
 	awake := func(r *Report) {
+		r.ahead = h.ahead.Load()
 		runs := shop.names()
 		r.Brain, r.Wakes = h.brain.says(aiMB, text("/proc/cpuinfo"), r.MemoryMB, runs)
 		// The AI is the computer's own, whoever has woken it
@@ -320,7 +321,21 @@ func main() {
 			}
 		}
 		r.Strong = h.far.now().name()
-		r.Windows = slices.ContainsFunc(r.Disks, func(d Disk) bool { return strings.Contains(d.Contents, "Windows") })
+		r.Windows = hasWindows(r.Disks)
+		is := tag{}
+		if r.Own != "" {
+			var err error
+			if is, err = tagOf(r.Own, own); err != nil {
+				note("the name on %s: %v", r.Own, err)
+			}
+		}
+		if a, ok := is.ahead(time.Now()); ok {
+			h.ahead.CompareAndSwap(nil, &a)
+			h.noted.CompareAndSwap(nil, &a)
+		} else if r.Windows { // its clock is on the time of the place, and stays there when Windows is gone
+			h.ahead.CompareAndSwap(nil, new(time.Duration))
+		}
+		r.Called = is.Name
 		if !r.Windows { // it is gone, or BytesOS is there now
 			h.found.Store(new(string))
 		}
@@ -667,18 +682,21 @@ type hardware struct {
 	last      time.Time // when something new was seen
 	changed   chan bool
 	quiet     bool
-	opened    atomic.Pointer[string] // the one disk that may be written now
-	did       atomic.Pointer[string] // the last one that was
-	key       atomic.Pointer[string] // of the installation that was there when this computer started
-	home      atomic.Pointer[string] // of the one that is there now
-	led       atomic.Bool            // the phone or a stick started this computer
-	made      atomic.Pointer[string] // of the one that was made since this computer started
-	shelved   atomic.Pointer[string] // of the one whose disk can keep jobs
-	job       sync.Mutex             // one disk at a time gets BytesOS, and none while its files are being saved
-	saving    atomic.Bool            // that is what happens now
-	stickOpen atomic.Pointer[string] // the USB drive that they go to. It is not locked
-	woken     atomic.Pointer[work]   // the AI that came with the stick in this start
-	stick     sync.Mutex             // one at a time opens the drive that started this computer
+	opened    atomic.Pointer[string]        // the one disk that may be written now
+	did       atomic.Pointer[string]        // the last one that was
+	key       atomic.Pointer[string]        // of the installation that was there when this computer started
+	home      atomic.Pointer[string]        // of the one that is there now
+	led       atomic.Bool                   // the phone or a stick started this computer
+	ahead     atomic.Pointer[time.Duration] // the clock on the wall, see clock.go
+	noted     atomic.Pointer[time.Duration] // and what is written down about it
+	noting    atomic.Bool                   // it is being written down
+	made      atomic.Pointer[string]        // of the one that was made since this computer started
+	shelved   atomic.Pointer[string]        // of the one whose disk can keep jobs
+	job       sync.Mutex                    // one disk at a time gets BytesOS, and none while its files are being saved
+	saving    atomic.Bool                   // that is what happens now
+	stickOpen atomic.Pointer[string]        // the USB drive that they go to. It is not locked
+	woken     atomic.Pointer[work]          // the AI that came with the stick in this start
+	stick     sync.Mutex                    // one at a time opens the drive that started this computer
 	brain     brain
 	cores     int
 	memoryMB  int

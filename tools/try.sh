@@ -33,5 +33,5 @@ fi
 full() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
 fast=(); [ ! -w /dev/kvm ] || [ "$(uname -m)" != x86_64 ] || fast=(--device /dev/kvm)
 echo "The computer is at http://localhost:${PORT:-4180}. Ctrl+C takes it away, its disk stays in $disk"
-exec docker run --rm -i --init --cpus "${CPUS:-4}" --memory "$((${MEMORY:-2048} + 1024))m" -p "${AT:-127.0.0.1}:${PORT:-4180}:4180" ${fast[@]+"${fast[@]}"} ${usb[@]+"${usb[@]}"} -e MEMORY="${MEMORY:-2048}" -e ONLINE="${ONLINE:-}" \
+exec docker run --rm -i --init --cpus "${CPUS:-4}" --memory "$((${MEMORY:-2048} + 1024))m" -p "${AT:-127.0.0.1}:${PORT:-4180}:4180" ${fast[@]+"${fast[@]}"} ${usb[@]+"${usb[@]}"} -e EAST="$(python3 -c 'import time; print(time.localtime().tm_gmtoff)')" -e MEMORY="${MEMORY:-2048}" -e ONLINE="${ONLINE:-}" \
     -v "$PWD/tools:/tools:ro" -v "$(full "$stick"):/stick.img:ro" -v "$(full "$disk"):/disk.img" "${PLUG_BUILDER:-bytesos-plug:1}" python3 -u /tools/try.py

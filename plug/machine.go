@@ -69,7 +69,7 @@ func machine(root string, w io.Writer, report, log []byte) error {
 		b, _ := io.ReadAll(io.LimitReader(f, most))
 		return b
 	}
-	err := put("report.json", report)
+	err := put("report.json", unnamed(report))
 	if err == nil {
 		err = put("kernel-log.txt", nameless(log))
 	}

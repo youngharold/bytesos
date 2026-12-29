@@ -99,6 +99,19 @@ func (h *hardware) installHere(f *face, d *doorway) error {
 		}
 		to = fits[n]
 	}
+	was := ""
+	if again {
+		if _, own, err := h.own(); err == nil {
+			t, _ := tagOf(to.Name, own)
+			was = t.Name
+		}
+	}
+	name := f.ask(whatName(was), patience, nil)
+	if name == escape {
+		return nil
+	} else if name = aLabel(name); name == "" {
+		name = was
+	}
 	if !isYes(f.ask(maySheet(to, again), patience, nil), "erase") {
 		return nil
 	}
@@ -108,7 +121,7 @@ func (h *hardware) installHere(f *face, d *doorway) error {
 	if err != nil {
 		return fmt.Errorf("%w. Nothing was changed", err)
 	}
-	if err := d.settleHere(image, to.Name, to.ID, h.guestNow()); err != nil {
+	if err := d.settleHere(image, to.Name, to.ID, name, h.guestNow()); err != nil {
 		return err
 	}
 	// The system is on the disk. Without its AI it works as well, so that is no fault of it
@@ -218,7 +231,7 @@ func (h *hardware) keepAir(a *air, n network) (stays bool, err error) {
 
 // settleHere does what settle does, for a person at this computer. Without a home
 // nobody else can reach it until somebody lets one in.
-func (d *doorway) settleHere(image []byte, disk, id string, home ed25519.PublicKey) error {
+func (d *doorway) settleHere(image []byte, disk, id, name string, home ed25519.PublicKey) error {
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return err
@@ -228,8 +241,13 @@ func (d *doorway) settleHere(image []byte, disk, id string, home ed25519.PublicK
 	}
 	defer d.busy.Unlock()
 	own := Own{Key: base64.RawURLEncoding.EncodeToString(key.Seed())}
+	is := tag{}
+	if d.tag != nil {
+		is = d.tag("")
+	}
+	is.Name = name // the one that was typed here
 	if home != nil {
 		own.Home = door.Name(home)
 	}
-	return d.putOn(disk, id, image, own, true)
+	return d.putOn(disk, id, image, own, is, true)
 }

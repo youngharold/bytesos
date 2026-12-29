@@ -43,7 +43,12 @@ type doorway struct {
 	key  ed25519.PrivateKey
 	root string
 	// next starts another system
-	next    func(kernel, system, place string) error
+	next func(kernel, system, place string) error
+	// hears what time it is at home, call gives this computer a name, and tag says what to
+	// write down about both when it gets BytesOS from this home
+	hears   func(said string, stays bool)
+	tag     func(home string) tag
+	call    func(name string) error
 	writing func() bool // a disk is being written, so no other system may start now
 	seen    func()      // home was here
 	news    func()      // there is a code, or it has done its work
@@ -309,6 +314,22 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 		}
 		io.WriteString(w, name+"\n")
 	})
+	mux.HandleFunc("PUT /name", func(w http.ResponseWriter, r *http.Request) {
+		if d.call == nil || !d.stays {
+			http.Error(w, "only a computer on which BytesOS is installed can keep a name", http.StatusConflict)
+			return
+		}
+		name := aLabel(r.URL.Query().Get("name"))
+		if name == "" {
+			http.Error(w, "that is no name", http.StatusBadRequest)
+			return
+		}
+		if err := d.call(name); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		io.WriteString(w, name+"\n")
+	})
 	mux.HandleFunc("PUT /system", func(w http.ResponseWriter, r *http.Request) {
 		if !d.busy.TryLock() {
 			http.Error(w, "another one is on its way", http.StatusConflict)
@@ -344,6 +365,9 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 				return
 			}
 			d.agreed()
+			if s := r.Header.Get(door.Clock); s != "" && d.hears != nil {
+				d.hears(s, d.stays)
+			}
 		}
 		mux.ServeHTTP(w, r)
 	})
@@ -466,17 +490,25 @@ func (d *doorway) settle(r *http.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	own := Own{Key: base64.RawURLEncoding.EncodeToString(key.Seed()), Home: home}
-	return door.Name(pub), d.putOn(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), image, own, false)
+	own, is := Own{Key: base64.RawURLEncoding.EncodeToString(key.Seed()), Home: home}, tag{}
+	if d.tag != nil { // before the disk is erased
+		is = d.tag(home)
+	}
+	return door.Name(pub), d.putOn(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), image, own, is, false)
 }
 
 // putOn takes the image of any BytesOS drive, also that of a stick. here says that
 // somebody at this computer's own keyboard wants it.
-func (d *doorway) putOn(name, id string, image []byte, own Own, here bool) error {
+func (d *doorway) putOn(name, id string, image []byte, own Own, is tag, here bool) error {
 	if err := forDisk(image); err != nil {
 		return fmt.Errorf("%w. Nothing was changed", err)
 	}
 	also := func(to disk, keep int64) error {
+		if is != (tag{}) {
+			if err := putTag(to, keep, own, is); err != nil {
+				return err
+			}
+		}
 		if n, ok := d.air.brought(); ok { // so it stays in the Wi-Fi when the stick is gone
 			if err := putAir(to, keep, own, n); err != nil {
 				return err

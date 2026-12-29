@@ -116,8 +116,22 @@ func Question(home ed25519.PublicKey) string { return "BytesOS? " + Name(home) }
 func Straight(dial func(ctx context.Context) (net.Conn, error)) *http.Client {
 	return &http.Client{
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("it sends us elsewhere") },
-		Transport:     Transport(dial),
+		Transport:     telling{Transport(dial)},
 	}
+}
+
+// Clock is the header in which home says what time it is where home is. An old computer
+// often knows neither the time nor the place.
+const Clock = "Clock"
+
+type telling struct{ *http.Transport }
+
+func (t telling) RoundTrip(r *http.Request) (*http.Response, error) {
+	if now := time.Now(); r.Header.Get(Clock) == "" && now.Year() >= 2026 { // the phone passes on what home has said
+		r = r.Clone(r.Context())
+		r.Header.Set(Clock, now.Format(time.RFC3339))
+	}
+	return t.Transport.RoundTrip(r)
 }
 
 // Transport is the way to that one device

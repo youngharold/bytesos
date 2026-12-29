@@ -228,7 +228,7 @@ Write `out/plug.img` onto a stick as it is, with no name in it. The old computer
 
 | Key | What happens |
 | --- | --- |
-| `I` | **It puts BytesOS on one of its disks.** It lists the disks and what is on them. Everything on the chosen one will be gone, so it wants the word `erase`. The system comes from the stick, not from the internet. |
+| `I` | **It puts BytesOS on one of its disks.** It lists the disks and what is on them. Everything on the chosen one will be gone, so it wants the word `erase`. Before that it asks what you call this computer. The system comes from the stick, not from the internet. |
 | `W` | **It joins a Wi-Fi.** It lists the networks it hears and asks for the password. The new network counts only when it works, otherwise the computer goes back to the one before. The password is not kept, only the key that is made from it. |
 | `A` | **It asks the AI,** if one runs there or has come on the stick. |
 | `K` | **It gets a stronger AI,** of a company or at home, with your own key. [More about it](#a-stronger-ai-with-your-own-key). |
@@ -282,6 +282,22 @@ out/reach -on latitude update KERNEL SYSTEM   # the same, and keep it when it is
 A new system in the memory is gone after the next start. The first system comes onto a disk only when the phone, a stick or somebody at its keyboard is there, and always with a yes.
 
 `tools/install-test.sh` does all of it with three virtual computers.
+
+### Its name and its time
+**A name** helps when you have more than one old computer. Type it when BytesOS goes onto the disk, or give it from home. Its screen shows it, and home finds the computer by it:
+
+```sh
+out/reach -on latitude call "Kitchen laptop"
+out/reach -on kitchen report
+```
+
+The name stays between the computer and its home. A stronger AI hears the maker and the model, and not this name. It is not in a description of the machine or in a capsule either.
+
+**The time comes from home.** An old computer often does not know it: Windows keeps the clock of a computer on the time of the place, others keep it on the time of Greenwich, and with an empty battery it starts years ago every time. So home says with everything it wants what time it is where home is. The computer notes how far its own clock is behind that, shows the right time from then on, and remembers the difference on its disk. Its own clock is not touched, so a Windows on another disk finds it as it was.
+
+- Without a home, a computer that has or had a Windows trusts its own clock, and any other shows no time.
+- With an empty battery it shows no time after a start until home has spoken.
+- When summer time begins, it is an hour off until home speaks to it the next time.
 
 ### A stronger AI with your own key
 A small model knows a lot, but not everything. When it is stuck, the old computer can ask a large one: at OpenRouter, Claude, OpenAI or Grok with a key that you have from there, or any other that speaks the interface of OpenAI, such as one on your own strong machine. Press `K`, choose, and type the key. The computer asks one test question that has nothing of yours in it, and keeps the key only if an answer comes.

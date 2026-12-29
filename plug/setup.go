@@ -98,6 +98,16 @@ func maySheet(d Disk, again bool) string {
 		"The computer starts with BytesOS from then on.", "Type the word erase and press Enter to do it. Esc goes back, and nothing is changed.")
 }
 
+// whatName asks how this computer is called. was: it has a name already
+func whatName(was string) string {
+	none := "Press Enter alone, and its maker and its model stay its name."
+	if was != "" {
+		none = fmt.Sprintf("Press Enter alone, and it stays %q.", was)
+	}
+	return sheet("What do you call this computer?", "When you have more than one, a name helps to tell them apart, for example: Kitchen laptop. It stands on its screen, and your home knows it too.",
+		"Type a name and press Enter. "+none+" Esc goes back.")
+}
+
 func chosen(answer string, of int) (n int, ok bool) {
 	n, err := strconv.Atoi(strings.TrimSpace(answer))
 	return n - 1, err == nil && n >= 1 && n <= of

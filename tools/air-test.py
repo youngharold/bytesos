@@ -21,7 +21,7 @@ want(time.time() < end, "with the right one it joins"); time.sleep(3); e.shot("r
 want("our test network" not in log() and right not in log(), "the log has neither the name nor the password")
 e.keys("h"); e.until(plain, "window"); time.sleep(3); e.shot("window"); q = new(); time.sleep(9); e.shot("code"); e.keys("yes\n"); x = q.communicate(timeout=120)[0].decode(); want(q.returncode == 0, "a home comes in through the air", x)
 r = c.report(900); disk = next(d for d in r["disks"] if d["kind"] != "NVMe SSD"); e.until(nice, "again"); time.sleep(3); e.keys("i"); e.until(plain, "which"); time.sleep(1)
-e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys("erase\n"); end = time.time() + 120
+e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys("\n"); time.sleep(1); e.keys("erase\n"); end = time.time() + 120
 while time.time() < end and c.report(900).get("own_disk") != disk["name"]: time.sleep(1)
 want(time.time() < end, "BytesOS is on its disk"); time.sleep(5); e.shot("done"); c.off(); c.on(False); c.report(); end = time.time() + 90; x = (1, "", "")
 while time.time() < end and x[0]: x = c.home("new", types="yes\n"); time.sleep(1)

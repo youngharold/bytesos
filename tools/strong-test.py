@@ -90,7 +90,7 @@ want(ok and heard[-1][0] == "openrouter" and heard[-1][2].get("Authorization") =
 want(bool(clocks) == (kind == "old"), "it asks for the time only when its clock is wrong", clocks); want({a[0] for a in asked} == {"openrouter.ai"}, "it asks for one name only", asked); e.keys("\n"); back("chosen-2")
 
 # With BytesOS on its disk it keeps the choice
-e.keys("i"); page("disk"); e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys("erase\n"); want(until(lambda: c.report(1800).get("own_disk") == disk["name"], 150), "BytesOS is on its disk"); time.sleep(6); back("done"); c.off()
+e.keys("i"); page("disk"); e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys("\n"); time.sleep(1); e.keys("erase\n"); want(until(lambda: c.report(1800).get("own_disk") == disk["name"], 150), "BytesOS is on its disk"); time.sleep(6); back("done"); c.off()
 want(secret.encode() in open(f"{c.d}/sata", "rb").read(200 << 20), "the key went along"); knows(f"{c.d}/sata"); c.on(False); r = c.report(); want(r.get("own_disk") == disk["name"], "it starts from it", r); back("own")
 n = ask("what now", "disk", "short\n"); time.sleep(1.5); e.shot("disk-short")
 for _ in range(4):

@@ -35,7 +35,7 @@ c.off(); want(sums(f"{c.d}/sata") == before, "no disk was changed")
 
 # Now without anybody else: BytesOS goes onto a disk, and a home comes later
 c.on("bare"); r = c.report(); disk = next(d for d in r["disks"] if d["kind"] != "NVMe SSD"); e.until(nice, "again"); time.sleep(2); e.keys("i"); e.until(plain, "which"); time.sleep(1)
-e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys("erase\n"); end = time.time() + 120
+e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys("\n"); time.sleep(1); e.keys("erase\n"); end = time.time() + 120
 while time.time() < end and c.report().get("own_disk") != disk["name"]: time.sleep(1)
 want(c.report().get("own_disk") == disk["name"], "BytesOS is on its disk"); time.sleep(6); e.shot("done"); c.off()
 c.on(False); r = c.report(); want(r.get("own_disk") == disk["name"], "it starts from it", r); time.sleep(3)
@@ -48,7 +48,7 @@ want(time.time() < end, "and after another start"); p = e.until(nice, "own"); ti
 
 # The stick once more: BytesOS goes onto the same disk again, and a new home comes without another start
 c.off(); c.on("bare"); c.report(); p = e.until(nice, "third"); time.sleep(3); e.keys("i"); e.until(plain, "same"); time.sleep(1); e.shot("same"); old = open(f"{c.d}/home.computers").read()
-e.keys("erase\n"); time.sleep(20); want(nice(e.until(nice, "put")), "with BytesOS on a disk there is no choice, it goes there again"); window("anew"); os.remove(f"{c.d}/home.computers")
+e.keys("\n"); time.sleep(1); e.keys("erase\n"); time.sleep(20); want(nice(e.until(nice, "put")), "with BytesOS on a disk there is no choice, it goes there again"); window("anew"); os.remove(f"{c.d}/home.computers")
 h = New("home"); want(h.hears(rb"must show (\d{3} \d{3})"), "without another start home may come in", h.said); h.says(b"yes"); h.hears(rb"type yes at that"); time.sleep(1); e.keys("yes\n"); x = h.ended(); want(x[0] == 0, "and it does", x)
 now = open(f"{c.d}/home.computers").read(); want(now.split()[0] != name, "it is another installation", now); name = now.split()[0]; c.off(); c.on(False); c.report(); end = time.time() + 60
 while time.time() < end and c.home("-on", name, "hello")[1] != "BytesOS": time.sleep(1)

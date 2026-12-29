@@ -62,6 +62,7 @@ const help = `reach  works on a computer that was started from the plug, through
   reach ai MODEL.gguf         the job "ai": a small AI model, with the program
                               and the limits that fit this very computer
   reach end NAME              end it
+  reach call "Kitchen laptop" give it this name. BytesOS must be installed there
   reach open NAME 127.0.0.1:8091   speak to it through a port of this machine
   reach wifi NAME             BytesOS is installed there and shall join this
                               Wi-Fi. Asks for the password, which stays here
@@ -282,6 +283,20 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 	switch {
 	case (do[0] == "hello" || do[0] == "report" || do[0] == "log" || do[0] == "windows") && len(do) == 1:
 		return ask("GET", "/"+do[0], nil, 0, text)
+	case do[0] == "call" && len(do) == 2:
+		var name strings.Builder
+		if err := ask("PUT", "/name?"+url.Values{"name": {do[1]}}.Encode(), nil, 0, &name); err != nil {
+			return err
+		}
+		fmt.Fprintf(text, "It is called %s now.\n", strings.TrimSpace(name.String()))
+		for _, f := range []string{computers, guest} {
+			if slices.ContainsFunc(book(f), func(o one) bool { return o.name == phone }) {
+				if err := rename(f, phone, name.String()); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	case do[0] == "save" && len(do) == 2:
 		return save(ask, do[1], letters{os.Stderr})
 	case do[0] == "file" && len(do) == 2:
@@ -404,6 +419,7 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 		}
 		var r struct {
 			Maker, Model string
+			Called       string
 			Disks        []struct {
 				ID, Name, Model, Kind, Contents string
 				GB                              int
@@ -454,7 +470,7 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 			if err := send("/disk", v, [][2]string{{"image", f.Name()}}, &name); err != nil {
 				return err
 			}
-			o := one{name: strings.TrimSpace(name.String()), label: r.Maker + " " + r.Model}
+			o := one{name: strings.TrimSpace(name.String()), label: cmp.Or(strings.TrimSpace(plain(r.Called)), r.Maker+" "+r.Model)}
 			if !aName.MatchString(o.name) {
 				return errors.New("it does not say who it is now")
 			}

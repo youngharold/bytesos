@@ -4,7 +4,7 @@ d = tempfile.mkdtemp(); lock = threading.Lock(); on = None; page = lambda: open(
 
 class Machine:
     def __init__(self, stick):
-        a = f"qemu-system-x86_64 -name old -machine q35 -smp 2 -m {os.environ['MEMORY']} -display none -vga std -nic user,model=e1000e,restrict={'off' if os.environ['ONLINE'] else 'on'} -device qemu-xhci -device usb-kbd -device usb-mouse".split()
+        a = f"qemu-system-x86_64 -name old -machine q35 -smp 2 -m {os.environ['MEMORY']} -rtc base={time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() + int(os.environ.get('EAST') or 0)))} -display none -vga std -nic user,model=e1000e,restrict={'off' if os.environ['ONLINE'] else 'on'} -device qemu-xhci -device usb-kbd -device usb-mouse".split()
         a += ["-accel", "kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else ["-accel", "tcg,thread=multi", "-cpu", "Nehalem"]
         a += "-drive if=none,id=d,format=raw,file=/disk.img -device ide-hd,drive=d,bootindex=2".split()
         if stick:                                # what is written to the stick is forgotten

@@ -30,7 +30,7 @@ func (o Own) lasting(d *doorway) (*doorway, error) {
 	if err1 != nil || err2 != nil || len(seed) != ed25519.SeedSize || len(home) != ed25519.PublicKeySize {
 		return nil, errors.New("the disk does not say who this is")
 	}
-	return &doorway{root: d.root, next: d.next, writing: d.writing, windows: d.windows, files: d.files, key: ed25519.NewKeyFromSeed(seed), phone: home, stays: true}, nil
+	return &doorway{root: d.root, next: d.next, writing: d.writing, hears: d.hears, tag: d.tag, call: d.call, windows: d.windows, files: d.files, key: ed25519.NewKeyFromSeed(seed), phone: home, stays: true}, nil
 }
 
 // mark names an installation without giving away its key

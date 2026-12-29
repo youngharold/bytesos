@@ -36,6 +36,26 @@ func (o one) keep(file string) error {
 	return errors.Join(err, f.Sync(), f.Close())
 }
 
+// rename writes the new label of one of them down, and leaves the others as they are
+func rename(file, name, label string) error {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	label = strings.Join(strings.Fields(plain(label)), " ")
+	var s strings.Builder
+	for _, l := range strings.SplitAfter(string(b), "\n") {
+		if n, _, _ := strings.Cut(strings.TrimSpace(l), " "); n == name {
+			l = name + " " + label + "\n"
+		}
+		s.WriteString(l)
+	}
+	if err := os.WriteFile(file+".new", []byte(s.String()), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(file+".new", file)
+}
+
 // which finds those that are meant by a piece of their label or of their name
 func which(all []one, say string) (some []one) {
 	for _, x := range all {

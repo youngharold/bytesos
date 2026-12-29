@@ -41,6 +41,7 @@ type Look struct {
 	Own   bool        `json:"own"`   // it has a home
 	Safe  bool        `json:"safe"`  // all disks are locked
 	Clock bool        `json:"clock"` // it is right
+	Ahead int64       `json:"ahead"` // when so many seconds are added to it
 	Room  bool        `json:"room"`  // BytesOS can go on a disk of this computer
 	Open  bool        `json:"open"`  // a home can be let in
 	Air   bool        `json:"air"`   // it can join a Wi-Fi
@@ -371,7 +372,8 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 	}
 	for {
 		now := time.Now()
-		wait := now.Truncate(time.Minute).Add(time.Minute + 20*time.Millisecond).Sub(now)
+		w := p.wall(now)
+		wait := w.Truncate(time.Minute).Add(time.Minute + 20*time.Millisecond).Sub(w)
 		if !s.asking.IsZero() { // the model needs the processor more than this number does
 			every := time.Second
 			if now.Sub(s.asking) > 10*time.Second {
@@ -469,12 +471,18 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 	}
 }
 
+// wall is what the clock on the wall shows. The one in an old computer can be anywhere.
+func (p *pc) wall(t time.Time) time.Time { return t.Add(time.Duration(p.look.Ahead) * time.Second) }
+
 // pcDraw is the page of a computer that has just been asked for.
 func (s *Screen) pcDraw(c *canvas) {
 	c.dx, c.dy, c.dim = 0, 0, 1 // nothing burns into such a screen
 	if s.resting {
-		if s.pc.look.Clock && knows(s.now) {
+		if s.pc.look.Clock && knows(s.pc.wall(s.now)) {
+			now := s.now
+			s.now = s.pc.wall(now)
 			s.rest(c, s.now.Hour()*60+s.now.Minute())
+			s.now = now
 		}
 		return
 	}
@@ -539,13 +547,14 @@ func (s *Screen) pcHome(c *canvas) {
 	brand := func(style string, x, y int) {
 		c.text(style, c.text(style, x, y, white, "Bytes"), y, accent, "OS")
 	}
-	if clock := l.Clock && knows(s.now); !clock {
+	now := s.pc.wall(s.now)
+	if clock := l.Clock && knows(now); !clock {
 		brand("big", x-6, y+30)
 		y += 210
 	} else {
-		c.text("body", x, y, grey, s.now.Format("Monday, January 2"))
-		end := c.text("clock", x-18, y+360, white, s.now.Format("3:04"))
-		c.text("body", end+20, y+360, grey, s.now.Format("PM"))
+		c.text("body", x, y, grey, now.Format("Monday, January 2"))
+		end := c.text("clock", x-18, y+360, white, now.Format("3:04"))
+		c.text("body", end+20, y+360, grey, now.Format("PM"))
 		y += 560
 	}
 	say, k := l.state()

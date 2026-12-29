@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"bytesos/door"
@@ -23,7 +24,8 @@ import (
 type Report struct {
 	Maker    string   `json:"maker"`
 	Model    string   `json:"model"`
-	Year     string   `json:"year,omitempty"` // of its BIOS
+	Called   string   `json:"called,omitempty"` // by its people. Only home hears it, no company that makes an AI
+	Year     string   `json:"year,omitempty"`   // of its BIOS
 	BIOS     string   `json:"bios,omitempty"`
 	Start    string   `json:"start"` // "UEFI", "UEFI, Secure Boot" or "BIOS"
 	CPU      string   `json:"cpu"`
@@ -53,9 +55,10 @@ type Report struct {
 	Brain    string   `json:"-"`                      // how the AI of the stick is, see brain.go
 	Wakes    bool     `json:"-"`                      // and it can be woken now
 	Strong   string   `json:"-"`                      // the stronger AI outside that it may ask
-	Windows  bool     `json:"windows,omitempty"`      // on a disk, and it can be read
-	Found    string   `json:"-"`                      // what it says about itself
-	Led      bool     `json:"-"`                      // the phone or a stick started it, so the home it had stays outside
+	ahead    *time.Duration
+	Windows  bool   `json:"windows,omitempty"` // on a disk, and it can be read
+	Found    string `json:"-"`                 // what it says about itself
+	Led      bool   `json:"-"`                 // the phone or a stick started it, so the home it had stays outside
 }
 
 // ID says that a disk is still the same one, at the same start of this

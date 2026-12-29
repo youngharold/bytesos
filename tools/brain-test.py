@@ -19,7 +19,7 @@ e.keys("a"); time.sleep(2); p = e.shot("ask"); want(p[2] != awake[2], "now A ope
 t = time.time(); p = still("answer", 500, 7); want(p and p[2] != thinks[2], f"it has answered after about {time.time() - t:.0f} s"); want(sums(f"{c.d}/sata") == before, "no disk was changed")
 
 # With BytesOS it goes onto the disk
-e.keys("\x1b\x1b"); time.sleep(2); disk = next(d for d in r["disks"] if d["kind"] != "NVMe SSD"); e.keys("i"); e.until(plain, "which"); time.sleep(1); e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys("erase\n"); end = time.time() + 120
+e.keys("\x1b\x1b"); time.sleep(2); disk = next(d for d in r["disks"] if d["kind"] != "NVMe SSD"); e.keys("i"); e.until(plain, "which"); time.sleep(1); e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys("\n"); time.sleep(1); e.keys("erase\n"); end = time.time() + 120
 while time.time() < end and c.report(1800).get("own_disk") != disk["name"]: time.sleep(1)
 want(c.report(1800).get("own_disk") == disk["name"], "BytesOS is on its disk"); e.shot("stores"); t = time.time(); p = e.until(nice, "done", 280); want(nice(p), f"and its AI {time.time() - t:.0f} s later"); time.sleep(3); e.shot("done"); c.off()
 names = run("mdir", "-b", "-i", f"{c.d}/sata@@1M", "::/").decode(); want("ai.cfg" not in names and "carried" not in names and "plug" in names.lower(), "what only belongs on the stick is not on the disk", names)
@@ -30,7 +30,7 @@ while time.time() < end and "works and listens" not in x: x = c.home("-on", name
 want("ai  works and listens" in x and "kept on its disk" in x, "its AI works again by itself", x); e.until(nice, "again"); time.sleep(3); e.shot("again")
 
 # The stick puts it over the BytesOS that is there. Its AI comes along again, for a new home as well
-c.off(); c.on("bare"); c.report(300); e.until(nice, "over"); time.sleep(3); e.keys("i"); e.until(plain, "same"); time.sleep(1); e.keys("erase\n"); time.sleep(15); p = e.until(nice, "twice", 280); want(nice(p), "BytesOS and its AI go onto the same disk again"); time.sleep(3)
+c.off(); c.on("bare"); c.report(300); e.until(nice, "over"); time.sleep(3); e.keys("i"); e.until(plain, "same"); time.sleep(1); e.keys("\n"); time.sleep(1); e.keys("erase\n"); time.sleep(15); p = e.until(nice, "twice", 280); want(nice(p), "BytesOS and its AI go onto the same disk again"); time.sleep(3)
 os.remove(f"{c.d}/home.computers"); e.keys("h"); e.until(plain, "window"); time.sleep(3); q = subprocess.Popen(["/w/build/plug/reach", "-key", f"{c.d}/home", "new"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(12); q.stdin.write(b"yes\n"); q.stdin.flush(); time.sleep(2); e.keys("yes\n")
 out = q.communicate(timeout=200)[0].decode(); want(q.returncode == 0, "a home is let in without another start", out); name = open(f"{c.d}/home.computers").read().split()[0]; x = c.home("-on", name, "work")[1]; want("ai  works" in x and "kept on its disk" in x, "and finds the AI there", x)
 x = c.home("-on", name, "log")[1]; want("the start screen:" not in x and not re.search(r"BUG:|Oops|WARNING:|segfault", x), "the start screen has never failed, and the kernel has no complaint", x[-900:])

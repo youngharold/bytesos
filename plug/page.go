@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // called is the name of this computer, as its maker wrote it
@@ -210,6 +212,7 @@ type screenful struct {
 	Own   bool        `json:"own"`
 	Safe  bool        `json:"safe"`
 	Clock bool        `json:"clock"`
+	Ahead int64       `json:"ahead"`
 	Room  bool        `json:"room"`
 	Open  bool        `json:"open"`
 	Air   bool        `json:"air"`
@@ -230,12 +233,19 @@ func lookOf(r Report, done, met bool, code, doing string) screenful {
 	if met {
 		l.Who = "phone"
 	}
-	// Windows keeps the clock of a computer on the time of the place where it stands.
-	// Others keep the time of Greenwich there, and nobody here knows the difference yet
-	for _, d := range r.Disks {
-		l.Clock = l.Clock || strings.Contains(d.Contents, "Windows")
+	if r.Called != "" {
+		l.Name = r.Called
+	}
+	if r.ahead != nil { // home has said it
+		l.Clock, l.Ahead = true, int64(*r.ahead/time.Second)
+	} else { // else only the clock of a Windows is on the time of the place where it stands
+		l.Clock = hasWindows(r.Disks)
 	}
 	return l
+}
+
+func hasWindows(all []Disk) bool {
+	return slices.ContainsFunc(all, func(d Disk) bool { return strings.Contains(d.Contents, "Windows") })
 }
 
 // page is what the computer's own screen shows, 80 letters wide
