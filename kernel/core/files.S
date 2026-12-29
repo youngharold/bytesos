@@ -19,6 +19,9 @@
         .balign 8
 bad:    .incbin "bad.bin"                       // all of them: name, length, program
 bad_end:
+#if PROGRAMS > 3
+        file    vain
+#endif
 #endif
 
         .section .pictures, "a"

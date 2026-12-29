@@ -216,7 +216,7 @@ u64 turn(void)
                         p->used += later - t;
                         t = later;
                         if (w == ASKED)
-                                why = answer(p, n);
+                                why = killed(n) ? "the test ends it" : answer(p, n);
                         else if (w == ENDED)
                                 p->state = OVER;
                         else if (w == REACHED)

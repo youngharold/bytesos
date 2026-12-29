@@ -65,6 +65,11 @@ void programs_harm(void);
 void programs_walls(void);
 void programs_report(void);
 void start_again(u32 n);                        // a program that has fallen
+#ifdef KILL
+int killed(u32 n);                              // for tests: it is ended here, instead of getting its answer
+#else
+#define killed(n) 0
+#endif
 
 // wanted from the machine
 void print(const char *);

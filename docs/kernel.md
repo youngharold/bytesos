@@ -4,7 +4,7 @@ The Bytes Kernel runs the machine, BytesOS runs on it. It is written from scratc
 
 **State, December 28, 2026: it starts on a Nexus 6P and has the machine to itself.** Its memory is protected, all four small processors run, a fault explains itself in words, and the logo is on the screen 17 ms after the first instruction. It keeps the watchdog quiet and writes a log that survives a restart. It cannot do anything else yet: no touch, no network, no programs. It is started from memory and changes nothing on the phone. The code is in [kernel/nexus-6p](../kernel/nexus-6p/README.md), about 700 lines.
 
-The same kernel also starts on an [ordinary computer](../kernel/computer/README.md), so far only a virtual one. There it already runs [checked programs](../kernel/core/README.md) that are not part of it. On the phone they come next.
+The same kernel also starts on an [ordinary computer](../kernel/computer/README.md), so far only a virtual one. There it already runs [checked programs](../kernel/core/README.md) that are not part of it, and one of them drives a [network card](#a-network-card-in-a-virtual-computer). On the phone they come next.
 
 The daily work on that phone is still done by a system with a Linux kernel, [Second Shift](https://github.com/youngharold/second-shift). That is scaffolding. The Bytes Kernel takes over one part after the other, and then the scaffolding goes.
 
@@ -50,7 +50,7 @@ What comes next, in which order, and how we know that a piece is done: [the way 
 | K4 | Time and sleep | the power it needs while it waits is measured and lower than with the scaffolding | cores went off and came back on the phone, power not measured. The current code has run on a virtual phone only |
 | K5 | Touch and buttons | a finger moves something on the screen | the touch chip answered on the phone, no finger yet |
 | K6 | Checked programs | a harmful program is refused, a good one runs at the speed of machine code | on an ordinary computer (virtual) and a virtual phone, not on the real one yet |
-| K7 | The same kernel on a computer | a virtual one first, then a real old one | virtual ones done, December 28, 2026, started by UEFI and by an old BIOS, with keyboard and mouse: [139 checks](../kernel/computer/README.md). A real one is next, [from the plug](plug.md#the-first-try-of-our-own-kernel) |
+| K7 | The same kernel on a computer | a virtual one first, then a real old one | virtual ones done, December 28, 2026, started by UEFI and by an old BIOS, with keyboard and mouse: [150 checks](../kernel/computer/README.md). A real one is next, [from the plug](plug.md#the-first-try-of-our-own-kernel) |
 | K8 | The cable | the phone is a drive, a keyboard and a network card with this kernel, see [the plug](plug.md) | |
 | K9 | Storage and network | it keeps something, and answers over Wi-Fi | a wired card of virtual computers answers, December 28, 2026 |
 | K10 | A model on the kernel | it answers, with its energy measured | |
@@ -67,6 +67,10 @@ What was tested, all of it in [test.sh](../kernel/computer/test.sh): 70,000 echo
 **A driver cannot give its card a wrong address.** Nothing in an old computer stands between a card and the memory, so a card that is told a wrong address writes over whatever lies there. Our driver says where in its own memory the buffers shall be, and the kernel writes the addresses after it has looked. Nine harmful drivers try to get around that: with the address registers themselves, with buffers that end outside, with numbers so large that they begin again at zero, with a buffer that is not in the table or longer than it is, by moving the buffers while the card has them, with the signal of the card, and with a mode in which the card would find its addresses in the memory of the driver. Each is stopped, and after them the good driver finds a working card. On an imagined card a driver that asks for anything did not get through in 20,000 lives, [the tests of the core](../kernel/core/README.md#tests).
 
 What that does not cover: a card that does not do what it is told. Against that only the guard helps that newer computers have between cards and memory (IOMMU). We do not use it yet.
+
+**A driver may die.** The kernel then takes the memory away from the card, makes it forget everything and starts the driver again. For the test the kernel ends the driver a hundred times while one file of 4 MB arrives, each time after 1 to 200 of its questions to the kernel, so also in the middle of its start and with buffers in every state. The file arrives whole, which a sum over all its pieces in their order shows, and afterwards 1,000 echoes come back and none is asked for again. Home had to send 200 to 350 pieces a second time, of 4,096. We did the same at 18 other choices of moments, with both ways to start: 1,800 ends of the driver, no file was damaged. A driver that never carries a packet stays off after ten times, so that it does not cost power for ever. The idea is older: [MINIX 3](https://minix3.org/docs/jorrit-herder/eurosys-aw06-abstract.pdf) ended its network driver again and again during a download of 512 MB in 2006.
+
+What that does not cover: a card that hangs without telling anybody, and a driver that runs in a circle. It gets its turns like every other program and is not ended for that.
 
 Where the facts come from:
 

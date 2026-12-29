@@ -9,7 +9,7 @@ You need clang, or GCC on a computer with such a processor, and python3. For the
 
 1. `PRESS=4 ./build.sh` makes `out/kernel.efi`, about 1.5 MB, almost all of it the logo. The same file starts both ways.
 2. `./run.sh` starts it by UEFI, `OLD=1 ./run.sh` by an old BIOS. The log is `out/run.txt`. With `PICTURE_AT=6` the screen after 6 seconds is `out/run.ppm`. `KEYS="sendkey spc"` types on its keyboard.
-3. `./test.sh` does everything at once in about a minute: 139 checks in 33 virtual computers.
+3. `./test.sh` does everything at once in about a minute and a half: 150 checks in 35 virtual computers.
 
 There is no linker for this processor on many machines, so [efi.py](efi.py) puts the compiled parts together, 99 lines.
 
@@ -41,6 +41,8 @@ A network card or a disk controller that the loader or the firmware left running
 
 ## A network card
 In a virtual computer that has a "virtio" network card, a [driver](../programs/network.txt) and a [program that speaks](../programs/talk.txt) are started as well. How the two are kept apart from the kernel: [a driver is a program](../core/README.md#a-driver-is-a-program). `HOME_="ping=1000 send=100" ./run.sh` puts such a card in, and [home.py](home.py) is at the other end of its cable. We use the card if it has the registers of version 1 and signals of its own (MSI-X), otherwise the log says why not. Cards of real computers come next.
+
+The driver may die at any moment, it is started again. `KILL=100 ./build.sh` makes a kernel that ends it a hundred times while a file arrives.
 
 It answers "who has this address?" and echoes, and it receives a file. There is no encryption and no way to ask it for anything else.
 

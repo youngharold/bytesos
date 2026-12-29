@@ -66,6 +66,33 @@ void programs_net(void)
         START(TALK, talk, for_talk);
 }
 
+#ifdef KILL
+#ifndef SEED
+#define SEED 1
+#endif
+// KILL times, as soon as a file is on its way: each time after 1 to 200 questions, so it happens
+// at its start as well, and with buffers in every state. Between two questions nothing that it
+// does can be seen from outside, so this is every moment that there is
+int killed(u32 n)
+{
+        static u32 begun, times, left = 1, any = SEED;
+        const struct frame *f = &program(n)->frame;
+        if (n != DRIVER || times == KILL)
+                return 0;
+        if (!begun && asked(f) >> 8 == CARD_UP && f->r[1] > 1000) {
+                begun = 1;
+                print("this transfer has begun\n");
+        }
+        if (!begun || --left)
+                return 0;
+        any = any * 1103515245 + 12345;
+        left = 1 + (any >> 16) % 200;
+        if (++times == KILL)
+                print("now it was the last time\n");
+        return 1;
+}
+#endif
+
 void start_again(u32 n)
 {
         driver.times++;
@@ -122,8 +149,13 @@ void programs_harm(void)                        // each of these must be refused
                 p += 32 + ((bytes + 7) & ~7U);
         }
 #if PROGRAMS > 3
-        if (card_there())
+        if (card_there()) {
+                extern const u8 vain[], vain_end[];     // it falls each time before it has done anything
+                start_driver(FILE(vain), 1);
+                for (u64 end = now_us() + 3000000; program(DRIVER)->state != OVER && now_us() < end;)
+                        turn();
                 start_driver(FILE(network), 1);         // and the good one finds a card that works
+        }
 #endif
 #endif
 }

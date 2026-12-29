@@ -233,7 +233,7 @@ const char *card_answer(struct program *p, u32 n, u32 word)     // a question wi
                         return "this packet is not in its memory";
                 u32 good = put(word >> 8 == CARD ? &up : &down, room_memory(n) + r[0], r[1]);
                 lost += !good;
-                carried += good && word >> 8 == CARD;
+                carried += good && word >> 8 == CARD && r[1] >= 14;     // the address of the card does not count
                 r[0] = good;
                 return 0;
         case CARD << 8 | CARD_DOWN:
