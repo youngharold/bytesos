@@ -293,6 +293,7 @@ func TestStartOnComputer(t *testing.T) {
 		t.Errorf("the offer: %s %s", o.Do, o.Body)
 	}
 	put("/keys", []byte("\x1b"))
+	time.Sleep(600 * time.Millisecond)
 	mice <- move{dx: -127, dy: 127}
 	for range 30 { // into the corner, and then to the last row on the right
 		mice <- move{dx: 127, dy: 127}
@@ -300,10 +301,26 @@ func TestStartOnComputer(t *testing.T) {
 	mice <- move{dx: -40, dy: -20}
 	mice <- move{left: true}
 	mice <- move{}
+	for _, k := range []string{"down", "up"} { // the second tap of two quick ones, "Switch off" lies there now
+		put("/touch", []byte(`{"kind":"`+k+`","x":32768,"y":13200}`))
+	}
 	time.Sleep(800 * time.Millisecond) // so soon after another key it would be part of a word
 	put("/keys", []byte("r"))
 	if o := next(); o.Do != "restart" {
 		t.Error("R:", o)
+	}
+	// A finger on "Switch off", which is on this page now. One that got lost presses nothing
+	for _, k := range []string{"down", "lost", "up", "down", "up"} {
+		put("/touch", []byte(`{"kind":"`+k+`","x":32768,"y":13200}`))
+	}
+	if o := next(); o.Do != "off" || len(orders) > 0 {
+		t.Error("a finger:", o, len(orders))
+	}
+	for _, bad := range []string{`{"kind":"down","x":65536}`, `{"kind":"down","y":-1}`, "x"} {
+		r, _ := http.NewRequest("PUT", "http://x/touch", strings.NewReader(bad))
+		if a, err := h.Do(r); err != nil || a.StatusCode != 400 {
+			t.Error(bad, a, err)
+		}
 	}
 	// The code comes by itself, whatever is on the screen, and never goes to the model
 	look.Code, look.Who = "428 913", "home"

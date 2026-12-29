@@ -41,6 +41,9 @@ type face struct {
 	kept  bool          // for its questions, also between two of them
 	last  time.Time     // when a key was pressed
 	deaf  time.Time     // until then keys were meant for the start screen
+	taps  bool          // there is a touch screen
+	since time.Time     // a finger lies on it
+	where string        // on the page with this title
 }
 
 type asked struct {
@@ -132,7 +135,7 @@ func (f *face) hold(what string) (end func()) { return f.take(&line{text: what})
 func (f *face) take(l *line) (end func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.line, l.open = l, !f.live
+	f.line, l.open, l.taps = l, !f.live, f.taps
 	if f.live {
 		f.fail(errAway)
 	} else {
@@ -189,6 +192,39 @@ func (f *face) typed(b []byte) {
 			f.keys.add(b[0])
 		}
 	} else if err := put(h, "/keys", b); err != nil {
+		fail(err)
+	}
+}
+
+// longTouch: a hand that brushes the screen must not stop a copy that has run for hours, and
+// a second quick tap belongs to the page before.
+const longTouch = 1500 * time.Millisecond
+
+// touch hands a finger on to the start screen. On a page with a question a long touch is
+// Esc: nothing else there can be done without a keyboard. A page that shows how far
+// something is comes again and again, so the finger may lie there meanwhile.
+// "here" says that there is a touch screen.
+func (f *face) touch(t touch) {
+	f.mu.Lock()
+	h, fail := f.start, f.fail
+	if t.Kind == "here" {
+		f.taps, h = true, nil
+	} else if f.line != nil {
+		if h = nil; t.Kind == "down" {
+			f.since, f.where = time.Now(), f.line.title()
+		} else {
+			if t.Kind == "up" && !f.since.IsZero() && time.Since(f.since) >= longTouch && f.where == f.line.title() && len(f.line.in) == 0 {
+				f.line.typed([]byte{0x1b})
+			}
+			f.since = time.Time{}
+		}
+	}
+	f.mu.Unlock()
+	if h == nil {
+		return
+	}
+	b, _ := json.Marshal(t)
+	if err := put(h, "/touch", b); err != nil {
 		fail(err)
 	}
 }

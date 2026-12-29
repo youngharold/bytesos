@@ -65,12 +65,12 @@ func install(d disk, size int64, image io.ReaderAt, length int64, own Own, also 
 	}
 	clearAt := func(at, n int64) error { _, err := d.WriteAt(make([]byte, n), at); return err }
 	before, was := keepsAt(d) // an earlier installation may have kept its things elsewhere
-	// The old table has a copy at the end of the disk
+	// The old table has a copy at the end of the disk, and so has the note of a RAID
 	for _, step := range []func() error{
 		func() error { return clearAt(0, sector) },
 		d.Sync, // from here on it does not start any more, so the rest may go
 		func() error { return clearAt(sector, 33*sector) },
-		func() error { return clearAt(size-33*sector, 33*sector) },
+		func() error { return clearAt(size-raidNotes*sector, raidNotes*sector) },
 		func() error {
 			if was != nil || before+recordRoom > size {
 				return nil

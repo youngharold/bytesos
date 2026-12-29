@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"bytesos/phone"
@@ -264,13 +265,16 @@ func (c *call) meet(conn net.Conn, dir string, later chan<- func(*Screen)) {
 	later <- func(s *Screen) { c.gone = true; s.settle(c) }
 }
 
+// packing are the books that are being closed
+var packing sync.WaitGroup
+
 // settle closes the book when the computer is gone and nobody has anything more
 // to write into it
 func (s *Screen) settle(c *call) {
 	if !c.gone || c.running > 0 {
 		return
 	}
-	go c.rec.Close()
+	packing.Go(func() { c.rec.Close() })
 	note := s.help.note
 	switch {
 	case !c.met:

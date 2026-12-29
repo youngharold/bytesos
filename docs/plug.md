@@ -156,7 +156,7 @@ BytesOS can put it back:
 
 - **Nothing is written on a disk.** The list is in the computer itself.
 - **Only when nothing else can start.** An old disk may still have a Windows that nobody wants back. So BytesOS offers nothing when a line in use leads to a part of any disk, also of one that is not there. Many computers have lines for whole disks, too. Those count unless it has read all disks and found nothing on them that starts that way. And some start a disk without any line.
-- **Only when it sees everything.** With the setting RAID some computers hide their fast disk. Then it offers nothing, and neither when it cannot read a disk or when BytesOS is on one.
+- **Only when it sees everything.** With the setting RAID some computers hide their fast disk. Its first page says so. (AHCI instead of RAID in the BIOS shows that disk, but Windows does not start until it is back. Leave it alone when the computer has Optane memory, or several disks that were joined to one.) Then it offers nothing, also when a disk is a part of such a RAID, and neither when it cannot read a disk or when BytesOS is on one.
 - **What stands there already stays,** below it. A line for this Windows that was switched off is used again.
 - **The first program does not read those files.** It reads the table of the disk, and the helper that belongs to nobody looks for the names.
 

@@ -76,6 +76,9 @@ func (d Disk) is() []string {
 	if d.Health == "failing" || d.Health == "worn" {
 		all = append(all, "IT IS "+strings.ToUpper(d.Health)+": "+d.Why)
 	}
+	if d.Raid {
+		all = append(all, "IT IS A PART OF A RAID, together with other disks")
+	}
 	return all
 }
 
@@ -84,7 +87,11 @@ func whichDisk(all []Disk) string {
 	for i, d := range all {
 		l = append(l, fmt.Sprintf("%d   %s", i+1, strings.Join(d.is(), "\n    ")))
 	}
-	return sheet("On which disk should BytesOS go?", strings.Join(l, "\n"), "Everything on that disk will be erased. The others stay as they are.",
+	others := "Nothing is written to the others."
+	if slices.ContainsFunc(all, func(d Disk) bool { return d.Raid }) {
+		others = "Disks of a RAID belong together. Without one of them the files on the others may be lost, too."
+	}
+	return sheet("On which disk should BytesOS go?", strings.Join(l, "\n"), "Everything on that disk will be erased. "+others,
 		"Type its number and press Enter. Esc goes back, and nothing is changed.")
 }
 
@@ -190,6 +197,7 @@ type line struct {
 	in   []rune
 	done chan string // nil when there is nothing to answer
 	open bool        // nothing else has the screen any more
+	taps bool        // there is a touch screen
 }
 
 func (l *line) page() string {
@@ -204,7 +212,22 @@ func (l *line) page() string {
 		}
 		in = append(in, string(r[:wide-2]))
 	}
-	return l.text + "\n  > " + strings.Join(in, "\n    ") + "\x1b[1;35m_\x1b[0m\n"
+	tap := ""
+	if l.taps {
+		does := "goes on, too."
+		if strings.Contains(l.text, "Esc ") {
+			does = "does the same as Esc."
+		}
+		tap = "  " + strings.Join(wrap("A finger that stays on the screen for two seconds "+does, wide), "\n  ") + "\n"
+	}
+	return l.text + tap + "\n  > " + strings.Join(in, "\n    ") + "\x1b[1;35m_\x1b[0m\n"
+}
+
+// title is the first thing that a page says
+func (l *line) title() string {
+	_, s, _ := strings.Cut(l.text, "\n\n")
+	s, _, _ = strings.Cut(s, "\n")
+	return s
 }
 
 // typed takes what the keyboard sent, and says whether the page is another one now

@@ -39,6 +39,7 @@ Add this to `start.json`, and put the key alone into the file that it names:
 The [drive that starts an old computer](../docs/plug.md) shows the same start screen there, with `-computer`. What is different:
 
 - **Every screen will do.** It takes the picture as the computer has set it up at the start, so it needs no driver for the graphics chip. The page is drawn large and made smaller, from 640x480 up, with 16, 24 or 32 bits for each point.
+- **A finger, if the screen can feel it.** The first program reads the touch screen and tells this one only where the finger went down and where it left. A second finger is ignored, and one that slides off presses nothing. On a page of text with a question a finger that stays for two seconds goes back, and the answer itself needs a keyboard. `tools/setup-test.sh new touch` uses nothing else on a virtual computer.
 - **Mouse and keyboard.** Arrows or Tab choose, Enter opens, Esc goes back. `O` switches off, `R` restarts, `L` looks at the hardware again, `A` asks, and there a question can be typed. A letter in the middle of a word is no order.
 - **Wake its AI.** If its stick has brought a small model, `A` fetches it into the memory, and the row shows how far it is. After that `A` opens the page for questions.
 - **Set it up here.** `I` installs BytesOS on a disk, `W` joins a Wi-Fi, `H` lets a home in, each only when it makes sense. The start screen passes the key on and is ended: [the first program asks everything itself](../docs/plug.md#at-its-own-screen-without-a-second-computer).

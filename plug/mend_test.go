@@ -121,8 +121,8 @@ func TestMendHead(t *testing.T) {
 		"XFS":                                  {at(512, "XAGF"), errNotSure},
 		"LUKS2":                                {at(4096, `{"keyslots":`), errNotSure},
 		"swap":                                 {at(4086, "SWAPSPACE2"), errNotSure},
-		"LVM":                                  {at(512, "LABELONE"), errNotSure},
-		"RAID":                                 {at(4096, "\xfc\x4e\x2b\xa9"), errNotSure},
+		"LVM":                                  {at(512, "LABELONE"), nil},
+		"RAID":                                 {at(4096, "\xfc\x4e\x2b\xa9"), nil},
 		"F2FS":                                 {at(1024, "\x10\x20\xf5\xf2"), errNotSure},
 		"ZFS":                                  {at(130<<10, "\x0c\xb1\xba\x00\x00\x00\x00\x00"), errNotSure},
 		"ZFS from a Mac":                       {at(130<<10, "\x00\x00\x00\x00\x00\xba\xb1\x0c"), errNotSure},
@@ -143,7 +143,7 @@ func TestMendHead(t *testing.T) {
 		d := aPart(512)
 		code(d, "BOOTMGR")
 		at(o, mark)(d)
-		if _, err := mendHead(d, partAt, partLong, 512, func(string) {}); !errors.Is(err, errNotSure) || len(d.writes) != 0 {
+		if _, err := mendHead(d, partAt, partLong, 512, func(string) {}); err == nil || errors.Is(err, errWell) || len(d.writes) != 0 {
 			t.Errorf("the mark at %d: %v", o, err)
 		}
 	}

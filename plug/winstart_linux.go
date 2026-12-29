@@ -49,7 +49,7 @@ func (h *hardware) forgotten(ctx context.Context) (all []lost, err error) {
 	if err != nil || ways&toDisk != 0 {
 		return nil, err
 	}
-	if hidden("/sys") {
+	if hidden("/sys") != "" {
 		return nil, errors.New("this computer may have a disk that I cannot see")
 	}
 	inside, _ := disks("/")
@@ -61,6 +61,9 @@ func (h *hardware) forgotten(ctx context.Context) (all []lost, err error) {
 		}
 		if isOwn("/dev/" + d.Name) {
 			return nil, errors.New("BytesOS is on " + d.Name)
+		}
+		if d.Raid {
+			return nil, errors.New(d.Name + " is a part of a RAID")
 		}
 		table := make([]byte, tableSize)
 		f, err := h.open(ctx, d.Name)

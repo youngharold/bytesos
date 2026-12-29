@@ -200,22 +200,24 @@ func startsOld(table []byte, block int) bool {
 	return slices.ContainsFunc([]int{446, 462, 478, 494}, func(at int) bool { return table[at] == 0x80 })
 }
 
-// hidden says whether this computer may have disks that nobody sees from here. With the
-// setting RAID of many makers a fast disk stands behind a device that the kernel cannot open.
-func hidden(sys string) bool {
+const hiddenRAID, hiddenStrange = "raid", "strange"
+
+// hidden says whether this computer may have disks that nobody sees from here, and why. With
+// the setting RAID of many makers a fast disk stands behind a device that the kernel cannot open.
+func hidden(sys string) (how string) {
 	all, err := filepath.Glob(filepath.Join(sys, "bus/pci/devices/*"))
 	if err != nil {
-		return true
+		return hiddenStrange
 	}
 	for _, d := range all {
 		if n := text(d, "remapped_nvme"); n != "" && n != "0" {
-			return true
+			return hiddenRAID
 		}
 		if _, err := os.Lstat(filepath.Join(d, "driver")); err != nil && strings.HasPrefix(text(d, "class"), "0x01") {
-			return true
+			how = hiddenStrange
 		}
 	}
-	return false
+	return how
 }
 
 // lineOf is the line for the Windows of this part: its own one, when there is one that

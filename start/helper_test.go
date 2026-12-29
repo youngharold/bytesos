@@ -63,6 +63,7 @@ func newStage(t *testing.T, turn int) *stage {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
+		packing.Wait()
 	})
 	return g
 }

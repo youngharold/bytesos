@@ -46,6 +46,7 @@ type places struct {
 	broken  []string // those of them that have lost their first sector
 	locked  bool     // there are others that it has encrypted
 	strange bool     // and others that may hold a Windows without my knowing
+	raid    bool     // a disk belongs together with others, and one alone says only half of it
 	dead    []string // these cannot be read, in words
 	other   []string // these hold something that nobody here looks into, in words
 }
@@ -61,6 +62,9 @@ func placesOf(sys, dev string) (all places) {
 		parts, _ := filepath.Glob(filepath.Join(sys, "block", n, n+"*"))
 		if len(parts) == 0 {
 			parts = []string{n}
+		}
+		if joinedDisk(sys, dev, n) {
+			all.raid = true
 		}
 		var none map[int64]bool
 		for _, p := range parts {
@@ -284,7 +288,7 @@ func (h *hardware) inside(ctx context.Context) (all [][2]string, err error) {
 	var bad error
 	var broken []string // what has lost its first sector, and can be read with the spare one
 	var ill []ailing
-	asleep, unsure := false, len(at.dead) > 0 || at.locked || at.strange || hidden("/sys")
+	asleep, unsure := false, len(at.dead) > 0 || at.locked || at.strange || at.raid || hidden("/sys") != ""
 	defer func() { h.broken.Store(&broken); h.ill.Store(&ill) }()
 	for _, p := range at.dead {
 		note("%s: it cannot be read", p)
@@ -305,7 +309,7 @@ func (h *hardware) inside(ctx context.Context) (all [][2]string, err error) {
 			}
 			continue
 		}
-		if slices.Contains(at.broken, part) && h.mendable(ctx, part) {
+		if slices.Contains(at.broken, part) && !at.raid && h.mendable(ctx, part) {
 			broken = append(broken, part)
 		} else if a.Mark != nil {
 			ill = append(ill, ailing{part, whyCheck(a.Report), *a.Mark, a.Report.Frail, disk, len(all)})

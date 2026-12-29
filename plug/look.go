@@ -57,6 +57,7 @@ type Report struct {
 	Strong   string   `json:"-"`                      // the stronger AI outside that it may ask
 	ahead    *time.Duration
 	Windows  bool   `json:"windows,omitempty"` // on a disk, and it can be read
+	Hidden   string `json:"hidden,omitempty"`  // how a disk may be there that nobody sees from here
 	Found    string `json:"-"`                 // what it says about itself
 	Led      bool   `json:"-"`                 // the phone or a stick started it, so the home it had stays outside
 }
@@ -76,6 +77,7 @@ type Disk struct {
 	Hours    int    `json:"hours,omitempty"`
 	HeatC    int    `json:"heat_c,omitempty"`
 	Contents string `json:"contents,omitempty"`
+	Raid     bool   `json:"raid,omitempty"` // it belongs together with others, see raid.go
 }
 
 type Card struct {
@@ -273,6 +275,9 @@ func disks(root string) (list []Disk, locked bool) {
 		}
 		locked = locked && d.Locked
 		d.Contents = contents(filepath.Join(root, "dev"), n, b)
+		if d.Raid = joinedDisk(sys, filepath.Join(root, "dev"), n); d.Raid { // every page that asks about a disk says what is on it
+			d.Contents = strings.TrimPrefix(d.Contents+", a part of a RAID", ", ")
+		}
 		if h, ok := health(filepath.Join(root, "dev", n)); ok {
 			d.Health, d.Why, d.Hours, d.HeatC = h.Health, h.Why, h.Hours, h.HeatC
 		}
@@ -316,6 +321,15 @@ func contents(dev, n, b string) string {
 	return strings.Join(found, ", ")
 }
 
+func joinedDisk(sys, dev, n string) bool {
+	f, err := os.Open(filepath.Join(dev, n))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return joined(f, int64(number(sys, "block", n, "size"))*512, number(sys, "block", n, "queue/logical_block_size"))
+}
+
 func filesystem(h []byte) string {
 	at := func(o int, s string) bool { return len(h) >= o+len(s) && string(h[o:o+len(s)]) == s }
 	switch {
@@ -325,7 +339,8 @@ func filesystem(h []byte) string {
 		return "Windows, encrypted"
 	case at(0, "LUKS\xba\xbe"):
 		return "Linux, encrypted"
-	case at(0x438, "\x53\xef"), at(0x10040, "_BHRfS_M"), at(0, "XFSB"):
+	case at(0x438, "\x53\xef"), at(0x10040, "_BHRfS_M"), at(0, "XFSB"),
+		at(512, "LABELONE"), at(4096, "\xfc\x4e\x2b\xa9"): // the last two hold others, also on several disks
 		return "Linux"
 	case at(32, "NXSB"), at(1024, "H+"), at(1024, "HX"):
 		return "Mac"

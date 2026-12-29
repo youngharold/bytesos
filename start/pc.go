@@ -76,6 +76,8 @@ type pc struct {
 	deaf   time.Time // until then keys were meant for what was on the screen before
 	offers []deed    // what it could do about the question on the page "ask"
 	sure   bool      // and that this is all that was meant
+	drawn  string    // the page that is on the screen
+	calm   time.Time // until then a press was meant for the page before it
 }
 
 func (p *pc) want(do string) { p.order(Order{Do: do}) }
@@ -155,9 +157,17 @@ var pcAgent = Agent{URL: "http://model/v1", Model: "own", Name: "this computer",
 	Questions: []string{"What is this computer good for?", "Is anything wrong with it?", "How much memory does it have?"}}
 
 type told struct {
-	look *Look
-	keys []byte
-	done chan bool
+	look  *Look
+	keys  []byte
+	touch *Touch
+	done  chan bool
+}
+
+// Touch is a finger on the screen, see ../plug/touch.go. X and Y are parts of 65536.
+type Touch struct {
+	Kind string `json:"kind"` // down, up or lost
+	X    int    `json:"x"`
+	Y    int    `json:"y"`
 }
 
 // serve is the side of the first program. It waits until each piece of news is on
@@ -201,6 +211,18 @@ func serve(l net.Listener, in chan<- told, orders <-chan Order, answers chan<- *
 		if b := body(w, r); b != nil {
 			pass(w, r, told{keys: b})
 		}
+	})
+	mux.HandleFunc("PUT /touch", func(w http.ResponseWriter, r *http.Request) {
+		b := body(w, r)
+		if b == nil {
+			return
+		}
+		var t Touch
+		if err := json.Unmarshal(b, &t); err != nil || t.X < 0 || t.X > 65535 || t.Y < 0 || t.Y > 65535 {
+			http.Error(w, "no touch", http.StatusBadRequest)
+			return
+		}
+		pass(w, r, told{touch: &t})
 	})
 	mux.HandleFunc("PUT /answer", func(w http.ResponseWriter, r *http.Request) {
 		if b := body(w, r); b != nil {
@@ -396,7 +418,11 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 	show := func() error {
 		s.now = time.Now()
 		s.draw(c)
-		return g.show(c.pix)
+		err := g.show(c.pix)
+		if at := fmt.Sprint(len(s.way), s.at().page); at != p.drawn { // the second tap of two quick ones must not press what lies there now
+			p.drawn, p.calm = at, time.Now().Add(500*time.Millisecond)
+		}
+		return err
 	}
 	awake := func() (was bool) {
 		last, was = time.Now(), s.resting
@@ -477,7 +503,9 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 			down = m.left
 			x, y := g.spot()
 			if p.keys = false; down {
-				s.hold(x, y)
+				if time.Now().After(p.calm) {
+					s.hold(x, y)
+				}
 			} else {
 				s.release(x, y)
 				p.focus = s.chosen()
@@ -511,6 +539,22 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 					s.stroke(k)
 				}
 				ask()
+				if err := g.point(g.x, g.y, false); err != nil {
+					return err
+				}
+			}
+			if t := n.touch; t != nil {
+				woke, x, y := awake(), t.X*g.sw>>16, t.Y*g.sh>>16
+				switch p.keys = false; {
+				case t.Kind == "down" && !woke && time.Now().After(p.calm): // the first one only wakes it
+					s.hold(x, y)
+				case t.Kind == "up":
+					s.release(x, y)
+					p.focus = s.chosen()
+					ask()
+				default:
+					s.held, s.pressed = place{}, nil
+				}
 				if err := g.point(g.x, g.y, false); err != nil {
 					return err
 				}

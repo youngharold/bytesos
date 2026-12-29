@@ -12,6 +12,7 @@
 #                                               "dying" has a disk that cannot read some places
 #   tools/setup-test.sh old|new|dying repair    the Windows there has lost its first sector and gets it back
 #   tools/setup-test.sh old|new mark            the file system there had errors, and Windows shall check it
+#   tools/setup-test.sh old|new touch           nobody uses anything but a finger on its screen
 #   tools/setup-test.sh new list [fixed]        the computer has forgotten its Windows. "fixed": it finds
 #                                               something to start on that disk all the same
 # "small" has so little memory that there is only the page of text. Pictures of its
@@ -22,6 +23,7 @@ more=(); shots=${SHOTS:-build/shots}; mkdir -p "$shots"; shots=$(cd "$shots" && 
 case "${2:-}" in
 bare) test=invite ;;
 strong) test=strong ;;
+touch) test=touch ;;
 windows) test=check; [ -s build/windows/ill.img ] || tools/windows-test.sh ill ;;
 list) test=list; more=(-e "FIXED=${3:-}"); [ -s build/windows/ill.img ] || tools/windows-test.sh ill ;;
 repair) test=mend; [ -s build/windows/ill.img ] || tools/windows-test.sh ill ;;

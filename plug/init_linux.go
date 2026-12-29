@@ -106,7 +106,7 @@ func main() {
 		return (!frozen || time.Since(began) < 20*time.Second) && (reported.Load() || time.Since(began) < 10*time.Minute)
 	})
 
-	h := newHardware()
+	h := newHardware(f.touch)
 	h.settle(12 * time.Second)
 	// Read only as well: from here on nobody can change what the BIOS starts next. Only
 	// an installation opens it for a moment, see startmenu_linux.go
@@ -321,7 +321,7 @@ func main() {
 			}
 		}
 		r.Strong = h.far.now().name()
-		r.Windows = hasWindows(r.Disks)
+		r.Windows, r.Hidden = hasWindows(r.Disks), hidden("/sys")
 		is := tag{}
 		if r.Own != "" {
 			var err error
@@ -674,6 +674,7 @@ func readKeys(f *os.File, out func([]byte)) {
 
 // hardware loads the drivers for what is there and locks every disk that shows up
 type hardware struct {
+	touched   func(touch) // what to do when a finger is on the screen
 	x         index
 	base      string
 	mu        sync.Mutex
@@ -717,8 +718,8 @@ type hardware struct {
 	looks     atomic.Int32           // whoever reads there now
 }
 
-func newHardware() *hardware {
-	h := &hardware{tried: map[string]bool{}, last: time.Now(), changed: make(chan bool, 1)}
+func newHardware(touched func(touch)) *hardware {
+	h := &hardware{touched: touched, tried: map[string]bool{}, last: time.Now(), changed: make(chan bool, 1)}
 	var u syscall.Utsname
 	syscall.Uname(&u)
 	var rel []byte
@@ -764,6 +765,10 @@ func (h *hardware) listen(s int) {
 		if err == syscall.ENOBUFS { // too much at once: look at everything again
 			h.lock()
 			h.scan()
+			all, _ := filepath.Glob("/dev/input/event*")
+			for _, d := range all {
+				go h.finger(strings.TrimPrefix(d, "/dev/"))
+			}
 			continue
 		}
 		if k, ok := from.(*syscall.SockaddrNetlink); err != nil || !ok || k.Pid != 0 { // only the kernel knows about hardware
@@ -791,6 +796,9 @@ func (h *hardware) listen(s int) {
 				}
 			}
 			h.mu.Unlock()
+		}
+		if e["SUBSYSTEM"] == "input" && e["ACTION"] == "add" {
+			go h.finger(e["DEVNAME"])
 		}
 		if m := e["MODALIAS"]; m != "" && e["ACTION"] == "add" {
 			h.forDevice(m)

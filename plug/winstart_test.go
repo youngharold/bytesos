@@ -191,15 +191,16 @@ func TestHidden(t *testing.T) {
 	}
 	for i, c := range []struct {
 		dev, name, what string
-		want            bool
+		want            string
 	}{
-		{"0000:00:02.0", "class", "0x030000", false}, // graphics without a driver
-		{"0000:00:1f.2", "driver", "", false},
-		{"0000:00:1f.2", "class", "0x010601", false}, // disks with one
-		{"0000:00:1f.2", "remapped_nvme", "0", false},
-		{"0000:00:1f.2", "remapped_nvme", "1", true},
-		{"0000:00:1f.2", "remapped_nvme", "0", false},
-		{"0000:00:0e.0", "class", "0x010400", true}, // disks without one
+		{"0000:00:02.0", "class", "0x030000", ""}, // graphics without a driver
+		{"0000:00:1f.2", "driver", "", ""},
+		{"0000:00:1f.2", "class", "0x010601", ""}, // disks with one
+		{"0000:00:1f.2", "remapped_nvme", "0", ""},
+		{"0000:00:1f.2", "remapped_nvme", "1", hiddenRAID},
+		{"0000:00:1f.2", "remapped_nvme", "0", ""},
+		{"0000:00:0e.0", "class", "0x010400", hiddenStrange}, // disks without one
+		{"0000:00:1f.2", "remapped_nvme", "2", hiddenRAID},   // the one that somebody can do something about
 	} {
 		if set(c.dev, c.name, c.what); hidden(sys) != c.want {
 			t.Error(i, c)

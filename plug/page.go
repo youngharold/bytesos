@@ -129,6 +129,12 @@ func remarks(r Report, met bool, code, doing string) (all []remark) {
 	default:
 		add(true, "A DISK COULD NOT BE LOCKED. Nothing was written to it, but take care.")
 	}
+	switch r.Hidden {
+	case hiddenRAID:
+		add(true, "A fast disk is hidden by the setting RAID of its BIOS. I cannot see it.")
+	case hiddenStrange:
+		add(false, "It has a disk controller that I cannot use. If disks hang on it, I do not see them.")
+	}
 	if r.Made && doing == "" {
 		add(true, "BytesOS is on the disk %s. Take the stick or the phone off and restart with R.", r.Own)
 	}
@@ -274,10 +280,12 @@ func page(r Report, done, met bool, code, doing string) string {
 	}
 	b.WriteString("\n")
 	for _, m := range remarks(r, met, code, doing) {
-		if m.Loud {
-			fmt.Fprintf(&b, "  \x1b[1;35m%s\x1b[0m\n", m.Text)
-		} else {
-			fmt.Fprintf(&b, "  %s\n", m.Text)
+		for _, l := range wrap(m.Text, 76) {
+			if m.Loud {
+				fmt.Fprintf(&b, "  \x1b[1;35m%s\x1b[0m\n", l)
+			} else {
+				fmt.Fprintf(&b, "  %s\n", l)
+			}
 		}
 	}
 	b.WriteString("\n  O  switch off     R  restart     L  look again")
