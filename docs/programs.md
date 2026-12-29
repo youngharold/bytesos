@@ -10,7 +10,7 @@ Touch **Programs** on the first page, then **Make a new one**. Type what you nee
 1. The letter goes to the AI at home that also answers your questions, so there is nothing to agree to. The page says what is happening. You can put the phone away: it goes on, and when the program is ready the screen wakes and shows it. Our first one, "water glasses goal 8", was there after less than a minute.
 2. When that one does not answer, or cannot do it, the phone says so. If you have [set up a company's model](plug.md#a-stronger-ai-with-your-own-key), you can ask that one. The page shows what would leave your home and to whom. **Read every word** shows all of it, and nothing goes out before you touch **Send it**.
 
-The programs and what they remember are in one file on the phone's storage. What you have pressed is on the storage a few seconds later. A program with a clock keeps the screen on for half an hour. After that, or when you leave it, its clock stands still.
+The programs and what they remember are in one file on the phone's storage. What you have pressed is on the storage a few seconds later. A clock or a timer keeps the screen on for half an hour, as long as something on its page changes. After that, or when you leave it, it stands still.
 
 The small model on the phone itself is not used for this: it is too small to write programs.
 
@@ -25,6 +25,14 @@ At the start screen of a computer with BytesOS choose **Programs**, or press `P`
 The three dots at the top of a program let you **change it** ("add a button for half a glass"), let it begin anew, or take it away. The last two ask first. A changed program goes on with what the old one remembered, and when it cannot, you keep the old one. If a program makes a mistake, it says so in one sentence, and "Let the AI repair it" sends the program back with that mistake, after another yes.
 
 Up to 30 programs stay on the disk when BytesOS is installed there, together with what they remember. Without an installation they are in the memory until the computer is switched off, and they come along when you install it before that.
+
+## From the phone to a computer
+While the phone is the [plug](plug.md) of a computer that runs BytesOS, touch the three dots at the top of a program and then **Send it to the computer**. It is in the list there a few seconds later, and somebody at that computer opens it. From home, `reach program FILE` does the same, also with a computer that has started from its own disk.
+
+- **What it remembers stays on the phone.** Only its text goes along, and the wish that it was made from.
+- **The computer believes nobody.** It uses the program about a hundred times in the locked room first, like one that an AI has just written, and takes it only if it works. It also goes over the name and all other words that came with it.
+- **It never says which programs are there already.** One with the same name gets a number. The same one twice is there once.
+- It only goes this way. A computer does not send programs to the phone yet.
 
 ## What a program can do, and what not
 It gets what somebody pressed, typed, and what time it is. It says what stands on its page. That is all:
@@ -70,7 +78,7 @@ Then the computer does what no person would have the patience for. It uses the n
 Our start screen draws the page. So every program looks like the rest of BytesOS and works with a finger, a mouse and a keyboard, on a small screen and on a large one, and the model never has to think about any of that.
 
 ## What it does not do yet
-- Programs are only at the device's own screen. What you make on the phone is not on the computer, and home cannot open them.
+- A program is used at the screen of its own device. Home can send one, but not open or see it. What you do in it on the phone is not on the computer.
 - They cannot look something up, ring, or know anything about your house. Each of these will be a word in the language that you allow for one program, or do not.
 - They cannot be shared. That is [step 12](roadmap.md), and it is why a program is a readable text with its wish beside it, and why the computer that runs it does not have to trust it.
 - The page is in plain letters of the English keyboard.
@@ -82,4 +90,4 @@ Our start screen draws the page. So every program looks like the rest of BytesOS
 cd programs && go run ./try http://127.0.0.1:1234/v1 MODEL "a tip calculator" tips.star
 ```
 
-`tools/setup-test.sh old make` rehearses all of it with a virtual computer and a pretended model that first answers with a wrong word, then with a program that eats all memory, then with one that never ends.
+`tools/setup-test.sh old make` rehearses all of it with a virtual computer and a pretended model that first answers with a wrong word, then with a program that eats all memory, then with one that never ends. `old given` rehearses the sending, with bad programs among the good ones, an installation and a power cut.

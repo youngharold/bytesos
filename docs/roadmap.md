@@ -13,7 +13,7 @@ Our own kernel comes later. Until then a Linux kernel does its work below, and o
 | D | Find the fault of a Windows: plug the phone into one that runs, or start the computer from the phone and [check the one on its disk](plug.md#checking-a-windows-that-does-not-start), [save its files](plug.md#saving-the-files-first), and [repair three things](plug.md#three-repairs) that keep it from starting | tested in parts, [not yet on a real Windows](helper.md) |
 | E | Speak to the phone instead of typing | the phone hears and writes down a sentence by itself; next, people speak to it |
 | F | Lights and switches, and [a stronger model with your own key](../start/README.md#a-stronger-model-with-your-own-key) when the small one is stuck | the key: tested with pretended companies, on [old computers](plug.md#a-stronger-ai-with-your-own-key) as well, not yet on the phone. The lights: planned |
-| G | [Say what you need, and an AI writes the small program for it](programs.md) | works on the phone and on virtual computers, with a model at home |
+| G | [Say what you need, and an AI writes the small program for it](programs.md) | works on the phone and on virtual computers, with a model at home. The phone can give a program to the computer it has started |
 
 The table below has all steps, also those far away.
 
@@ -22,7 +22,7 @@ The table below has all steps, also those far away.
 | 1 | A phone that starts by itself, does a job and comes back after every crash | works on one phone, in [Second Shift](https://github.com/youngharold/second-shift) |
 | K | **[The Bytes Kernel](kernel.md)**, our own from the first instruction. It has [its own roadmap](kernel-roadmap.md), and in the end it carries all the others. **Paused for now:** the steps below come first, on a Linux kernel with our own system on top, so that you can use them soon | starts and draws on one phone. On virtual computers it runs checked programs, and one of them drives a network card |
 | 2 | Touch and a landscape [start screen](../start/README.md) on that phone, which turns with it | runs, from the phone's own storage |
-| 3 | Widgets: the watcher, a server, the clock | watcher and clock work, a server's disks and heat are next |
+| 3 | Widgets: the watcher, a server, the clock | all three work on a real phone. The server's part has not been on a real server yet |
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
 | 5 | Node and hub: a second device joins | planned |
 | 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, doing is planned |
@@ -40,7 +40,7 @@ The table below has all steps, also those far away.
 | 7k | **Plugged into a running Windows**: say on the phone what is wrong. It looks, explains, asks, fixes and reports. [The plug](plug.md#while-windows-is-running) | planned |
 | 7l | **A model on the device itself** answers when nothing stronger can be reached. Next it is taught the work of BytesOS. [Small models](small-models.md) | answers on the Nexus 6P |
 | 7m | **Speak to it**: the phone's own microphones, and speech that becomes text on the phone itself. Nothing is sent anywhere, and the screen shows when it listens | built: a microphone to touch on the page for your own words, [on the phone itself](voice.md). It understood recordings there, and its microphone hears the room. No person has spoken to it yet |
-| 8 | A server's screen, and an extra display for another computer | planned |
+| 8 | [A server's screen](https://github.com/youngharold/second-shift/blob/main/docs/server.md), and an extra display for another computer | the first one works on a real phone, with a Mac, a Linux and a copy of the files of an Unraid server. The second one is planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |
 | 11 | **"Copy yourself"**: plug the phone into another machine, say it, go away. An hour later BytesOS runs there, drivers included, only where its owner wants it | what everything leads to |

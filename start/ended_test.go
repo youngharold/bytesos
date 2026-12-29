@@ -98,3 +98,35 @@ func TestOutliveLog(t *testing.T) {
 		t.Error("it ends with its log")
 	}
 }
+
+// The screen stays on for a clock, and not for one that stands still
+func TestMoves(t *testing.T) {
+	s := sample(false)
+	const rest = 2 * time.Minute
+	page := func(say string, every float64, opened bool) {
+		s.arrived(&Running{Name: "Tea", New: opened, Shown: programs.Shown{Every: every, Page: []programs.Line{{Kind: "big", Text: say}}}})
+	}
+	pass := func(d time.Duration, want bool) {
+		t.Helper()
+		if s.now = s.now.Add(d); s.moves(s.now, rest) != want {
+			t.Error("after", d, "it is not", want)
+		}
+	}
+	page("0:02", 1, true)
+	pass(time.Second, true)
+	page("0:01", 1, false)
+	pass(time.Second, true)
+	page("0:00", 1, false)
+	for range 119 {
+		pass(time.Second, true)
+		page("0:00", 1, false)
+	}
+	pass(time.Second, false)
+	page("17:05", 300, false) // one that looks every five minutes is no less a clock
+	pass(5*time.Minute, true)
+	page("17:10", 300, false)
+	pass(9*time.Minute, true)
+	pass(time.Minute, false)
+	page("Ready!", 0, false)
+	pass(time.Second, false)
+}

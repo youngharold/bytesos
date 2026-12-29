@@ -45,17 +45,19 @@ type visit struct {
 
 // Screen is everything the start screen knows. One goroutine owns it.
 type Screen struct {
-	conf    Config
-	root    string // where the files of the system are
-	unsaved bool   // the last change of a setting did not work
-	now     time.Time
-	house   *House
-	trouble string // why there is no news from the watcher
-	own     Own
-	way     []visit // the last one is on the screen
-	places  []place
-	pressed *rect
-	resting bool
+	conf     Config
+	root     string // where the files of the system are
+	unsaved  bool   // the last change of a setting did not work
+	now      time.Time
+	house    *House
+	trouble  string // why there is no news from the watcher
+	own      Own
+	way      []visit // the last one is on the screen
+	places   []place
+	pressed  *rect
+	resting  bool
+	keep     visit // the server that stays on the screen when it rests
+	recalled bool  // that was read from the storage
 
 	plug      Plug
 	computer  *Computer    // the one that was started from here
@@ -99,6 +101,7 @@ type Screen struct {
 	little little  // the program on the screen
 	shelf  *shelf  // where they are, on a device that is no computer
 	making *making // the one that an AI writes right now
+	giving giving  // the one that goes to the computer on the cable
 
 	pc *pc // on an ordinary computer, see pc.go
 }
@@ -210,6 +213,10 @@ func (s *Screen) touchable(c *canvas, r rect, do func(*Screen)) {
 // rest shows as little as possible: on this kind of screen, black costs nothing.
 func (s *Screen) rest(c *canvas, m int) {
 	c.dim *= .5
+	if w := s.kept(); w != nil {
+		s.server(c, &s.keep, *w)
+		return
+	}
 	c.dx, c.dy = 0, 0
 	t := s.now.Format("3:04")
 	w := c.width("clock", t)
@@ -496,6 +503,10 @@ func (s *Screen) group(c *canvas, v *visit) {
 		c.dot(r.x+34, foot-20, 13, k)
 		t, tk := "", grey
 		switch {
+		case w.Health != nil && (w.State == "down" || w.State == "slow"): // it may answer, and one of its disks is hot
+			if t, tk = w.Text, k; c.width("small", t) > colW-76-60-c.width("body", w.Name) {
+				t = map[string]string{"down": "problem", "slow": "watch"}[w.State]
+			}
 		case w.State == "down":
 			t, tk = "down", k
 		case w.State != "new" && w.MS > 0:
@@ -518,6 +529,10 @@ func (s *Screen) group(c *canvas, v *visit) {
 }
 
 func (s *Screen) check(c *canvas, v *visit) {
+	if w := s.row(v); w != nil && w.Health != nil {
+		s.server(c, v, *w)
+		return
+	}
 	y := s.head(c, v.check, v.group, grey) + 220
 	if s.house == nil {
 		return
@@ -578,7 +593,7 @@ func (s *Screen) device(c *canvas) {
 	add(o.Up > 0, "Running for", "%s", span(o.Up))
 	s.facts(c, y, f)
 	r := rect{margin - 40, c.h - 300, 800, 170}
-	s.touchable(c, r, func(s *Screen) { s.resting, s.typed = true, "" })
+	s.touchable(c, r, func(s *Screen) { s.sleep() })
 	c.text("title", r.x+40, r.y+116, accent, "Rest the screen")
 	if o.Battery >= 0 && o.Limit > 0 {
 		r = rect{r.x + r.w + 40, r.y, 460, r.h}

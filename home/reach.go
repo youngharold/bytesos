@@ -61,6 +61,8 @@ const help = `reach  works on a computer that was started from the plug, through
                               It only reads
   reach save FOLDER           a copy of what people have on the disks of an old
                               Windows. Somebody there has to say yes
+  reach program FILE          a small program, for example from programs/try. The
+                              computer tries it and puts it into its list
   reach file /sys/...         one file or folder of what the kernel knows
   reach machine FILE.tgz      all of that, without serial numbers
   reach system KERNEL SYSTEM  start another BytesOS in its memory
@@ -376,6 +378,8 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 		return save(ask, do[1], letters{os.Stderr})
 	case do[0] == "file" && len(do) == 2:
 		return ask("GET", "/file?path="+url.QueryEscape(do[1]), nil, 0, text)
+	case do[0] == "program" && len(do) == 2:
+		return putProgram(ask, do[1], text)
 	case do[0] == "machine" && len(do) == 2:
 		f, err := os.Create(do[1] + ".new")
 		if err != nil {

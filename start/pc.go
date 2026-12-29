@@ -638,12 +638,13 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 				}
 			}
 			rest := time.Duration(s.conf.Rest) * time.Second
-			if t, ok := s.due(); ok {
-				if rest = max(rest, time.Hour); !time.Now().Before(t) { // a timer stays on the screen for longer
-					s.now = time.Now()
-					s.little.next = s.now.Add(10 * time.Second) // if no answer comes
-					s.step(keep.Deed{Do: "time"})
-				}
+			if s.moves(time.Now(), rest) { // a timer stays on the screen for longer
+				rest = max(rest, time.Hour)
+			}
+			if t, ok := s.due(); ok && !time.Now().Before(t) {
+				s.now = time.Now()
+				s.little.next = s.now.Add(10 * time.Second) // if no answer comes
+				s.step(keep.Deed{Do: "time"})
 			}
 			if time.Since(last) >= rest && s.asking.IsZero() && p.look.Code == "" && p.look.Doing == "" {
 				s.drop()

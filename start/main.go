@@ -193,6 +193,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		}
 	}
 	programs()
+	s.recall()
 	house, answers := make(chan news, 1), make(chan reply, 1)
 	found, finding, missed := make(chan *Computer, 1), false, 0
 	asking := false
@@ -228,7 +229,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		// is here, and every second only while the agent thinks
 		rest := time.Duration(conf.Rest) * time.Second
 		due, ticks := s.due()
-		if ticks && touched.After(woken) { // a timer stays on the screen for longer, when somebody looks at it
+		if touched.After(woken) && s.moves(now, rest) { // a timer stays on the screen for longer, when somebody looks at it
 			rest = max(rest, 30*time.Minute)
 		}
 		if s.plug.Card != "" || s.helper.Card != "" { // somebody is walking to a computer and back
@@ -366,10 +367,10 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			worked = time.Now()
 			if worked.Sub(tried) >= time.Minute {
 				programs()
+				s.recall()
 			}
 			if !s.resting && time.Since(last) >= rest && s.asking.IsZero() {
-				s.resting, s.typed = true, ""
-				s.way = s.way[:1]
+				s.sleep()
 			}
 			s.own = readOwn("/")
 			if q := s.door.asks(); q != nil && q != s.told {

@@ -177,6 +177,7 @@ func main() {
 		note("the programs of the system before: %v", err)
 	}
 	d.programs = h.programs
+	d.receive = func(ctx context.Context, l keep.Program) (string, error) { return h.receive(ctx, f, l) }
 	last := h.programs.Save
 	leavingPrograms.Store(&last)
 	f.programs.Store(h.programs)
@@ -418,7 +419,7 @@ func main() {
 					l.work = shop
 				}
 				l.air, l.join = air, func(n network, proved bool, _ string) (bool, error) { return h.join(air, n, proved, h.belongs) }
-				l.news, l.rest = fresh, h.rest
+				l.news, l.rest, l.receive = fresh, h.rest, d.receive
 				l.seen = func() { // home was here
 					select {
 					case reached <- true:

@@ -40,7 +40,8 @@ Measured on a Nexus 6P. The details are in the [results of Second Shift](https:/
 | [Work for an old computer](docs/work.md) | a computer that runs BytesOS from its own disk takes programs from your home and runs them locked in. A virtual one with a processor of 2008 answers questions with a small AI model, also [straight from a stick](docs/plug.md#at-its-own-screen-without-a-second-computer) |
 | [Try it](docs/plug.md#at-its-own-screen-without-a-second-computer) | `tools/try.sh` shows a virtual old computer in your browser. Put BytesOS on its disk, start it, ask its AI. No stick and no old computer needed |
 | [Save the files of a computer that does not start](docs/plug.md#saving-the-files-first) | BytesOS reads the disk of a broken Windows without changing it, says in plain words [what is wrong with that Windows](docs/plug.md#checking-a-windows-that-does-not-start), and copies what people have there onto a USB drive or to your home, after a yes at that computer. Tested with virtual computers and disks that we made and broke ourselves, not yet with a real one |
-| [Programs that an AI writes for you](docs/programs.md) | say what you need, and a few minutes later it is on the screen of the phone, or of an old computer. The program runs in a locked room and sees nothing of the device. Works on a real phone, tested with virtual computers |
+| [Programs that an AI writes for you](docs/programs.md) | say what you need, and a few minutes later it is on the screen of the phone, or of an old computer. The program runs in a locked room and sees nothing of the device. Works on a real phone, tested with virtual computers. The phone can give its programs to the computer that it has started |
+| [A server's screen](https://github.com/youngharold/second-shift/blob/main/docs/server.md) | the phone beside your server shows how busy and warm it is, and each of its disks: how full, how warm, and what is wrong with it. It can stay on. Works on a real phone, with a Mac, a Linux and a copy of what an Unraid server writes down. Not yet on a real Unraid server |
 | Agent | first step: answers questions about the house with a language model on another computer at home. It can only look |
 
 ## What is planned
@@ -54,7 +55,7 @@ The order is in the [roadmap](docs/roadmap.md).
 - BytesOS moves into the old computer: once it runs there by itself, you unplug the phone
 - your TV, your console, your router: locked by their maker or given up, they are still yours
 - agents that work across all devices, with a yes from their owner on the phone
-- a screen for a server, an extra display, later the smart home
+- an extra display for another computer, later the smart home
 - more phones
 
 ## Read more

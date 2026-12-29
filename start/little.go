@@ -4,6 +4,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -21,12 +22,14 @@ import (
 type Running = keep.Running
 
 type little struct {
-	now  *Running
-	name string    // the one that somebody has opened
-	sent time.Time // when its step was sent, zero when it has answered
-	next time.Time // when it wants to know the time
-	leaf int       // which part of a long page
-	on   string    // the thing on which the frame is. It stays there when the page changes
+	now   *Running
+	name  string        // the one that somebody has opened
+	sent  time.Time     // when its step was sent, zero when it has answered
+	next  time.Time     // when it wants to know the time
+	every time.Duration // from then to the next time
+	moved time.Time     // when something on its page has changed
+	leaf  int           // which part of a long page
+	on    string        // the thing on which the frame is. It stays there when the page changes
 }
 
 // tell passes a deed or a wish on to whoever has the programs: the first program of a
@@ -73,7 +76,7 @@ func (s *Screen) arrived(r *Running) (opened, ended bool) {
 	l := &s.little
 	_, ticks := s.due()
 	page := s.at().page
-	switch opened = r.New && (page == "home" || page == "programs" || page == "making"); {
+	switch opened = r.New && (page == "home" || page == "programs" || page == "making" || s.resting); { // a server can stay on the resting screen
 	case opened: // also when it is a new text for the one that was there last
 		s.way = append(s.way[:1], visit{page: "programs"}, visit{page: "program"})
 		*l = little{name: r.Name}
@@ -84,12 +87,16 @@ func (s *Screen) arrived(r *Running) (opened, ended bool) {
 		return false, false
 	}
 	first := l.now == nil
+	if first || !reflect.DeepEqual(l.now.Page, r.Page) {
+		l.moved = s.now
+	}
 	l.now, l.sent, l.next = r, time.Time{}, time.Time{}
 	if first && s.pc != nil && s.at().page == "program" {
 		s.pc.focus = s.chosen()
 	}
 	if r.Every > 0 && r.Error == "" {
-		l.next = s.now.Add(time.Duration(min(max(r.Every, 0.2), 3600) * float64(time.Second)))
+		l.every = time.Duration(min(max(r.Every, 0.2), 3600) * float64(time.Second))
+		l.next = s.now.Add(l.every)
 	}
 	return opened, ticks && l.next.IsZero()
 }
@@ -99,6 +106,14 @@ func (s *Screen) arrived(r *Running) (opened, ended bool) {
 func (s *Screen) due() (t time.Time, ok bool) {
 	l := &s.little
 	return l.next, s.at().page == "program" && !s.resting && !l.next.IsZero()
+}
+
+// moves says that a program on the screen changes by itself, so the screen stays on for it. Many
+// a timer goes on asking for the time when it is over, and then there is nothing more to see.
+func (s *Screen) moves(now time.Time, rest time.Duration) bool {
+	l := &s.little
+	_, ticks := s.due()
+	return ticks && now.Sub(l.moved) < max(rest, 2*l.every)
 }
 
 func (s *Screen) programList(c *canvas) {
@@ -173,27 +188,46 @@ func (s *Screen) aboutProgram(c *canvas) {
 			}
 			say += "\n" + by + " has written it. It sees nothing of this device and cannot reach the network."
 		}
-		for _, t := range c.lines("body", plain.Replace(say), c.w-2*margin, 5) {
-			c.text("body", margin, y+60, grey, t)
+		k, text := grey, c.lines("body", plain.Replace(say), c.w-2*margin, 5)
+		end := y + 76*len(text)
+		if g := s.giving; g.name == l.name {
+			if g.bad {
+				k = paint["down"]
+			}
+			text = c.lines("body", g.say, c.w-2*margin, 5)
+		}
+		for _, t := range text {
+			c.text("body", margin, y+60, k, t)
 			y += 76
 		}
-		y += 50
+		y = max(y, end) + 50 // what is below stays where it is
 	}
-	for i, a := range []struct {
+	type choice = struct {
 		say string
 		do  func(*Screen)
-	}{
+	}
+	all := []choice{
 		{"Change it", func(s *Screen) {
 			s.typed = ""
 			s.open(visit{page: "words", group: "make", check: l.name})
 		}},
 		{"Let it begin anew", func(s *Screen) { s.open(visit{page: "away", group: "anew"}) }},
 		{"Take it away", func(s *Screen) { s.open(visit{page: "away"}) }},
-	} {
+	}
+	send := s.gives() // home was let in there, so somebody has compared the codes
+	if send {
+		all = append(all[:1:1], append([]choice{{"Send it to the computer", func(s *Screen) { s.giveProgram(l.name) }}}, all[1:]...)...)
+	}
+	for i, a := range all {
 		r := rect{margin - 40, y, c.w - 2*margin + 80, 190}
 		if i == 0 && s.making.busy() { // one after the other
 			c.text("title", margin, y+122, grey, a.say)
 			c.right("body", c.w-margin, y+118, grey, "after the one being written")
+			y += 190
+			continue
+		}
+		if i == 1 && send && s.giving.busy {
+			c.text("title", margin, y+122, grey, a.say)
 			y += 190
 			continue
 		}

@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -25,6 +24,10 @@ type Row struct {
 	MS    int64   `json:"ms"`
 	Since string  `json:"since"`
 	Good  float64 `json:"good"`
+
+	Health *Health `json:"health,omitempty"` // of a server that tells, see server.go
+	Age    int64   `json:"age,omitempty"`    // of that, in seconds
+	Old    bool    `json:"old,omitempty"`    // it should have come again by now
 }
 
 type Group struct {
@@ -110,15 +113,7 @@ func writeCare(root string, limit int, ready bool) error {
 		files = append(files, filepath.Join(root, kept, filepath.Base(care)))
 	}
 	for _, name := range files {
-		f, err := os.Create(name + ".new")
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(f, "%d %s\n", limit, word)
-		if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-			return err
-		}
-		if err := os.Rename(name+".new", name); err != nil {
+		if err := writeSafely(name, fmt.Appendf(nil, "%d %s\n", limit, word)); err != nil {
 			return err
 		}
 	}

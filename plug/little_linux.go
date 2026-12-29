@@ -151,6 +151,27 @@ func (h *hardware) makeHere(f *face, x *far, w *way) error {
 	return nil
 }
 
+// receive tries a program that was sent, and puts it into the list
+func (h *hardware) receive(ctx context.Context, f *face, l keep.Program) (string, error) {
+	if name, ok := h.programs.Same(l.Text); ok { // sent once more, the answer was lost
+		return name, nil
+	}
+	ctx, end := context.WithTimeout(ctx, mostTrying)
+	defer end()
+	if err := h.rooms.Check(ctx, l.Text); err != nil {
+		return "", err
+	}
+	name, err := h.programs.Add(ctx, l, "", f.wall())
+	if err != nil {
+		return "", err
+	}
+	select {
+	case f.news <- struct{}{}: // the list is another one
+	default:
+	}
+	return name, nil
+}
+
 // keepLittles writes them onto the disk of an installation, like keepFar
 func (h *hardware) keepLittles(all []keep.Program) error {
 	where, own, err := ownHome("/sys", "/dev")

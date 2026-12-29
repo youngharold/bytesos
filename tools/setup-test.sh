@@ -7,6 +7,7 @@
 #   tools/setup-test.sh old|new ai MODEL.gguf   the stick carries a small AI model as well
 #   tools/setup-test.sh old|new strong          it asks a stronger AI in a pretended internet
 #   tools/setup-test.sh old|new make            a stronger AI writes small programs for somebody
+#   tools/setup-test.sh old|new given           small programs come from the phone and from home
 #   tools/setup-test.sh old|new windows         it looks at a Windows that has troubles
 #   tools/setup-test.sh old|new files           home gets a copy of the files on its disk
 #   tools/setup-test.sh old|new|dying usb       they go onto a USB drive, $SHOTS/usb.img if there is one.
@@ -27,6 +28,7 @@ case "${2:-}" in
 bare) test=invite ;;
 strong) test=strong ;;
 make) test=make ;;
+given) test=given ;;
 touch) test=touch ;;
 windows) test=check; [ -s build/windows/ill.img ] || tools/windows-test.sh ill ;;
 list) test=list; more=(-e "FIXED=${3:-}"); [ -s build/windows/ill.img ] || tools/windows-test.sh ill ;;

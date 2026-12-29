@@ -32,17 +32,6 @@ class Home(http.server.BaseHTTPRequestHandler):
 threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 8080), Home).serve_forever, daemon=True).start()
 c.wired = False; c.extra = (getattr(c, "extra", None) or []) + ["-netdev", "user,id=l", "-device", ("e1000" if kind == "old" else "e1000e") + ",netdev=l"]
 
-def bar(p):                                      # how far the bar of the program is, or None
-    near = lambda i, k: all(abs(a - b) < 14 for a, b in zip(p[2][i:i + 3], k)); w, h = p[0], p[1]
-    for y in range(h // 8, h, 3):
-        row = [2 if near(i, (167, 139, 250)) else 1 if near(i, (38, 38, 47)) else 0 for i in range(y * w * 3, (y + 1) * w * 3, 3)]
-        a = next((x for x in range(w) if row[x] == 2), None)
-        if a is None: continue
-        b = a
-        while b < w and row[b] == 2: b += 1
-        d = b = b + (b < w and row[b] == 0)               # one point there is a mixture
-        while d < w and row[d] == 1: d += 1
-        if d - a > w // 4 and all(r in (1, 2) for r in row[b:d]) and (d - b > 20 or b - a > w // 4 and y > h // 8): return (b - a) / (d - a)
 def shows(part, name, what, most=60):
     p = e.until(lambda p: nice(p) and bar(p) is not None and abs(bar(p) - part) < 0.03, name, most); b = bar(p) if nice(p) else "a page of text"
     want(b not in (None, "a page of text") and abs(b - part) < 0.03, what, b)
