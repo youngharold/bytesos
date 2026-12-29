@@ -376,3 +376,17 @@ func TestRecord(t *testing.T) {
 		t.Error("goes on although the record is full")
 	}
 }
+
+// The door closes after a long visit, but it does not cut a copy of files
+func TestLate(t *testing.T) {
+	closed := 0
+	w := &Way{stop: func() { closed++ }}
+	w.copies.Add(1)
+	if w.late() || closed != 0 {
+		t.Error("it cuts a copy")
+	}
+	w.copies.Add(-1)
+	if !w.late() || closed != 1 {
+		t.Error("it stays open for ever:", closed)
+	}
+}

@@ -21,6 +21,7 @@ import (
 var (
 	ErrOther     = errors.New("this is no Windows file system")
 	ErrMissing   = errors.New("it is not there")
+	ErrHurt      = errors.New("a part of its folder is damaged")
 	ErrElsewhere = errors.New("its content is packed or kept in a way that is not read here")
 	errBroken    = errors.New("this place on the disk makes no sense")
 	errEndless   = errors.New("this would take forever")
@@ -69,22 +70,48 @@ type Disk struct {
 	record  int
 	mft     *Stream // the list of all files
 	seen    map[int64][]Entry
+	hurt    map[int64]bool // folders of which a part is damaged
+	spared  bool           // its first sector is gone, and the spare one has served
 }
+
+// spareOf is the copy of the first sector that Windows keeps at the very end
+func spareOf(r io.ReaderAt, size int64) raw {
+	b := make(raw, 4096) // all of it at once, because a dying disk takes its time for each question
+	if n := int64(len(b)); size < 1<<20 {
+		return nil
+	} else if got, _ := r.ReadAt(b, size-n); got < len(b) {
+		return nil
+	}
+	for _, sector := range []int64{512, 4096} {
+		s := b[len(b)-int(sector):][:512]
+		if string(s[3:11]) == "NTFS    " && s[510] == 0x55 && int64(s.u16(0x0b)) == sector && s.i64(0x28) == size/sector-1 {
+			return s
+		}
+	}
+	return nil
+}
+
+// HasSpare says whether this part of a disk is one of Windows, although its beginning
+// does not say so any more
+func HasSpare(r io.ReaderAt, size int64) bool { return spareOf(r, size) != nil }
 
 func Open(r io.ReaderAt, size int64) (d *Disk, err error) {
 	defer sound(&err)
 	b := make(raw, 512)
-	if _, err := r.ReadAt(b, 0); err != nil {
-		return nil, err
-	}
-	if string(b[3:11]) != "NTFS    " {
-		return nil, ErrOther
+	spared := false
+	if _, err := r.ReadAt(b, 0); err != nil || string(b[3:11]) != "NTFS    " {
+		if b = spareOf(r, size); b == nil && err != nil {
+			return nil, err
+		} else if b == nil {
+			return nil, ErrOther
+		}
+		spared = true
 	}
 	sector, per := int64(b.u16(0x0b)), int64(b[0x0d])
 	if per > 0x80 {
 		per = 1 << (256 - per)
 	}
-	d = &Disk{r: r, cluster: sector * per, Size: b.i64(0x28) * sector, seen: map[int64][]Entry{}}
+	d = &Disk{r: r, cluster: sector * per, Size: b.i64(0x28) * sector, seen: map[int64][]Entry{}, hurt: map[int64]bool{}, spared: spared}
 	d.record = int(b[0x40]) * int(d.cluster)
 	if b[0x40] > 0x80 {
 		d.record = 1 << (256 - int(b[0x40]))
@@ -211,7 +238,7 @@ func number(ref int64) int64 { return ref & (1<<48 - 1) }
 func (d *Disk) read(ref, of int64) (raw, error) {
 	b := make(raw, d.record)
 	if n, err := d.mft.ReadAt(b, number(ref)*int64(d.record)); n < len(b) {
-		return nil, fmt.Errorf("file %d: %w", number(ref), err)
+		return nil, fmt.Errorf("the place that describes it cannot be read (number %d, %w)", number(ref), err)
 	}
 	if err := mend(b, "FILE"); err != nil {
 		return nil, fmt.Errorf("file %d: %w", number(ref), err)
@@ -352,9 +379,10 @@ func (s *Stream) plain(p []byte, off int64) (int, error) {
 func (s *Stream) packed(p []byte, off int64) (int, error) {
 	if which := off / s.unit; which != s.which {
 		c, from := s.d.cluster, which*s.unit
-		whole, full := make([]byte, s.unit), int64(0)
+		whole, full, known := make([]byte, s.unit), int64(0), int64(0)
 		for _, r := range s.runs {
 			a, b := max(r.from*c, from), min((r.from+r.n)*c, from+s.unit)
+			known += max(b-a, 0)
 			if a < b && r.at >= 0 {
 				if _, err := s.d.r.ReadAt(whole[full:full+b-a], r.at*c+a-r.from*c); err != nil {
 					return 0, err
@@ -362,11 +390,17 @@ func (s *Stream) packed(p []byte, off int64) (int, error) {
 				full += b - a
 			}
 		}
+		// Only the last unit may be shorter, and then all of its letters have to come out of it
+		if from < s.valid && (known == 0 || known < s.unit && from+s.unit < s.Size) {
+			return 0, fmt.Errorf("%w: a piece of the file is missing", errBroken)
+		}
 		if full > 0 && full < s.unit {
 			in := whole[:full]
 			whole = make([]byte, s.unit)
-			if err := unpack(in, whole); err != nil {
+			if n, err := unpack(in, whole); err != nil {
 				return 0, err
+			} else if known < s.unit && int64(n) < min(s.unit, s.valid-from) {
+				return 0, fmt.Errorf("%w: the end of the file is missing", errBroken)
 			}
 		}
 		if v := s.valid - from; v < s.unit {
@@ -379,7 +413,8 @@ func (s *Stream) packed(p []byte, off int64) (int, error) {
 
 // unpack: pieces of 4096 bytes. In each, eight signs tell which of the next eight
 // things are letters and which point back to something that was there before (LZNT1).
-func unpack(in raw, out []byte) error {
+// It says how far they went.
+func unpack(in raw, out []byte) (far int, err error) {
 	for i, start := 0, 0; i+2 <= len(in) && start < len(out); start += 4096 {
 		head := in.u16(i)
 		if head == 0 {
@@ -388,11 +423,11 @@ func unpack(in raw, out []byte) error {
 		i += 2
 		end := min(i+head&0xfff+1, len(in))
 		if head&0x8000 == 0 {
-			copy(out[start:], in[i:end])
+			far = start + copy(out[start:], in[i:end])
 			i = end
 			continue
 		}
-		for o := start; i < end; {
+		for o := start; i < end; far = o {
 			signs := in[i]
 			i++
 			for n := 0; n < 8 && i < end; n++ {
@@ -408,7 +443,7 @@ func unpack(in raw, out []byte) error {
 				}
 				back, length := pair>>size+1, pair&(1<<size-1)+3
 				if back > o-start || o+length > start+4096 {
-					return fmt.Errorf("%w: it cannot be unpacked", errBroken)
+					return far, fmt.Errorf("%w: it cannot be unpacked", errBroken)
 				}
 				for ; length > 0; length-- {
 					out[o] = out[o-back]
@@ -417,7 +452,7 @@ func unpack(in raw, out []byte) error {
 			}
 		}
 	}
-	return nil
+	return far, nil
 }
 
 // Entry is one name in a folder
@@ -447,7 +482,9 @@ func (d *Disk) Find(path string) (Entry, error) {
 			return is, err
 		}
 		i := slices.IndexFunc(all, func(e Entry) bool { return strings.EqualFold(e.Name, name) })
-		if i < 0 {
+		if i < 0 && d.hurt[is.ref] { // it may be there
+			return is, fmt.Errorf("%s: %w", path, ErrHurt)
+		} else if i < 0 {
 			return is, fmt.Errorf("%s: %w", path, ErrMissing)
 		}
 		is = all[i]
@@ -456,7 +493,8 @@ func (d *Disk) Find(path string) (Entry, error) {
 }
 
 // Content of a file
-func (d *Disk) Content(path string) (*Stream, error) {
+func (d *Disk) Content(path string) (s *Stream, err error) {
+	defer sound(&err)
 	e, err := d.Find(path)
 	if err != nil {
 		return nil, err
@@ -473,11 +511,20 @@ func (d *Disk) Content(path string) (*Stream, error) {
 	return d.stream(all, 0x80, "")
 }
 
-func (d *Disk) list(ref int64) (names []Entry, err error) {
-	defer sound(&err)
+func (d *Disk) list(ref int64) ([]Entry, error) {
 	if known, ok := d.seen[ref]; ok {
 		return known, nil
 	}
+	names, err := d.names(ref)
+	if err == nil {
+		d.seen[ref] = names
+	}
+	return names, err
+}
+
+// names reads a folder
+func (d *Disk) names(ref int64) (names []Entry, err error) {
+	defer sound(&err)
 	all, err := d.file(ref)
 	if err != nil {
 		return nil, err
@@ -486,11 +533,13 @@ func (d *Disk) list(ref int64) (names []Entry, err error) {
 	if err != nil {
 		return nil, err
 	}
-	names = entries(root.here[16:], names)
+	names, err = entries(root.here[16:], names)
+	if err != nil {
+		d.hurt[ref] = true
+	}
 	block := int(root.here.u32(8))
 	rest, err := d.stream(all, 0xa0, "$I30")
 	if errors.Is(err, ErrMissing) {
-		d.seen[ref] = names
 		return names, nil
 	} else if err != nil {
 		return nil, err
@@ -504,41 +553,52 @@ func (d *Disk) list(ref int64) (names []Entry, err error) {
 	}
 	sign, bad := make([]byte, 1), 0
 	for i := int64(0); (i+1)*int64(block) <= rest.Size; i++ {
-		if _, err := used.ReadAt(sign, i/8); err != nil && err != io.EOF || sign[0]>>(i%8)&1 == 0 {
+		if n, err := used.ReadAt(sign, i/8); err != nil && err != io.EOF { // nobody knows whether this one counts
+			d.hurt[ref] = true
+			continue
+		} else if n == 0 || sign[0]>>(i%8)&1 == 0 {
 			continue
 		}
 		b := make(raw, block)
-		if _, err := rest.ReadAt(b, i*int64(block)); err != nil && err != io.EOF {
-			return nil, err
+		_, err := rest.ReadAt(b, i*int64(block))
+		if err == nil || err == io.EOF {
+			err = mend(b, "INDX")
 		}
-		if err := mend(b, "INDX"); err != nil { // one bad block does not hide the others
-			if bad++; bad > 16 {
-				return nil, err
+		if err == nil {
+			names, err = entries(b[24:], names)
+		}
+		if err != nil { // one bad block does not hide the others
+			d.hurt[ref] = true
+			if bad++; bad > 64 { // a dying disk needs long for each
+				break
 			}
-			continue
 		}
-		names = entries(b[24:], names)
 	}
-	d.seen[ref] = names
 	return names, nil
 }
 
-func entries(b raw, names []Entry) []Entry {
-	for o, end := int(b.u32(0)), int(b.u32(4)); o+16 <= end; {
+// entries adds the names in one block. With an error these are only the ones before the
+// damaged place.
+func entries(b raw, names []Entry) (all []Entry, err error) {
+	all = names
+	defer sound(&err)
+	for o, end := int(b.u32(0)), int(b.u32(4)); ; {
 		n := b.u16(o + 8)
-		if b.u16(o+12)&2 != 0 || n < 16 { // the last one has no name
-			break
+		if b.u16(o+12)&2 != 0 { // the last one has no name
+			return all, nil
+		} else if n < 16 || o+n > end {
+			return all, errBroken
 		}
 		if k := b[o+16 : o+n]; k[65] != 2 { // 2: the short name for programs from before 1995
-			names = append(names, Entry{Name: k.text(66, int(k[64])), Size: k.i64(48), Changed: k.when(16), Folder: k.u32(56)&0x10000000 != 0, ref: b.i64(o)})
+			all = append(all, Entry{Name: k.text(66, int(k[64])), Size: k.i64(48), Changed: k.when(16), Folder: k.u32(56)&0x10000000 != 0, ref: b.i64(o)})
 		}
 		o += n
 	}
-	return names
 }
 
 // Free counts what no file uses
-func (d *Disk) Free() (int64, error) {
+func (d *Disk) Free() (n int64, err error) {
+	defer sound(&err)
 	all, err := d.file(6)
 	if err != nil {
 		return 0, err

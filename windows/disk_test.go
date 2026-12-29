@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 	"unicode/utf16"
 )
@@ -118,6 +119,7 @@ func emptyDisk(clusters int) []byte {
 	b[0x40], b[0x44] = 0xf6, 1
 	le.PutUint64(b[0x48:], 0x1234567812345678)
 	b[510], b[511] = 0x55, 0xaa
+	copy(disk[len(disk)-512:], b[:512])
 	at := func(cluster int) []byte { return disk[cluster*4096:] }
 	used := func(from, n int) {
 		for i := from; i < from+n; i++ {
@@ -246,6 +248,32 @@ func TestEmpty(t *testing.T) {
 	}
 }
 
+// Without its first sector a disk still has a spare one
+func TestSpare(t *testing.T) {
+	disk := emptyDisk(4096)
+	size := int64(len(disk))
+	dead := hurt{bytes.NewReader(disk), 0, 512}
+	if d, err := Open(dead, size); err != nil || !d.spared || !HasSpare(dead, size) {
+		t.Fatal("it does not find the spare one:", err)
+	} else if all, err := d.List(""); err != nil || len(all) != 0 {
+		t.Error(all, err)
+	}
+	if _, err := Open(dead, size-512); err == nil || HasSpare(dead, size-4096) || HasSpare(dead, 100) || HasSpare(dead, 0) {
+		t.Error("it finds one that belongs to another part")
+	}
+	clear(disk[:512])
+	if d, err := Open(bytes.NewReader(disk), size); err != nil || !d.spared {
+		t.Error("overwritten:", err)
+	}
+	clear(disk[size-512:])
+	if _, err := Open(bytes.NewReader(disk), size); !errors.Is(err, ErrOther) || HasSpare(bytes.NewReader(disk), size) {
+		t.Error("there is none:", err)
+	}
+	if s := strings.Join(Report{Name: "Windows 7", Free: -1, Headless: true}.Words(time.Now()), " "); !strings.Contains(s, "very first sector") {
+		t.Error(s)
+	}
+}
+
 // The driver of the kernel has filled this disk, and has read everything back. Now we
 // must find the same, see tools/windows-test.sh.
 func TestFilled(t *testing.T) {
@@ -315,6 +343,36 @@ func TestFilled(t *testing.T) {
 	if n, err := d.Free(); err != nil || n != free {
 		t.Errorf("free are %d here, %d there, %v", n, free, err)
 	}
+	// A damaged piece of a folder takes some names with it, but nobody says that they are not there
+	b, err := io.ReadAll(io.NewSectionReader(f, 0, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hurt, pieces := "", 0
+	for folder, n := range folders {
+		if hurt == "" || n > folders[hurt] {
+			hurt = folder
+		}
+	}
+	of, err := d.Find(hurt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for o := 0; o+4096 <= len(b); o += 512 {
+		if n := raw(b[o : o+4096]); string(n[:4]) == "INDX" && n.u32(24) < 4000 && number(n.i64(24+int(n.u32(24))+16)) == number(of.ref) {
+			if pieces++; pieces%3 == 2 {
+				copy(b[o:], "BAAD")
+			}
+		}
+	}
+	if d, err = Open(bytes.NewReader(b), size); err != nil {
+		t.Fatal(err)
+	}
+	all, err := d.List(hurt)
+	_, gone := d.Find(hurt + "/nobody")
+	if err != nil || len(all) == 0 || len(all) >= folders[hurt] || !errors.Is(gone, ErrHurt) {
+		t.Errorf("a damaged folder: %d of %d, %v, %v", len(all), folders[hurt], err, gone)
+	}
 	t.Logf("%d files in %d folders, up to %d runs, %d with a list of records, the list of all files has %d runs, %d bytes free", files, len(folders), runs, lists, len(d.mft.runs), free)
 	if files < 1000 || runs < 200 || lists == 0 {
 		t.Error("that was too easy")
@@ -336,6 +394,10 @@ func FuzzDisk(f *testing.F) {
 				d.Free()
 				d.Check()
 				Look(d)
+				c := NewCopy(io.Discard)
+				if err := errors.Join(c.Add(d, ""), c.Close()); err != nil {
+					t.Error(err)
+				}
 			}
 		})
 	})

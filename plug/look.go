@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +15,7 @@ import (
 	"unicode"
 
 	"bytesos/door"
+	"bytesos/windows"
 )
 
 // Report is what BytesOS says about a computer after looking at it. No serial
@@ -50,6 +53,8 @@ type Report struct {
 	Brain    string   `json:"-"`                      // how the AI of the stick is, see brain.go
 	Wakes    bool     `json:"-"`                      // and it can be woken now
 	Strong   string   `json:"-"`                      // the stronger AI outside that it may ask
+	Windows  bool     `json:"windows,omitempty"`      // on a disk, and it can be read
+	Found    string   `json:"-"`                      // what it says about itself
 	Led      bool     `json:"-"`                      // the phone or a stick started it, so the home it had stays outside
 }
 
@@ -113,9 +118,8 @@ func clean(s string) string {
 	return s
 }
 
-func look(root string) Report {
-	sys := filepath.Join(root, "sys")
-	dmi := filepath.Join(sys, "class/dmi/id")
+// makerOf is who has made this computer, and what it is called
+func makerOf(dmi string) Report {
 	first := func(names ...string) string {
 		for _, n := range names {
 			if s := clean(text(dmi, n)); s != "" {
@@ -131,6 +135,13 @@ func look(root string) Report {
 			r.Model = v + " (" + r.Model + ")"
 		}
 	}
+	return r
+}
+
+func look(root string) Report {
+	sys := filepath.Join(root, "sys")
+	dmi := filepath.Join(sys, "class/dmi/id")
+	r := makerOf(dmi)
 	if d := text(dmi, "bios_date"); len(d) >= 4 {
 		r.Year = d[len(d)-4:]
 	}
@@ -288,8 +299,12 @@ func contents(dev, n, b string) string {
 		}
 		head := make([]byte, 72*1024)
 		k, _ := f.ReadAt(head, 0)
+		s := filesystem(head[:k])
+		if size, err := f.Seek(0, io.SeekEnd); s == "" && err == nil && windows.HasSpare(f, size) {
+			s = "Windows" // its first sector is dead, and just then somebody needs what is on it
+		}
 		f.Close()
-		if s := filesystem(head[:k]); s != "" {
+		if s != "" {
 			if count[s]++; count[s] == 1 {
 				found = append(found, s)
 			}
@@ -317,6 +332,46 @@ func filesystem(h []byte) string {
 		return "start area or FAT"
 	}
 	return ""
+}
+
+// tableSize is enough of a disk for noFiles, also when its sectors have 4096 bytes
+const tableSize = 24 << 10
+
+// noFiles finds the parts of a disk in which nobody keeps files, by what the table at its
+// beginning says: what starts the computer, and what repairs or holds other parts. The
+// keys are where they begin, in sectors of 512 bytes as the kernel counts them.
+func noFiles(table []byte, block int) map[int64]bool {
+	all, le := map[int64]bool{}, binary.LittleEndian
+	if len(table) < tableSize || table[510] != 0x55 || table[511] != 0xaa || block != 512 && block != 4096 {
+		return all
+	}
+	each := int64(block / 512)
+	for i := range 4 {
+		switch e := table[446+16*i:]; e[4] {
+		case 0x05, 0x0f, 0x85, // others lie inside of it
+			0x12, 0x27, 0xde, 0xef: // for the maker's tools, for repairs, for Dell's tests, for the start
+			all[int64(le.Uint32(e[8:]))*each] = true
+		}
+	}
+	h := table[block:]
+	at, many, size := le.Uint64(h[72:]), le.Uint32(h[80:]), le.Uint32(h[84:])
+	if string(h[:8]) != "EFI PART" || at > 8 || size != 128 {
+		return all
+	}
+	for i := range int(min(many, 128)) {
+		e := table[min(int(at)*block+i*128, len(table)):]
+		if len(e) < 128 {
+			break
+		}
+		switch hex.EncodeToString(e[:16]) {
+		case "28732ac11ff8d211ba4b00a0c93ec93b", // for the start
+			"16e3c9e35c0bb84d817df92df00215ae", // kept free by Windows
+			"a4bb94ded106404da16abfd50179d6ac", // for repairs
+			"4861682149646f6e744e656564454649": // for an old BIOS
+			all[int64(le.Uint64(e[32:]))*each] = true
+		}
+	}
+	return all
 }
 
 // isPlug: many network cards on USB use the same drivers. Only the phone calls

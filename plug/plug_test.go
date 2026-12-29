@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -265,5 +266,33 @@ func TestServe(t *testing.T) {
 	k := make([]byte, 20)
 	if n, _, err := c.ReadFromUDP(k); err != nil || string(k[:n]) != "BytesOS" {
 		t.Errorf("nobody answers on the cable: %q %v", k[:n], err)
+	}
+}
+
+// A Windows without its first sector has to stay in the menu, because it is the one that
+// needs help
+func TestHeadless(t *testing.T) {
+	root := t.TempDir()
+	dev, b := filepath.Join(root, "dev"), filepath.Join(root, "sys/block/sda")
+	os.MkdirAll(dev, 0o755)
+	os.MkdirAll(filepath.Join(b, "sda1"), 0o755)
+	part := make([]byte, 2<<20)
+	put := func() {
+		if err := os.WriteFile(filepath.Join(dev, "sda1"), part, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put()
+	if s := contents(dev, "sda", b); s != "" {
+		t.Errorf("an empty part: %q", s)
+	}
+	spare := part[len(part)-512:]
+	copy(spare[3:], "NTFS    ")
+	binary.LittleEndian.PutUint16(spare[0x0b:], 512)
+	binary.LittleEndian.PutUint64(spare[0x28:], 2<<20/512-1)
+	spare[510] = 0x55
+	put()
+	if s := contents(dev, "sda", b); s != "Windows" {
+		t.Errorf("with its spare sector: %q", s)
 	}
 }

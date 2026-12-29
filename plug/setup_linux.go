@@ -20,10 +20,14 @@ import (
 // The start screen only says that somebody wants to. All questions are asked here,
 // on the page of text, and no other program runs on the screen meanwhile.
 
-const patience = 5 * time.Minute // for one answer
+const (
+	patience  = 5 * time.Minute       // for one answer
+	untilSeen = 1000 * 24 * time.Hour // for what somebody must have read, who may come back only tomorrow
+)
 
 // setUp does one of these jobs: i puts BytesOS on a disk, h lets a home in, w joins
-// a Wi-Fi, k chooses a stronger AI, and s asks it something.
+// a Wi-Fi, k chooses a stronger AI, s asks it something, c looks at the Windows on
+// a disk, and f saves its files onto a USB drive.
 func (h *hardware) setUp(what byte, f *face, d *doorway) {
 	if !h.setting.CompareAndSwap(false, true) {
 		return
@@ -52,11 +56,19 @@ func (h *hardware) setUp(what byte, f *face, d *doorway) {
 			if q := f.asked.Swap(nil); q != nil && time.Since(q.at) < 10*time.Second {
 				first = q.question
 			}
-			err = h.askHere(f, h.far, h.way, *h.facts.Load(), first)
+			err = h.askHere(f, h.far, h.way, *h.facts.Load()+*h.found.Load(), first)
+		case 'c':
+			err = h.checkHere(f)
+		case 'f':
+			err = h.saveHere(f)
 		}
 		if err != nil {
 			note("setting up: %v", err)
-			f.ask(sheet("That did not work", sentence(err.Error()), "Press Enter to go on."), patience, nil)
+			most := patience
+			if what == 'f' {
+				most = untilSeen
+			}
+			f.ask(sheet("That did not work", sentence(err.Error()), "Press Enter to go on."), most, nil)
 		}
 	}()
 }

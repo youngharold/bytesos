@@ -44,6 +44,11 @@ const help = `reach  works on a computer that was started from the plug, through
   reach hello                 is the door open?
   reach report                what the computer says about itself
   reach log                   what its kernel says
+  reach windows               what a Windows on its disk says about itself:
+                              blue screens, trouble with the disk, and so on.
+                              It only reads
+  reach save FOLDER           a copy of what people have on the disks of an old
+                              Windows. Somebody there has to say yes
   reach file /sys/...         one file or folder of what the kernel knows
   reach machine FILE.tgz      all of that, without serial numbers
   reach system KERNEL SYSTEM  start another BytesOS in its memory
@@ -233,6 +238,10 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 				return err
 			}
 		}
+		most := int64(most)
+		if what == "/files" { // all that somebody has collected in his life
+			most = 1 << 50
+		}
 		n, err := io.Copy(w, io.LimitReader(res.Body, most+1))
 		if err == nil && n > most {
 			err = errors.New("the answer does not end")
@@ -271,8 +280,10 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 		return ask("PUT", to+"?"+v.Encode(), io.MultiReader(all...), size, out)
 	}
 	switch {
-	case (do[0] == "hello" || do[0] == "report" || do[0] == "log") && len(do) == 1:
+	case (do[0] == "hello" || do[0] == "report" || do[0] == "log" || do[0] == "windows") && len(do) == 1:
 		return ask("GET", "/"+do[0], nil, 0, text)
+	case do[0] == "save" && len(do) == 2:
+		return save(ask, do[1], letters{os.Stderr})
 	case do[0] == "file" && len(do) == 2:
 		return ask("GET", "/file?path="+url.QueryEscape(do[1]), nil, 0, text)
 	case do[0] == "machine" && len(do) == 2:

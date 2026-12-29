@@ -82,3 +82,30 @@ func TestLine(t *testing.T) {
 		}
 	}
 }
+
+// The last page after saving the files: nobody may read that all is well when it is not
+func TestSaved(t *testing.T) {
+	for _, c := range []struct {
+		p         progress
+		say, dont string
+	}{
+		{progress{Files: 12, Bytes: 3 << 20, Whole: true}, "Your files are saved|12 files with 3 MB are on|Nothing is missing|take the drive out", "erase"},
+		{progress{Files: 1, Bytes: 3 << 20, Whole: true}, "1 file with 3 MB is on", "erase"},
+		{progress{Files: 12, Bytes: 3 << 20}, "Not everything could be saved|12 files|Something is missing|before you erase", "Your files are saved"},
+		{progress{}, "Nothing could be saved|says why|Do not erase", "Your files are saved|0 files"},
+		{progress{Whole: true}, "There is nothing to save|where I have looked", "erase|Your files are saved"},
+	} {
+		c.p.Folder = "Files from Dell"
+		s := strings.Join(strings.Fields(saved(c.p)), " ")
+		for _, x := range strings.Split(c.say, "|") {
+			if !strings.Contains(s, x) {
+				t.Errorf("%+v: %q is not in %q", c.p, x, s)
+			}
+		}
+		for _, x := range strings.Split(c.dont, "|") {
+			if strings.Contains(s, x) {
+				t.Errorf("%+v: it says %q", c.p, x)
+			}
+		}
+	}
+}

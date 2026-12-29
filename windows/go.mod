@@ -1,3 +1,3 @@
 module bytesos/windows
 
-go 1.25
+go 1.24

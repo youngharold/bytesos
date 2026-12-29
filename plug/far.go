@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"bytesos/outside"
+	"bytesos/windows"
 )
 
 // When the small model of this computer is stuck, a larger one of a company can be
@@ -351,6 +352,38 @@ func theAnswer(name, page string, n, of int) string {
 
 var asTyped = strings.NewReplacer("\u2018", "'", "\u2019", "'", "\u201c", `"`, "\u201d", `"`, "\u2013", "-", "\u2014", "-", "\u2011", "-", "\u2026", "...",
 	"\u2022", "-", "\u00a0", " ", "\u202f", " ", "\u2192", "->", "\u00d7", "x", "\u20ac", "EUR", "\t", " ", "**", "", "`", "")
+
+// checked is a page about the Windows on a disk
+func checked(title, page string, n, of int, last bool, strong string) string {
+	where := ""
+	if of > 1 {
+		where = fmt.Sprintf("Page %d of %d. ", n, of)
+	}
+	switch {
+	case !last:
+		return sheet(title, page, where+"Press Enter to read on. Esc goes back.")
+	case strong != "":
+		return sheet(title, page, where+"Press Enter to go back, and then S to ask "+short(strong)+" about it.")
+	}
+	return sheet(title, page, where+"Press Enter to go back.")
+}
+
+// oneLine is a title that fits, whoever has made it
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(plainText(s)), " ")
+	return s[:min(len(s), 58)]
+}
+
+func mayCopy() string {
+	return sheet("Home wants a copy of your files", "These are the letters, pictures and other files on the disks of this computer, of all people who use it. They go to your home and to nobody else. Nothing on the disks is changed.",
+		"Type yes and press Enter if you want that. Esc says no.")
+}
+
+func copying(bytes int64) string {
+	return sheet("Your files go to your home", amount(bytes)+" are there already. Leave this computer switched on and its cable in.", "Esc stops it.")
+}
+
+func amount(n int64) string { return windows.Amount(n) }
 
 // plainText is an answer without anything that the page of text could not show or
 // would take for an order

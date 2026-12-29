@@ -48,6 +48,9 @@ func control(f *os.File, what, value uintptr) error {
 // again when the job is done, also when it failed.
 func (h *hardware) onDisk(name, id string, do func(d disk, size int64) error) error {
 	if !h.job.TryLock() { // two at once could make two disks with BytesOS
+		if h.saving.Load() { // and whoever saves files may need this very disk
+			return errors.New("the files on its disks are being saved. Wait until that is done")
+		}
 		return errors.New("a disk is being written already")
 	}
 	defer h.job.Unlock()
@@ -400,12 +403,20 @@ func (h *hardware) prove(reached <-chan bool) {
 	if own.Fine == n {
 		wait = 2 * time.Minute
 	}
-	select {
-	case <-reached:
-	case <-time.After(wait):
-		if own.Fine != n {
+	for late, fine := time.After(wait), false; !fine; {
+		select {
+		case <-reached:
+			fine = true
+		case <-late:
+			if fine = own.Fine == n; fine {
+				continue
+			} else if h.busy() { // whoever saves files here now needs this system until that is done
+				late = time.After(time.Second)
+				continue
+			}
 			note("home does not reach this new system, so the one before comes back")
 			leave(syscall.LINUX_REBOOT_CMD_RESTART)
+			return
 		}
 	}
 	err = h.remember(func(o Own) Own { return o.fine(n) })

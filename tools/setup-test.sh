@@ -6,6 +6,10 @@
 #   tools/setup-test.sh old wifi                no cable either: a Wi-Fi is chosen at the keyboard
 #   tools/setup-test.sh old|new ai MODEL.gguf   the stick carries a small AI model as well
 #   tools/setup-test.sh old|new strong          it asks a stronger AI in a pretended internet
+#   tools/setup-test.sh old|new windows         it looks at a Windows that has troubles
+#   tools/setup-test.sh old|new files           home gets a copy of the files on its disk
+#   tools/setup-test.sh old|new|dying usb       they go onto a USB drive, $SHOTS/usb.img if there is one.
+#                                               "dying" has a disk that cannot read some places
 # "small" has so little memory that there is only the page of text. Pictures of its
 # screen go to $SHOTS
 set -eu
@@ -14,6 +18,8 @@ more=(); shots=${SHOTS:-build/shots}; mkdir -p "$shots"; shots=$(cd "$shots" && 
 case "${2:-}" in
 bare) test=invite ;;
 strong) test=strong ;;
+windows) test=check; [ -s build/windows/ill.img ] || tools/windows-test.sh ill ;;
+files | usb) test=save; [ $2 = files ] || test=usb; [ -s build/windows/said ] || tools/windows-test.sh ;;
 wifi) test=air; mkdir -p build/wifi; go=${GOROOT:+$GOROOT/bin/}go
     (cd wifi && GOTOOLCHAIN=local GOPROXY=off GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go" build -tags router -trimpath -ldflags "-s -w" -o ../build/wifi/try ./try) ;;
 ai) test=brain; f=$(mktemp -d "$PWD/build/ai.XXXXXX"); trap 'rm -rf "${f:?}"' EXIT; tools/make-stick.sh - "$f/stick.img" "$3"; more=(-v "$f/stick.img:/m/stick.img:ro" -e IMAGE=/m/stick.img) ;;

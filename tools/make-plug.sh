@@ -26,7 +26,7 @@ want = re.compile(r"""^kernel/(
   drivers/net/phy/(realtek|broadcom|bcm|marvell|smsc|micrel|intel) |
   drivers/net/ethernet/(intel/(e100|e1000|e1000e|igb|igc)/?|realtek/(r8169|8139)|broadcom/(tg3|b44|bnx2)\.|atheros/|marvell/sk|nvidia/|sis/|via/) |
   drivers/platform/x86/(dell/dell-wmi-sysman/|hp/hp-bioscfg/|lenovo/think-lmi|think-lmi|firmware_attributes|wmi) |
-  fs/efivarfs/)""", re.X)
+  fs/(efivarfs/|exfat/|fat/v?fat\.|nls/nls_(cp437|iso8859-1)\.))""", re.X)
 # Wi-Fi chips that need a file of their maker. The files are not ours, so they are
 # not in this repo: only who has unpacked them into build/firmware gets these drivers.
 chips, files = re.compile(r"""^kernel/drivers/net/wireless/(

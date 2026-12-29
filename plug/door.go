@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -31,8 +32,10 @@ import (
 // doorway is how home works on this computer. The way in is the cable to the
 // phone. The first phone that knocks is the one this computer was started from.
 // Both show the same code, and the phone lets home in only after a person has
-// compared the two. What home can do here: read what the kernel knows, and start
-// another BytesOS in the memory. The disks stay locked.
+// compared the two. What home can do here: read what the kernel knows, ask what a
+// Windows on the disk says about itself, get the files on it when somebody here says
+// yes to that, and start another BytesOS in the memory.
+// The disks stay locked.
 type doorway struct {
 	over func() bool            // says that this door is closed for good
 	old  bool                   // of a home that this computer had when it started
@@ -40,9 +43,14 @@ type doorway struct {
 	key  ed25519.PrivateKey
 	root string
 	// next starts another system
-	next func(kernel, system, place string) error
-	seen func() // home was here
-	news func() // there is a code, or it has done its work
+	next    func(kernel, system, place string) error
+	writing func() bool // a disk is being written, so no other system may start now
+	seen    func()      // home was here
+	news    func()      // there is a code, or it has done its work
+	// windows says how the Windows on its disk is
+	windows func(ctx context.Context) (string, error)
+	// files copies what people have on its disks, once somebody there has said yes
+	files func(ctx context.Context, w io.Writer) (began bool, err error)
 	// keep puts a new system on the disk of an installed computer
 	keep func(kernel, system string) (place string, err error)
 	// onDisk opens one disk for one job
@@ -214,6 +222,29 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 			panic(http.ErrAbortHandler)
 		}
 	})
+	mux.HandleFunc("GET /windows", func(w http.ResponseWriter, r *http.Request) {
+		if d.windows == nil {
+			http.NotFound(w, r)
+			return
+		}
+		s, err := d.windows(r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		io.WriteString(w, s)
+	})
+	mux.HandleFunc("GET /files", func(w http.ResponseWriter, r *http.Request) {
+		if d.files == nil {
+			http.NotFound(w, r)
+			return
+		}
+		if began, err := d.files(r.Context(), w); began && err != nil {
+			panic(http.ErrAbortHandler) // home has to see that this was not all
+		} else if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+		}
+	})
 	mux.HandleFunc("GET /file", func(w http.ResponseWriter, r *http.Request) {
 		name := path.Clean("/" + r.URL.Query().Get("path"))
 		// A link may lead anywhere, so the end of it counts
@@ -350,7 +381,12 @@ func readFor(name string, bytes int64, most time.Duration) ([]byte, error) {
 
 // take reads a kernel and a system for it, one behind the other, and starts
 // them only when every byte is the one that home has sent.
+var errBusy = errors.New("a disk is being written")
+
 func (d *doorway) take(r *http.Request) error {
+	if d.writing != nil && d.writing() { // at the end it would be on the disk already, and come with the next start
+		return errBusy
+	}
 	dir, err := os.MkdirTemp(filepath.Join(d.root, "run"), "next")
 	if err != nil {
 		return err
@@ -381,6 +417,9 @@ func (d *doorway) take(r *http.Request) error {
 	if r.URL.Query().Get("keep") != "" {
 		if d.keep == nil {
 			return errors.New("BytesOS is not installed on this computer")
+		}
+		if d.writing != nil && d.writing() { // it began while the new system came
+			return errBusy
 		}
 		if place, err = d.keep(kernel, system); err != nil {
 			return err

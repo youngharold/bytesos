@@ -220,7 +220,7 @@ func (h *hardware) strongHere(f *face, x *far, w *way) error {
 	}
 	name = s.name()
 	w.set(true)
-	_, err := waiting(f, name, func(ctx context.Context) (string, error) { return askFar(ctx, w, s, tryIt) })
+	_, err := waiting(f, name, "I ask "+name+".", func(ctx context.Context) (string, error) { return askFar(ctx, w, s, tryIt) })
 	if errors.Is(err, context.Canceled) {
 		w.set(x.now() != strong{})
 		return nil
@@ -248,7 +248,7 @@ func (h *hardware) strongHere(f *face, x *far, w *way) error {
 }
 
 // waiting shows that something takes a while. Esc ends it.
-func waiting(f *face, name string, do func(ctx context.Context) (string, error)) (string, error) {
+func waiting(f *face, name, what string, do func(ctx context.Context) (string, error)) (string, error) {
 	ctx, stop := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer stop()
 	var over atomic.Bool
@@ -258,14 +258,14 @@ func waiting(f *face, name string, do func(ctx context.Context) (string, error))
 		defer over.Store(true)
 		defer func() { // nothing here may end the first program
 			if r := recover(); r != nil {
-				note("asking %s: %v", name, r)
+				note("waiting for %s: %v", name, r)
 				err = errors.New("something here is broken. The log has more about it")
 			}
 		}()
 		said, err = do(ctx)
 	}()
 	for !over.Load() {
-		if f.ask(sheet("One moment", "I ask "+name+". That can take a minute or two. Esc stops it."), 7*time.Minute, over.Load) == escape {
+		if f.ask(sheet("One moment", what+" That can take a minute or two. Esc stops it."), 7*time.Minute, over.Load) == escape {
 			stop()
 			for !over.Load() {
 				time.Sleep(50 * time.Millisecond)
@@ -296,7 +296,7 @@ func (h *hardware) askHere(f *face, x *far, w *way, facts, first string) error {
 		if text == "" {
 			return nil
 		}
-		said, err := waiting(f, s.name(), func(ctx context.Context) (string, error) { return askFar(ctx, w, s, text) })
+		said, err := waiting(f, s.name(), "I ask "+s.name()+".", func(ctx context.Context) (string, error) { return askFar(ctx, w, s, text) })
 		if errors.Is(err, context.Canceled) {
 			return nil
 		}

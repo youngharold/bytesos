@@ -12,6 +12,7 @@ import (
 
 // Event is one entry in a log of Windows
 type Event struct {
+	No     int64 // each one has a number, and counts one higher than the one before
 	When   time.Time
 	Source string // who wrote it
 	ID     int
@@ -31,8 +32,9 @@ func (e Event) Get(name string) string {
 }
 
 // Events reads a log (.evtx) and gives each entry to on. A log lies in pieces of 64 KB.
-// Broken entries are left out and counted.
-func Events(r io.ReaderAt, size int64, on func(Event)) (broken int, err error) {
+// Broken entries are left out and counted, and so are pieces that cannot be read. After
+// this moment it stops.
+func Events(r io.ReaderAt, size int64, until time.Time, on func(Event)) (broken int, err error) {
 	head := make([]byte, 8)
 	if _, err := r.ReadAt(head, 0); err != nil {
 		return 0, err
@@ -41,9 +43,16 @@ func Events(r io.ReaderAt, size int64, on func(Event)) (broken int, err error) {
 		return 0, fmt.Errorf("%w: no log", errBroken)
 	}
 	b := make(raw, 64<<10)
+	pains := 0
 	for at := int64(4096); at+int64(len(b)) <= size; at += int64(len(b)) {
-		if _, err := r.ReadAt(b, at); err != nil && err != io.EOF {
-			return broken, err
+		if time.Now().After(until) {
+			return broken, errEndless
+		}
+		if n, err := r.ReadAt(b, at); n < len(b) {
+			if broken, pains = broken+1, pains+1; pains > 8 {
+				return broken, err
+			}
+			continue
 		}
 		if string(b[:8]) != "ElfChnk\x00" {
 			continue // not used yet
@@ -71,7 +80,7 @@ func (b raw) chunk(on func(Event)) (broken int) {
 
 func (b raw) event(o, n int) (e Event, err error) {
 	defer sound(&err)
-	e.When = b.when(o + 16)
+	e.No, e.When = b.i64(o+8), b.when(o+16)
 	x := &xml{b: b[:o+n], left: 1 << 18}
 	if err := x.fragment(o+24, nil, false); err != nil {
 		return e, err

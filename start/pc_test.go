@@ -83,13 +83,15 @@ func TestComputerPages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, page := range []string{"home", "first", "meeting", "computer", "code", "off", "busy", "ask", "typing", "answer"} {
-			s := pcScreen(map[string]string{"first": "home", "meeting": "home", "busy": "off", "typing": "ask", "answer": "ask"}[page])
+		for _, page := range []string{"home", "first", "meeting", "computer", "code", "off", "busy", "ask", "typing", "answer", "all"} {
+			s := pcScreen(map[string]string{"first": "home", "meeting": "home", "busy": "off", "typing": "ask", "answer": "ask", "all": "home"}[page])
 			switch page {
 			case "home", "computer", "code", "off", "ask":
 				s = pcScreen(page)
 			case "first":
 				s.pc.look = Look{Name: "Dell Inc. OptiPlex 755", Safe: true}
+			case "all": // everything that a computer from a stick with an AI can offer
+				s.pc.look = Look{Name: "Dell Inc. OptiPlex 755", Done: true, Safe: true, Rows: sampleLook().Rows, Brain: "It needs 600 MB of memory", Wakes: true, Windows: true, Room: true, Air: true, Open: true, Strong: "qwen4-35b at home", Works: []string{"clock"}}
 			case "busy":
 				s.pc.look.Doing = "Samsung HD161HJ"
 			case "typing":
@@ -102,6 +104,9 @@ func TestComputerPages(t *testing.T) {
 			}
 			s.draw(c)
 			for _, p := range s.places {
+				if page == "all" && p.h < 120 && c.h < c.w {
+					t.Errorf("%v: a row of the list has only %d", size, p.h)
+				}
 				if p.w < 100 || p.h < 80 || p.x+p.w > c.w+40 || p.y+p.h > c.h+1 || p.x < 0 || p.y < 0 {
 					t.Errorf("%v %s: a place to press at %v", size, page, p.rect)
 				}

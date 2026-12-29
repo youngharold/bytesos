@@ -349,7 +349,7 @@ func (f *face) orders(ctx context.Context, h *http.Client) {
 			continue
 		}
 		switch o.Do {
-		case "off", "restart", "look", "install", "home", "wifi", "key":
+		case "off", "restart", "look", "install", "home", "wifi", "key", "check", "files":
 			f.keys.add(o.Do[0])
 		case "strong": // with a question that was typed there, or without one
 			if len(o.Body) <= 4*mostAsked {

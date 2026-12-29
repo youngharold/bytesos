@@ -120,6 +120,44 @@ The same plug helps a computer that is broken and is meant to keep its own syste
 
 What it learns about a fault goes into the book of computers as well: the sign, the cause, what helped. Never anything that belongs to the owner.
 
+### Checking a Windows that does not start
+Press `C` at the old computer, or choose "Check its Windows". It reads what that Windows has written down about itself, and says it in plain sentences:
+
+- a disk that has said itself that it will fail soon. That always comes first
+- blue screens: how many, when, what their numbers mean, and where to look first
+- the last 30 days of its log: bad places on a disk, a disk that did not answer, a computer that went off by itself, faults of the processor or the memory, a damaged file system, updates that failed
+- whether the disk is nearly full, wants to be checked, or is only asleep because Windows was not shut down completely
+- which Windows it is, until when it gets updates, and which programs start for everybody
+
+Home can ask for the same: `out/reach windows`. The small AI on the computer knows it too when you ask it something. A stronger one that you have chosen gets it together with your next question, and as always you see all of it before anything leaves the computer.
+
+- **It only reads.** The disk is locked and is opened for reading. The reader is our own, in [windows/](../windows). The driver of the kernel is not used for it: it stopped for ever when it read one of our packed files.
+- **Whatever lies on the disk is a stranger.** So the first program does not read it. A helper does, that belongs to nobody, sees no files, no network and no other program, gets this one part of the disk, and has limits for memory and time. If a damaged disk makes it fall over, the computer goes on.
+- **Damage does not stop it.** What can still be read is told, and what cannot is named. A disk that hardly answers is given up after two minutes, with the advice to save the files first.
+- **Nothing about people.** It opens no documents and no folder of a user, and reads neither names nor passwords. The names of the programs that start for everybody are in the text, so read them before you send it.
+- **What it cannot do:** look into a disk that BitLocker has encrypted (it says so), read the logs of Windows XP, see what only one user has chosen to start, or see changes that Windows had not yet written to the registry itself when it stopped. It repairs nothing yet.
+
+### Saving the files first
+When a disk is dying, or before you erase one, get what people have on it. There are two ways, and both need no Windows that starts.
+
+**Onto a USB drive.** Press `F` at the old computer, or choose "Save its files", and put in a drive with exFAT or FAT32, as most sticks have. It says which drive it has found, and begins when you type yes. The files go into a new folder there, and what is on the drive already stays. At the end it reads everything again and compares it. Only when all of it is the same does it write the last file and say that you can take the drive out. This page stays until somebody has pressed a key, and it says clearly when something is missing.
+
+**To your home,** over the network:
+
+```
+out/reach save pictures-of-dad       # into a new folder. Somebody at that computer has to say yes
+```
+
+- **Each time somebody types yes at that computer.** Letters and pictures are private, so no earlier permission counts for it, and Esc stops it at any moment.
+- **The important things first:** desktop, documents, pictures, videos, music and downloads of everybody who uses the computer, then what they share, and then everything else that does not belong to Windows or its programs. An older Windows that was moved to `Windows.old` counts too, and so does what a check of the disk has rescued (`found.000`).
+- **Letters** of Outlook, Windows Mail and Thunderbird come along from their usual places. Passwords, programs, settings and the trash do not.
+- **A place that cannot be read does not stop it.** Not even when it is the very first sector, without which Windows cannot open the disk any more: Windows keeps a spare one at the end. 64 KB around it are empty in the copy, and the file goes on after that. No bad place is asked for twice, and two minutes of waiting are enough for one file, because a dying disk may not have many hours left.
+- **The last file says what is missing.** "About this copy.txt" names each file that could not be copied, and why: Windows has encrypted it, it was only online, or the disk is damaged. It also names the parts of the disks that nobody could read. As long as the copy is not complete, "This copy is not complete.txt" lies beside the files instead, also when the power went off in the middle.
+- **Nothing on the disks of the computer is changed,** and nobody can put BytesOS onto one of them until the copy has ended. While it writes to the USB drive, this drive is the only one that is not locked. The part that writes sees nothing but the drive, and the part that reads sees nothing but the disks.
+- **What it cannot do yet:** go on where a broken copy has stopped, write to a drive that is formatted with NTFS, or put a file of 4 GB or more onto FAT32. Such a file is named in the last file, and exFAT has no such limit. A folder with too many names for FAT32 goes on in a second one beside it, like `Photos (2)`.
+
+`tools/windows-test.sh` compares the reader with two others that we have not written: the driver of the kernel and the one of GRUB. `tools/setup-test.sh old windows` checks a pretended Windows with troubles on a virtual computer, `tools/setup-test.sh old files` copies its files to a home, and `tools/setup-test.sh old usb` puts them onto a USB drive. **No real Windows has been read yet.**
+
 ## While Windows is running
 **State, December 28, 2026: planned.** Often the computer starts, and only something in it is wrong. Then nobody wants to restart it. You visit your family, plug the phone in, and tell the phone what is wrong.
 

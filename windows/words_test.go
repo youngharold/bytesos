@@ -3,14 +3,16 @@ package windows
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-// hive builds a registry the way its format is described. Real ones are read by
-// TestReal, if somebody has put them there.
+// hive builds a registry the way its format is described. No real one has been read yet.
 type hive struct{ b []byte }
 
 func (h *hive) add(c []byte) uint32 {
@@ -112,8 +114,9 @@ func software() folder {
 		many.keys = append(many.keys, folder{name: fmt.Sprintf("Key%03d", i)})
 	}
 	return folder{name: "ROOT", keys: []folder{many, {name: "Microsoft", keys: []folder{
-		{name: "Windows", keys: []folder{{name: "CurrentVersion", keys: []folder{{name: "Run", values: []Value{words("Updater", `C:\x.exe`), words("Tray\x07\x1b[2J", "y")}}}}}},
-		{name: "Windows NT", keys: []folder{{name: "CurrentVersion", values: []Value{words("ProductName", "Windows 10 Pro"), words("CurrentBuildNumber", "22631"), words("DisplayVersion", "23H2"),
+		{name: "Windows", keys: []folder{{name: "CurrentVersion", keys: []folder{{name: "Run", values: []Value{words("Updater", `C:\x.exe`), words("Tray\x07\x1b[2J", "y"), words("Old Helper", "z"), words(`C:\Users\Ann\x.exe`, "z")}},
+			{name: "Explorer", keys: []folder{{name: "StartupApproved", keys: []folder{{name: "Run", values: []Value{{"Updater", 3, []byte{2, 0, 0, 0}}, {"Old Helper", 3, []byte{3, 0, 0, 0}}}}}}}}}}}},
+		{name: "Windows NT", keys: []folder{{name: "CurrentVersion", values: []Value{words("ProductName", "Windows 10 Pro"), words("EditionID", "Professional"), words("CurrentBuildNumber", "22631"), words("DisplayVersion", "23H2"),
 			number32("UBR", 4602), number32("InstallDate", 1700000000), {"Large", 3, bytes.Repeat([]byte("0123456789"), 5000)}, {"Eight", 11, le.AppendUint64(nil, 1<<40)}}}}},
 	}}}}
 }
@@ -148,6 +151,21 @@ func TestHive(t *testing.T) {
 	}
 	if _, err := h.Key(`Microsoft\Nobody`); err == nil {
 		t.Error("it found something that is not there")
+	}
+	// A neighbour with a wrong length: that one is lost, and the others are not
+	i := bytes.Index(b, []byte("Windows\x00")) // its name stands 76 bytes behind its beginning
+	for i >= 80 && string(b[i-76:i-74]) != "nk" {
+		i += 1 + bytes.Index(b[i+1:], []byte("Windows"))
+	}
+	le.PutUint32(b[i-80:], 0x80000000)
+	if h, err = OpenHive(bytes.NewReader(b), int64(len(b))); err != nil {
+		t.Fatal(err)
+	}
+	if k, err := h.Key(`Microsoft\Windows NT\CurrentVersion`); err != nil || k.Text("ProductName") != "Windows 10 Pro" {
+		t.Error("a damaged neighbour:", err)
+	}
+	if _, err := h.Key(`Microsoft\Windows\CurrentVersion`); err == nil {
+		t.Error("it reads the damaged one")
 	}
 }
 
@@ -253,7 +271,7 @@ func TestEvents(t *testing.T) {
 	day := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	b := logFile(entry{day, "Microsoft-Windows-WER-SystemErrorReporting", 1001, []string{"0x0000009f (0x0000000000000003, 0xffff)", `C:\Windows\MEMORY.DMP`}}, entry{day.Add(time.Hour), "disk", 7, []string{`\Device\Harddisk0\DR0`}}, entry{day.Add(2 * time.Hour), "disk", 7, nil})
 	var all []Event
-	broken, err := Events(bytes.NewReader(b), int64(len(b)), func(e Event) { all = append(all, e) })
+	broken, err := Events(bytes.NewReader(b), int64(len(b)), time.Now().Add(time.Minute), func(e Event) { all = append(all, e) })
 	if err != nil || broken != 0 || len(all) != 3 {
 		t.Fatal(broken, err, all)
 	}
@@ -310,6 +328,151 @@ func FuzzEvents(f *testing.F) {
 		}
 		b := bytes.Clone(whole)
 		copy(b[at:], with)
-		quick(t, func() { Events(bytes.NewReader(b), int64(len(b)), func(Event) {}) })
+		quick(t, func() { Events(bytes.NewReader(b), int64(len(b)), time.Now().Add(time.Minute), func(Event) {}) })
 	})
+}
+
+// ill is a Windows with some troubles, in files as they lie on its disk
+func ill() map[string][]byte {
+	day := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	dump := make([]byte, 8192)
+	copy(dump, "PAGEDU64")
+	le.PutUint32(dump[0x38:], 0x124)
+	log := []entry{{day.AddDate(0, -3, 0), "disk", 7, nil}, {day, "Microsoft-Windows-WER-SystemErrorReporting", 1001, []string{"0x0000009f (0x03, 0xff)", "x"}}}
+	for i := range 14 {
+		log = append(log, entry{day.Add(time.Duration(i) * time.Hour), "disk", 153, []string{`\Device\Harddisk0\DR0`}})
+	}
+	log = append(log, entry{day.Add(15 * time.Hour), "EventLog", 6008, nil}, entry{day.Add(16 * time.Hour), "Somebody", 6008, nil})
+	return map[string][]byte{"Windows/System32/config/SOFTWARE": registry(software()), "Windows/System32/winevt/Logs/System.evtx": logFile(log...), "hiberfil.sys": append([]byte("HIBR"), make([]byte, 4092)...), "Windows/Minidump/120126-1.dmp": dump, "Windows/Minidump/notes.txt": []byte("x")}
+}
+
+func TestIll(t *testing.T) {
+	if to := os.Getenv("ILL"); to != "" { // for tools/windows-test.sh
+		for name, b := range ill() {
+			os.MkdirAll(filepath.Dir(filepath.Join(to, name)), 0o755)
+			if err := os.WriteFile(filepath.Join(to, name), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	from := os.Getenv("ILLDISK")
+	if from == "" {
+		t.Skip("tools/windows-test.sh runs this one")
+	}
+	f, err := os.Open(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := f.Stat()
+	d, err := Open(f, s.Size())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Look(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := r.Title() + "\n" + strings.Join(r.Words(time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)), "\n")
+	t.Log(all)
+	for _, want := range []string{"Windows 11 Pro 23H2, build 22631.4602", "a blue screen 2 times", "WHEA_UNCORRECTABLE_ERROR", "Before that: 0x9F, DRIVER_POWER_STATE_FAILURE (December 1, 2026).", "until December 2, 2026", "a disk had to be asked again (14 times)", "until December 2, 2026: a disk had", "without being switched off (once)", `for everybody who uses it: "Updater", "Tray[2J". Those`, "put to sleep", "This version of it was installed on November 14, 2023", "This version got its last update on November 11, 2025"} {
+		if !strings.Contains(all, want) {
+			t.Error("it does not say:", want)
+		}
+	}
+	if len(r.Unread) > 0 {
+		t.Error(r.Unread)
+	}
+
+	// The same disk with wounds. What can still be read counts, and nothing is said that is not true
+	b, err := io.ReadAll(io.NewSectionReader(f, 0, s.Size()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	place := d.mft.runs[0].at*d.cluster + 6*int64(d.record) // the list of what is free
+	for o := place + int64(raw(b).u16(int(place)+0x14)); raw(b).u32(int(o)) != 0xffffffff; o += raw(b).u32(int(o) + 4) {
+		if raw(b).u32(int(o)) == 0x80 {
+			le.PutUint16(b[o+32:], 0xfff0)
+		}
+	}
+	look := func() (Report, error) {
+		d, err := Open(bytes.NewReader(b), int64(len(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Look(d)
+	}
+	r, err = look()
+	if all := strings.Join(r.Words(time.Now()), "\n"); err != nil || r.Free != -1 || len(r.Unread) != 1 || r.Stops != 2 || strings.Contains(all, "free.") || !strings.Contains(all, "how much is free") {
+		t.Error("one damaged record:", err, all)
+	}
+}
+
+func TestLog(t *testing.T) {
+	day := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	disk := entry{day, "disk", 153, nil}
+	said := func(log []byte, r io.ReaderAt) (Report, error) {
+		if r == nil {
+			r = bytes.NewReader(log)
+		}
+		var is Report
+		err := is.entries(r, int64(len(log)))
+		return is, err
+	}
+	// A clock that was wrong once hides nothing
+	r, err := said(logFile(disk, disk, entry{day.AddDate(5, 0, 0), "Somebody", 1, nil}, disk), nil)
+	if err != nil || !r.Newest.Equal(day) || len(r.Troubles) != 1 || r.Troubles[0].Times != 3 {
+		t.Error("the clock:", r, err)
+	}
+	// The worst comes first, however often something else was
+	r, _ = said(logFile(disk, disk, entry{day, "Service Control Manager", 7031, nil}, entry{day, "disk", 52, nil}, entry{day, "stornvme", 129, nil}), nil)
+	if w := strings.Join(r.Words(day), "\n"); len(r.Troubles) != 4 || !strings.HasPrefix(w, "A disk has said itself that it will fail soon") || !strings.Contains(w, "started again (once), a disk had to be asked again (2 times), a service") {
+		t.Error("the order:", w)
+	}
+	// A piece that cannot be read does not take the others with it
+	two := append(logFile(disk, disk), logFile(disk)[4096:]...)
+	two = append(two, logFile(disk)[4096:]...)
+	r, err = said(two, hurt{bytes.NewReader(two), 4096 + 65536 + 100, 4096 + 65536 + 101})
+	if err == nil || len(r.Troubles) != 1 || r.Troubles[0].Times != 3 {
+		t.Error("a place that cannot be read:", r, err)
+	}
+	// All blue screens count, also those of the same kind one after the other
+	var many []entry
+	for i := range 30 {
+		many = append(many, entry{day.Add(time.Duration(i) * 5 * time.Minute), "BugCheck", 1001, []string{"0x000000d1 (0x0)"}})
+	}
+	r, _ = said(logFile(many...), nil)
+	if len(r.Crashes) != 30 {
+		t.Error(len(r.Crashes), "blue screens")
+	}
+	r.crash(day.Add(time.Minute), 0xd1, byDump)
+	r.crash(day.Add(2*time.Hour), 0xd1, byDump)
+	if len(r.Crashes) != 30 {
+		t.Error("the same one counts twice")
+	}
+}
+
+func TestUntil(t *testing.T) {
+	for _, c := range [][4]string{{"Windows 10 Home", "1809", "Core", "2020-11-10"}, {"Windows 10 Enterprise", "1809", "Enterprise", "2021-05-11"}, {"Windows 10 Enterprise LTSC 2021", "21H2", "EnterpriseS", ""}, {"Windows 11 Pro N", "24H2", "ProfessionalN", "2026-10-13"},
+		{"Windows 11 Education", "24H2", "Education", "2027-10-12"}, {"Windows 11 Pro", "31H2", "Professional", ""}, {"Windows 7 Home Premium", "Service Pack 1", "HomePremium", "2020-01-14"}, {"Windows XP", "Service Pack 3", "", "2014-04-08"},
+		{"Windows Server 2019 Standard", "1809", "ServerStandard", ""}, {"Windows", "", "", ""}, {"Windows 8.1 Pro", "", "Professional", "2023-01-10"}} {
+		got := ""
+		if d := until(c[0], c[1], c[2]); !d.IsZero() {
+			got = d.Format(time.DateOnly)
+		}
+		if got != c[3] {
+			t.Errorf("%v: %q", c, got)
+		}
+	}
+	for name, is := range map[string]string{"OneDrive": "OneDrive", `C:\Users\Ann\x`: "", "ann@example.org": "", "Good \x1b[2JTool\n": "Good [2JTool", strings.Repeat("x", 50): strings.Repeat("x", 40)} {
+		if program(name) != is {
+			t.Errorf("%q: %q", name, program(name))
+		}
+	}
+	r := Report{Name: "Windows 10 Pro 22H2", Supported: until("Windows 10 Pro", "22H2", "Professional"), Longer: true, Free: -1}
+	if w := strings.Join(r.Words(time.Now()), "\n"); !strings.Contains(w, "signed up for longer support") {
+		t.Error(w)
+	}
+	if w := strings.Join(r.Words(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)), "\n"); w != "It gets updates until October 14, 2025." {
+		t.Error(w)
+	}
 }

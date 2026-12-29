@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,6 +55,10 @@ func main() {
 			wayMain()
 		case onAsk:
 			farMain()
+		case onDisk:
+			diskMain()
+		case onPut:
+			putMain()
 		}
 	}
 	if os.Getpid() != 1 {
@@ -73,6 +79,7 @@ func main() {
 		os.MkdirAll(m[1], 0o755)
 		syscall.Mount(m[0], m[1], m[2], syscall.MS_NOSUID|syscall.MS_NOEXEC, "")
 	}
+	go tellLog()
 	syscall.Reboot(syscall.LINUX_REBOOT_CMD_CAD_OFF) // Ctrl+Alt+Del comes to us
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT)
@@ -125,8 +132,8 @@ func main() {
 	}
 	h.redraw = fresh
 	next := func(kernel, system, place string) error {
-		if h.doing() != "" { // half a system on a disk helps nobody
-			return errors.New("a disk is being written")
+		if h.busy() {
+			return errBusy
 		}
 		guest := ""
 		if k := h.guestNow(); k != nil {
@@ -134,13 +141,18 @@ func main() {
 		}
 		return startNext(kernel, system, place, guest)
 	}
-	d = &doorway{root: "/", next: next, news: fresh, onDisk: h.onDisk, made: func(o Own, here bool) {
+	d = &doorway{root: "/", next: next, writing: h.busy, news: fresh, onDisk: h.onDisk, made: func(o Own, here bool) {
 		h.made.Store(&o.Key)
 		h.home.Store(&o.Key)
 		if here { // whoever sits here has the say at once, and nobody from afar has had a door in this start
 			h.key.Store(&o.Key)
 		}
 	}}
+	d.windows = func(ctx context.Context) (string, error) {
+		all, err := h.inside(ctx)
+		return wordsOf(all), err
+	}
+	d.files = func(ctx context.Context, w io.Writer) (bool, error) { return h.files(ctx, f, w) }
 	d.takeOver()
 	air := newAir()
 	if err := air.bring("/wifi.next"); err != nil {
@@ -149,6 +161,7 @@ func main() {
 	go air.run(h.load, h.again)
 	h.far, h.way = &far{}, newWay()
 	h.facts.Store(new(string))
+	h.found.Store(new(string))
 	if err := h.far.bring("/far.next"); err != nil {
 		note("the stronger AI of the system before: %v", err)
 	}
@@ -307,6 +320,11 @@ func main() {
 			}
 		}
 		r.Strong = h.far.now().name()
+		r.Windows = slices.ContainsFunc(r.Disks, func(d Disk) bool { return strings.Contains(d.Contents, "Windows") })
+		if !r.Windows { // it is gone, or BytesOS is there now
+			h.found.Store(new(string))
+		}
+		r.Found = *h.found.Load()
 		if o := h.did.Load(); o != nil {
 			r.Changed = *o
 		}
@@ -375,11 +393,11 @@ func main() {
 		for {
 			select {
 			case <-stop:
-				if h.doing() == "" {
+				if !h.busy() {
 					leave(syscall.LINUX_REBOOT_CMD_RESTART)
 				}
 			case k := <-keys.c:
-				if h.doing() != "" { // half a system on a disk helps nobody
+				if h.busy() {
 					continue
 				}
 				switch k {
@@ -394,8 +412,8 @@ func main() {
 					if r.Wakes {
 						go h.wake(shop, false)
 					}
-				case 'i', 'h', 'w', 'k', 's':
-					if k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air || k == 'k' || k == 's' && r.Strong != "" {
+				case 'i', 'h', 'w', 'k', 's', 'c', 'f':
+					if k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air || k == 'k' || k == 's' && r.Strong != "" || (k == 'c' || k == 'f') && r.Windows {
 						facts := factsOf(lookOf(r, true, met.Load(), code(), ""))
 						h.facts.Store(&facts)
 						h.setUp(k, f, d)
@@ -573,13 +591,45 @@ func leave(how int) {
 
 // tell sends the report to a serial port when the start line asks for it
 func tell(b []byte) {
+	if f := listener(); f != nil {
+		f.Write(append([]byte("\r\nREPORT "), b...))
+		f.Close()
+	}
+}
+
+func listener() *os.File {
 	for _, w := range strings.Fields(text("/proc/cmdline")) {
 		if p, ok := strings.CutPrefix(w, "plug.report="); ok {
 			if f, err := os.OpenFile("/dev/"+filepath.Base(p), os.O_WRONLY|syscall.O_NOCTTY, 0); err == nil {
-				f.Write(append([]byte("\r\nREPORT "), b...))
-				f.Close()
+				return f
 			}
 		}
+	}
+	return nil
+}
+
+// tellLog sends the log there too, so that the tests see each complaint of the kernel
+func tellLog() {
+	f := listener()
+	if f == nil {
+		return
+	}
+	k, err := os.Open("/dev/kmsg")
+	if err != nil {
+		return
+	}
+	for b := make([]byte, 8<<10); ; {
+		n, err := k.Read(b) // one message at a time
+		if err != nil {     // some were lost, or there is no log
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		how, s, _ := strings.Cut(string(b[:n]), ";")
+		if n, err := strconv.Atoi(strings.SplitN(how, ",", 2)[0]); err != nil || n&7 > 5 { // everyday words
+			continue
+		}
+		s, _, _ = strings.Cut(s, "\n")
+		f.WriteString("LOG " + s + "\r\n")
 	}
 }
 
@@ -609,37 +659,41 @@ func readKeys(f *os.File, out func([]byte)) {
 
 // hardware loads the drivers for what is there and locks every disk that shows up
 type hardware struct {
-	x        index
-	base     string
-	mu       sync.Mutex
-	loading  sync.Mutex // a driver may need one that is still on its way in
-	tried    map[string]bool
-	last     time.Time // when something new was seen
-	changed  chan bool
-	quiet    bool
-	opened   atomic.Pointer[string] // the one disk that may be written now
-	did      atomic.Pointer[string] // the last one that was
-	key      atomic.Pointer[string] // of the installation that was there when this computer started
-	home     atomic.Pointer[string] // of the one that is there now
-	led      atomic.Bool            // the phone or a stick started this computer
-	made     atomic.Pointer[string] // of the one that was made since this computer started
-	shelved  atomic.Pointer[string] // of the one whose disk can keep jobs
-	job      sync.Mutex             // one disk at a time gets BytesOS
-	woken    atomic.Pointer[work]   // the AI that came with the stick in this start
-	stick    sync.Mutex             // one at a time opens the drive that started this computer
-	brain    brain
-	cores    int
-	memoryMB int
-	writing  sync.Mutex
-	unlocked atomic.Pointer[string]            // while its first bytes to its last are written
-	locks    sync.Mutex                        // one locks or unlocks at a time
-	setting  atomic.Bool                       // somebody sets something up at the screen
-	guest    atomic.Pointer[ed25519.PublicKey] // see guestNow
-	window   atomic.Pointer[doorway]           // for a new home, see letIn
-	redraw   func()
-	far      *far                   // the stronger AI that it may ask
-	way      *way                   // into the internet, for that one
-	facts    atomic.Pointer[string] // about this computer, for whoever is asked
+	x         index
+	base      string
+	mu        sync.Mutex
+	loading   sync.Mutex // a driver may need one that is still on its way in
+	tried     map[string]bool
+	last      time.Time // when something new was seen
+	changed   chan bool
+	quiet     bool
+	opened    atomic.Pointer[string] // the one disk that may be written now
+	did       atomic.Pointer[string] // the last one that was
+	key       atomic.Pointer[string] // of the installation that was there when this computer started
+	home      atomic.Pointer[string] // of the one that is there now
+	led       atomic.Bool            // the phone or a stick started this computer
+	made      atomic.Pointer[string] // of the one that was made since this computer started
+	shelved   atomic.Pointer[string] // of the one whose disk can keep jobs
+	job       sync.Mutex             // one disk at a time gets BytesOS, and none while its files are being saved
+	saving    atomic.Bool            // that is what happens now
+	stickOpen atomic.Pointer[string] // the USB drive that they go to. It is not locked
+	woken     atomic.Pointer[work]   // the AI that came with the stick in this start
+	stick     sync.Mutex             // one at a time opens the drive that started this computer
+	brain     brain
+	cores     int
+	memoryMB  int
+	writing   sync.Mutex
+	unlocked  atomic.Pointer[string]            // while its first bytes to its last are written
+	locks     sync.Mutex                        // one locks or unlocks at a time
+	setting   atomic.Bool                       // somebody sets something up at the screen
+	guest     atomic.Pointer[ed25519.PublicKey] // see guestNow
+	window    atomic.Pointer[doorway]           // for a new home, see letIn
+	redraw    func()
+	far       *far                   // the stronger AI that it may ask
+	way       *way                   // into the internet, for that one
+	facts     atomic.Pointer[string] // about this computer, for whoever is asked
+	found     atomic.Pointer[string] // about the Windows on its disk, once somebody wanted to know
+	looks     atomic.Int32           // whoever reads there now
 }
 
 func newHardware() *hardware {
@@ -823,7 +877,8 @@ func (h *hardware) lock() {
 	defer h.locks.Unlock()
 	all, _ := os.ReadDir("/sys/block")
 	for _, e := range all {
-		if o := h.unlocked.Load(); o != nil && *o == e.Name() || text("/sys/block", e.Name(), "ro") == "1" {
+		open := func(p *atomic.Pointer[string]) bool { o := p.Load(); return o != nil && *o == e.Name() }
+		if open(&h.unlocked) || open(&h.stickOpen) || text("/sys/block", e.Name(), "ro") == "1" {
 			continue
 		}
 		if f, err := os.Open("/dev/" + e.Name()); err == nil {
@@ -845,7 +900,7 @@ func (h *hardware) refuse() error {
 	all, _ := os.ReadDir("/sys/block")
 	for _, e := range all {
 		n := e.Name()
-		if !isDisk("/sys", n) {
+		if o := h.stickOpen.Load(); !isDisk("/sys", n) || o != nil && *o == n {
 			continue
 		}
 		parts, _ := filepath.Glob("/sys/block/" + n + "/" + n + "*")
@@ -877,8 +932,8 @@ func locked(dev string, prove bool) error {
 	}
 	if prove {
 		b := make([]byte, 512)
-		if _, err := f.ReadAt(b, 0); err != nil {
-			return err
+		if _, err := f.ReadAt(b, 0); err != nil { // a dead sector. The kernel has said already that it is locked
+			return nil
 		}
 		if _, err := f.WriteAt(b, 0); !errors.Is(err, fs.ErrPermission) {
 			return fmt.Errorf("%s: writing gave %v", dev, err)

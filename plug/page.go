@@ -180,7 +180,7 @@ type presses struct {
 }
 
 func (p *presses) add(k byte) {
-	const all = "aswkhilro" // of two keys the later one here counts
+	const all = "ascfwkhilro" // of two keys the later one here counts
 	if k |= 0x20; strings.IndexByte(all, k) < 0 {
 		return
 	}
@@ -216,7 +216,9 @@ type screenful struct {
 	Brain string      `json:"brain"`
 	Wakes bool        `json:"wakes"`
 
-	Strong string `json:"strong"`
+	Strong  string `json:"strong"`
+	Windows bool   `json:"windows"`
+	Found   string `json:"found"`
 }
 
 func lookOf(r Report, done, met bool, code, doing string) screenful {
@@ -224,7 +226,7 @@ func lookOf(r Report, done, met bool, code, doing string) screenful {
 		return screenful{}
 	}
 	l := screenful{Name: called(r), Done: true, Rows: rows(r), Notes: remarks(r, met, code, doing), Code: code, Who: "home", Doing: doing,
-		Works: r.Works, Asks: r.Asks, Own: r.Own != "" && !r.Alone || r.In, Safe: r.Locked || r.Writing, Room: r.Room, Open: r.Open, Air: r.Air, Brain: r.Brain, Wakes: r.Wakes, Strong: r.Strong}
+		Works: r.Works, Asks: r.Asks, Own: r.Own != "" && !r.Alone || r.In, Safe: r.Locked || r.Writing, Room: r.Room, Open: r.Open, Air: r.Air, Brain: r.Brain, Wakes: r.Wakes, Strong: r.Strong, Windows: r.Windows, Found: r.Found}
 	if met {
 		l.Who = "phone"
 	}
@@ -268,7 +270,14 @@ func page(r Report, done, met bool, code, doing string) string {
 			fmt.Fprintf(&b, "  %s\n", m.Text)
 		}
 	}
-	b.WriteString("\n  O  switch off     R  restart     L  look again\n")
+	b.WriteString("\n  O  switch off     R  restart     L  look again")
+	if r.Windows {
+		b.WriteString("     C  check its Windows")
+	}
+	b.WriteString("\n")
+	if r.Windows {
+		b.WriteString("  F  save its files onto a USB drive\n")
+	}
 	var more []string
 	if r.Room {
 		more = append(more, "I  install BytesOS on a disk")

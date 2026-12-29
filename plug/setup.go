@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"bytesos/wifi"
+	"bytesos/windows"
 )
 
 const wide = 60 // letters in a line of a question, see letters.go
@@ -255,4 +256,60 @@ func sentence(s string) string {
 		return s
 	}
 	return s + "."
+}
+
+// The pages for a copy onto a USB drive, see usb_linux.go
+func noDrive(others []string) string {
+	s := "I see no USB drive that I can write to. Put one in that is formatted with exFAT or FAT32. Most sticks are."
+	if len(others) > 0 {
+		s = "This one I cannot write to: " + strings.Join(others, "; ") + ". Take one that is formatted with exFAT or FAT32, as most sticks are."
+	}
+	return sheet("On which USB drive should the files go?", s, "Press Enter when it is in. Esc goes back.")
+}
+
+func whichTarget(names []string) string {
+	l := []string{}
+	for i, n := range names {
+		l = append(l, fmt.Sprintf("%d   %s", i+1, n))
+	}
+	return sheet("On which USB drive should the files go?", strings.Join(l, "\n"), "Type its number and press Enter. Esc goes back.")
+}
+
+func maySave(is string) string {
+	return sheet("Save the files on this USB drive?", is, "The letters, pictures and other files of all people who use this computer go into a new folder on it. What is on the drive already stays, and nothing on the disks of this computer is changed. "+
+		"Whoever has the drive can read the files.", "Type yes and press Enter to do it. Esc goes back.")
+}
+
+func saving(p progress) string {
+	if p.Again {
+		return sheet("Is everything right?", fmt.Sprintf("All files are on the drive. Now I read them again, to see that they are the same. %s so far. Leave the drive in.", amount(p.Bytes)), "Esc stops it.")
+	}
+	return sheet("The files go to the drive", fmt.Sprintf("%s, %s so far. Leave the drive in and this computer switched on.", many(p.Files, "file", "files"), amount(p.Bytes)), "Esc stops it.")
+}
+
+// saved is the last page. Nobody may read there that all is well when it is not.
+func saved(p progress) string {
+	const bye = "You can take the drive out now. Press Enter to go on."
+	about := fmt.Sprintf("The file %q in the folder %q", windows.About, p.Folder)
+	there := fmt.Sprintf("%s with %s on the drive now, in the folder %q. I have read them again, and they are the same.", many(p.Files, "file", "files"), amount(p.Bytes)+map[bool]string{true: " is", false: " are"}[p.Files == 1], p.Folder)
+	switch {
+	case p.Files == 0 && p.Whole:
+		return sheet("There is nothing to save", "The people who use this computer have no files on its disk. "+about+" says where I have looked.", bye)
+	case p.Files == 0:
+		return sheet("Nothing could be saved", "Not one file could be read. "+about+" says why. Do not erase anything here.", bye)
+	case !p.Whole:
+		return sheet("Not everything could be saved", there, "Something is missing. "+about+" says what, and why. Read it before you erase anything here.", bye)
+	}
+	return sheet("Your files are saved", there, "Nothing is missing.", bye)
+}
+
+// progress is what the helper that writes says about its work
+type progress struct {
+	Files  int    `json:"files"`
+	Bytes  int64  `json:"bytes"`
+	Again  bool   `json:"again"` // it reads everything once more
+	Whole  bool   `json:"whole"` // nothing at all is missing
+	Folder string `json:"folder"`
+	Done   bool   `json:"done"`
+	Error  string `json:"error"`
 }

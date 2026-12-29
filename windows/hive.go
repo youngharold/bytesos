@@ -45,10 +45,14 @@ func (h *Hive) cell(at int64) (raw, error) {
 		return nil, err
 	}
 	size := -int64(int32(b.u32(0))) // one in use counts below zero
+	wrong := size < 8 || size > 1<<20 || at+4096+size > h.size
+	if wrong {
+		size = 0
+	}
 	if h.left -= max(size, 256); h.left < 0 {
 		return nil, errEndless
 	}
-	if size < 8 || size > 1<<20 || at+4096+size > h.size {
+	if wrong {
 		return nil, errBroken
 	}
 	if size <= int64(n) {

@@ -16,6 +16,8 @@ import (
 	"unsafe"
 )
 
+const manyNames = 3400
+
 func must(err error) {
 	if err != nil {
 		fmt.Println("FAIL", err)
@@ -39,6 +41,10 @@ func main() {
 	}
 	must(syscall.Mount("/dev/vda", "/d", "ntfs3", 0, ""))
 	fmt.Println("STEP mounted")
+	if _, err := os.Stat("/files"); err == nil { // only these, then it is over
+		must(os.CopyFS("/d", os.DirFS("/files")))
+		end()
+	}
 	r := rand.New(rand.NewSource(1))
 	noise := func(n int) []byte { b := make([]byte, n); r.Read(b); return b }
 	words := func(n int) []byte {
@@ -54,6 +60,16 @@ func main() {
 	}
 	for _, n := range []int{0, 1, 600, 900, 4095, 4096, 4097, 70000} {
 		put(fmt.Sprintf("Windows/System32/config/Size%d", n), noise(n))
+	}
+	// What belongs to people. What must stay behind has "leave" in its name, or lies in Windows
+	for _, n := range []string{"Users/Zoë/AppData/Roaming/Thunderbird/Profiles/ab.default/Mail/Local Folders/Inbox", "Users/Zoë/AppData/Local/Microsoft/Outlook/zoe.ost", "Users/Zoë/AppData/Local/Microsoft/leave.dat",
+		"Users/Zoë/AppData/Roaming/Thunderbird/Profiles/ab.default/leave.json", "Users/Default/leave.txt", "Users/a list.txt", "Program Files/Word/leave.exe", "ProgramData/leave.dat", "$WINDOWS.~BT/leave.bin", "$Recycle.Bin/leave.txt",
+		"$Money.xls", "Windows.old/Users/Ann/letter.txt", "Windows.old/Windows/leave.dll", "found.000/dir0000.chk/rescued.doc", "About this copy.TXT",
+		"Documents and Settings/All Users/Documents/family.doc", "Documents and Settings/All Users/Application Data/leave.dat", "Documents and Settings/Default User/leave.txt"} {
+		put(n, words(300+len(n)))
+	}
+	for i := range manyNames { // more than a folder on FAT32 can take, because the names are long
+		put(fmt.Sprintf("Users/Zoë/Many/%04d %s", i, strings.Repeat("x", 235)), words(100+i%50))
 	}
 	put("Users/Zoë/Straße "+strings.Repeat("ü", 200)+".txt", words(5000))
 	for i := range 3000 {
@@ -122,6 +138,10 @@ func main() {
 	var s syscall.Statfs_t
 	must(syscall.Statfs("/d", &s))
 	fmt.Println("FREE", int64(s.Bfree)*s.Bsize)
+	end()
+}
+
+func end() {
 	must(syscall.Unmount("/d", 0))
 	fmt.Println("DONE")
 	syscall.Sync()

@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"bytesos/door"
@@ -41,8 +42,9 @@ type Way struct {
 	talks    int          // about the code, since a person began
 	inside   *http.Client // to that computer, while the door is open
 	stop     func()
-	wish     *Wish // what home asks now
-	allowed  *Wish // what a person has said yes to, once
+	copies   atomic.Int32 // of files that go through it now
+	wish     *Wish        // what home asks now
+	allowed  *Wish        // what a person has said yes to, once
 	until    time.Time
 
 	book sync.Mutex // one line of the record after the other
@@ -60,6 +62,7 @@ type Wish struct {
 var through = map[string]string{
 	"GET /hello": "", "GET /report": "read the report", "GET /log": "read what the kernel says",
 	"GET /file": "read", "GET /machine": "read what the kernel knows",
+	"GET /windows": "checks the Windows on its disk", "GET /files": "wants a copy of the files on its disks",
 	"PUT /system": "starts another BytesOS in its memory", "POST /wish": "asks",
 	"PUT /disk": "puts BytesOS on its disk",
 	"GET /wifi": "asks about its Wi-Fi", "PUT /wifi": "gives it a Wi-Fi", "DELETE /wifi": "takes its Wi-Fi away",
@@ -323,6 +326,10 @@ func (w *Way) open(listen, who string) error {
 			if r.Request.Method != http.MethodGet {
 				w.note("home " + through[r.Request.Method+" "+r.Request.URL.Path] + ": " + r.Status)
 			}
+			if r.Request.URL.Path == "/files" && r.StatusCode == http.StatusOK { // somebody there has said yes, and it has begun
+				w.copies.Add(1)
+				r.Body = &passing{r.Body, sync.OnceFunc(func() { w.copies.Add(-1) })}
+			}
 			return nil
 		},
 		ErrorHandler: func(r http.ResponseWriter, q *http.Request, err error) {
@@ -332,7 +339,12 @@ func (w *Way) open(listen, who string) error {
 			http.Error(r, "the computer: "+err.Error(), http.StatusBadGateway)
 		}}
 	s := &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 8 << 10, Handler: w.gate(p)}
-	end := time.AfterFunc(longestVisit, w.shut)
+	var end *time.Timer
+	end = time.AfterFunc(longestVisit, func() {
+		if !w.late() {
+			end.Reset(5 * time.Minute)
+		}
+	})
 	w.inside, w.sure = c, w.computer
 	w.stop = func() { end.Stop(); s.Close(); c.CloseIdleConnections(); w.note("the door is closed") }
 	go func() { // the first question tells the computer that a person has said yes
@@ -347,6 +359,24 @@ func (w *Way) open(listen, who string) error {
 		}
 	}()
 	return nil
+}
+
+// passing knows when a copy is through
+type passing struct {
+	io.ReadCloser
+	over func()
+}
+
+func (p *passing) Close() error { p.over(); return p.ReadCloser.Close() }
+
+// late closes the door after a long visit, but not while a copy of files goes through it.
+// That one ends by itself when home or the computer is gone.
+func (w *Way) late() bool {
+	if w.copies.Load() > 0 {
+		return false
+	}
+	w.shut()
+	return true
 }
 
 // gate lets through what is on the list, and nothing that is not written down.

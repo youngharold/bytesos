@@ -103,6 +103,14 @@ func TestDoorway(t *testing.T) {
 	if c, b := system(6, 6, "KERNELsystem"); c != 200 || !strings.HasPrefix(started, "KERNEL|system\x00") || !strings.Contains(started, "door.next") {
 		t.Errorf("%d %s, started %q", c, b, started)
 	}
+	// Nothing is taken as long as a disk is being written, and nothing comes onto the disk
+	started = ""
+	d.writing = func() bool { return true }
+	d.keep = func(string, string) (string, error) { t.Error("it was put on the disk"); return "", nil }
+	if c, b := system(6, 6, "KERNELsystem"); c == 200 || !strings.Contains(b, "being written") || started != "" {
+		t.Errorf("while a disk is being written: %d %s, started %q", c, b, started)
+	}
+	d.writing, d.keep = nil, nil
 	if all, _ := filepath.Glob(root + "/run/next*"); len(all) > 0 {
 		t.Error("left in the memory: ", all)
 	}
