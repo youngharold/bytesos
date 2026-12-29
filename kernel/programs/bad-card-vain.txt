@@ -1,0 +1,7 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; falls each time before it has carried anything
+right card 0
+memory 256
+        r1 = 0x40000
+        r0 = load1 r1
+        end

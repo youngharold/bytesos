@@ -1,0 +1,8 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; wants to know where the kernel has put the table
+right card 0
+memory 256
+        r0 = 32
+        r1 = 4
+        ask card look
+        end

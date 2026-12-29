@@ -1,0 +1,10 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; says that a packet came, which is not true, and falls
+right card 0
+memory 256
+        r0 = 0
+        r1 = 14
+        ask card up
+        r1 = 0x40000
+        r0 = load1 r1
+        end

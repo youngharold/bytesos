@@ -1,0 +1,15 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; moves its buffers while the card has them
+right card 0
+memory 256
+        r0 = 0
+        r1 = 2048
+        ask card ring
+        r0 = 0
+        r1 = 1
+        r2 = 2048
+        ask card offer
+        r0 = 0
+        r1 = 81920
+        ask card ring
+        end

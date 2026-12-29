@@ -1,0 +1,9 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; wants to say where the signal of the card goes. A signal is a write to the memory
+right card 0
+memory 256
+        r0 = 26
+        r1 = 2
+        r2 = 1
+        ask card set
+        end

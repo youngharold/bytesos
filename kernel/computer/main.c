@@ -22,7 +22,9 @@ static void kernel(void)
         print("on our map   "); decimal(now_us()); print(" us\n");
         keys_on();
         button_place(&x, &y);
+        card_ready();
         programs_start(x, y);
+        programs_net();
         programs_speed();
         programs_harm();
         programs_walls();
@@ -62,6 +64,8 @@ static void kernel(void)
         print("rests "); decimal(rests); print(", latest alarm "); decimal(latest);
         print(" us, other interrupts "); decimal(strays); line();
         programs_report();
+        for (u32 n = 0; n < PROGRAMS; n++)              // a card stops before the memory gets another use
+                end(n);
         well = 1;
         restart();
 }

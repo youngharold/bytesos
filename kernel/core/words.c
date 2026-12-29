@@ -13,7 +13,7 @@ void decimal(long n)
         print(p);
 }
 
-void *memcpy(void *to, const void *from, u64 n)         // C itself asks for this one
+void *memcpy(void *to, const void *from, u64 n)         // C itself asks for this one, too
 {
         for (u64 i = 0; i < n; i++)
                 ((u8 *)to)[i] = ((const u8 *)from)[i];

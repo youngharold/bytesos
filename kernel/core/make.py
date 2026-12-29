@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """make.py TEXT PROGRAM   turn a program from its readable form into the one the kernel reads.
 
-    right words 400            a right it asks for: words LETTERS, time, window WIDE HIGH, mail, post TO
+    right words 400            a right it asks for: words LETTERS, time, window WIDE HIGH, mail, post TO,
+                               card NUMBER, net
     let W = 400                a name for a number
     text hello "Hello\\n"       constants; `hello` is the address, `hello.length` the length
     memory 4096                how much it needs, constants included
@@ -15,8 +16,9 @@
 Operators: + - * / % & | ^ << >> s>>. Everything after ; is for people."""
 import re, struct, sys
 
-KINDS = {"words": 1, "time": 2, "window": 3, "mail": 4, "post": 5}
-ASK = {"words": ["write"], "time": ["now", "rest"], "window": ["fill", "show"], "mail": ["wait"], "post": ["send"]}
+KINDS = {"words": 1, "time": 2, "window": 3, "mail": 4, "post": 5, "card": 6, "net": 7}
+ASK = {"words": ["write"], "time": ["now", "rest"], "window": ["fill", "show"], "mail": ["wait"], "post": ["send"],
+       "card": ["look", "set", "ring", "offer", "call", "wait", "up", "down"], "net": ["send", "wait"]}
 W = {n: i for i, n in enumerate("END SET HIGH COPY + - * / % & | ^ << >> s>> K+ K* K& K| K^ K<< K>> Ks>> load1 load2 load4 load8 "
      "store1 store2 store4 store8 go == != < <= s< s<= call back ask".split())}
 OPS = r"(s>>|<<|>>|[-+*/%&|^])"

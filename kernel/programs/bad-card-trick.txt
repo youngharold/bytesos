@@ -1,0 +1,17 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; wants the card to find its addresses in the memory of the program (bit 28, tables in buffers)
+right card 0
+memory 256
+        r0 = 20
+        r1 = 1
+        r2 = 3
+        ask card set
+        r0 = 8
+        r1 = 4
+        r2 = 0
+        ask card set
+        r0 = 12
+        r1 = 4
+        r2 = 0x10000020
+        ask card set
+        end

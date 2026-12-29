@@ -1,0 +1,12 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; offers a buffer that is not in the table. The card would read what lies behind it
+right card 0
+memory 256
+        r0 = 0
+        r1 = 2048
+        ask card ring
+        r0 = 0
+        r1 = 32
+        r2 = 2048
+        ask card offer
+        end

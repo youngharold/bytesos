@@ -19,7 +19,7 @@ docker run --rm --network none -e FAULT -e MEASURE -e HARM -e STRESS -e RACE -e 
     for p in button counter sums; do python3 ../core/make.py ../programs/$p.txt out/$p.bin; done
     python3 ../programs/all-bad.py ../programs/bad-*.txt >out/bad.bin
     rm -f out/*.o
-    for f in *.S *.c ../core/check.c ../core/translate-arm64.c ../core/run.c ../core/first.c ../core/words.c ../core/files.S; do
+    for f in *.S *.c ../core/check.c ../core/translate-arm64.c ../core/run.c ../core/card.c ../core/first.c ../core/words.c ../core/files.S; do
         n=${f##*/}; gcc -c $how -I. -Wa,-Iout -o out/${n%.*}.o $f
     done
     ld -T kernel.ld --fix-cortex-a53-843419 --build-id=none -z max-page-size=4096 --no-warn-rwx-segments -Map out/kernel.map -o out/kernel.elf out/*.o

@@ -9,7 +9,7 @@ You need clang, or GCC on a computer with such a processor, and python3. For the
 
 1. `PRESS=4 ./build.sh` makes `out/kernel.efi`, about 1.5 MB, almost all of it the logo. The same file starts both ways.
 2. `./run.sh` starts it by UEFI, `OLD=1 ./run.sh` by an old BIOS. The log is `out/run.txt`. With `PICTURE_AT=6` the screen after 6 seconds is `out/run.ppm`. `KEYS="sendkey spc"` types on its keyboard.
-3. `./test.sh` does everything at once in about a minute: 106 checks in 26 virtual computers.
+3. `./test.sh` does everything at once in about a minute and a half: 165 checks in 36 virtual computers.
 
 There is no linker for this processor on many machines, so [efi.py](efi.py) puts the compiled parts together, 99 lines.
 
@@ -39,6 +39,13 @@ There is no linker for this processor on many machines, so [efi.py](efi.py) puts
 ## Other devices
 A network card or a disk controller that the loader or the firmware left running can go on writing into the memory, when a packet comes for example. So before anything else runs we take that right from every device ("bus master" in the PCI command register), [devices.c](devices.c). The screen and the bridges keep it. With an old BIOS the USB ports keep it as well, because many BIOSes make a USB keyboard look like an old one through them, in memory of their own. A restart brings everything back.
 
+## A network card
+In a virtual computer that has a "virtio" network card, a [driver](../programs/network.txt) and a [program that speaks](../programs/talk.txt) are started as well. How the two are kept apart from the kernel: [a driver is a program](../core/README.md#a-driver-is-a-program). `HOME_="ping=1000 send=100" ./run.sh` puts such a card in, and [home.py](home.py) is at the other end of its cable. We use the card if it has the registers of version 1 and signals of its own (MSI-X), otherwise the log says why not. Cards of real computers come next.
+
+The driver may die at any moment, it is started again. `KILL=100 ./build.sh` makes a kernel that ends it a hundred times while a file arrives, `SICK=1` one whose card gives up after every 500 packets.
+
+It answers "who has this address?" and echoes, and it receives a file. There is no encryption and no way to ask it for anything else.
+
 ## It always ends
 A computer that hangs needs somebody at its power button, so there is always something that ends it:
 
@@ -53,9 +60,9 @@ A computer that hangs needs somebody at its power button, so there is always som
 | Map | four levels, or five. The kernel lies in the lower half, programs in the upper half. A page of nothing lies below each stack |
 | Walls | the processor is told never to run or read a page of a program while the kernel works, that a program may not look at the clock or at our tables, and that "only read" counts for the kernel as well. Everything that we do not use is off: the two fast ways into a kernel, registers for numbers with a point, counters. Where a processor is too old for one of these, the rest still stands |
 | Questions of a program | `int 0x40`, its end is `int 0x41`. Real interrupts below 0xf0 are held back by the interrupt chip, so none of them can look like a question |
-| Alarm | the timer of the processor, measured against the clock at the start. Our kernel sets it only when there is something to wake up for. Besides it only the keyboard chip can call us |
+| Alarm | the timer of the processor, measured against the clock at the start. Our kernel sets it only when there is something to wake up for. Besides it only the keyboard chip and a network card can call us |
 | Stack full | the report comes from a second stack |
-| Harmful programs | the same nine as on the phone. Eight are refused or stopped, with the same words. The ninth only runs in a circle: it gets its turns, and the others get theirs |
+| Harmful programs | the same nine as on the phone, and eleven bad drivers for the network card. Of the nine, eight are refused or stopped, with the same words. All eleven drivers are stopped. The ninth only runs in a circle: it gets its turns, and the others get theirs |
 | Code that was never checked | 32 pieces, see [walls.S](walls.S). The processor and the kernel stopped 31. The virtual one does nothing at `invd` instead of refusing it, as the manual says a real one does. On a processor like those of 2006 two more go through: a program could ask where our tables are, but not read them |
 
 ## What is missing
