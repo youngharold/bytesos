@@ -1,0 +1,53 @@
+# Words that are likely at a broken computer: how they are written, and what is often heard instead.
+BIOS: bias, buy us, bios's
+UEFI: u e f i, you e f i
+Windows
+Linux
+Wi-Fi: wi fi, wifi, why fi
+Bluetooth: blue tooth
+USB: u s b
+USB-C: u s b c
+HP: h p
+HDMI: h d m i
+SSD: s s d
+RAM
+Dell
+Lenovo
+ThinkPad: think pad
+Acer
+Asus
+Toshiba
+MacBook: mac book
+driver
+plug
+unplug: un plug
+undo
+restart
+reboot
+router
+firmware
+boot
+keyboard
+battery
+charger
+laptop
+printer
+partition
+Ctrl+Alt+Delete: ctrl alt delete, control alt delete, ctrl alt del
+Ctrl+C: ctrl c, control c
+Ctrl+V: ctrl v, control v
+Ctrl+Z: ctrl z, control z
+Esc: escape
+Enter
+F1: f one
+F2: f two
+F3: f three
+F4: f four
+F5: f five
+F6: f six
+F7: f seven
+F8: f eight
+F9: f nine
+F10: f ten
+F11: f eleven
+F12: f twelve
