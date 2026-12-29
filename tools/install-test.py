@@ -27,6 +27,8 @@ def test(kind):
     out.append(f"starts from its own disk without the plug, report after {t:.0f} s, all disks locked again")
     # Its own network: home finds it by its name, and nobody else hears anything
     me = r["model"][:8]; r = c.home("-on", me, "hello"); assert r[1] == "BytesOS", r
+    if kind != "old":                           # the BIOS has taken the line that BytesOS wrote into its list
+        r = c.home("-on", me, "log"); assert "by the line that BytesOS wrote" in r[1], "\n".join(l for l in r[1].splitlines() if "plug:" in l)
     at = re.search(r"\[(fe80\S+)%" + c.lan + r"\]:4244", c.home("find")[1]); assert at, c.home("find")
     q = c.silent(b"BytesOS?", b"BytesOS? " + b"A" * 43); assert not q, q
     thief = c.home("-on", me, "hello", key="home"); assert thief[0] == 0

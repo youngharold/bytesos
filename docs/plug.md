@@ -222,14 +222,14 @@ out/reach -on latitude wifi-off                  # forget it
 
 **The station is our own,** about 700 lines in [wifi/](../wifi), in a language that does not let a wrong length write over memory. It knows WPA2 with AES and nothing weaker. A network that allows only WPA3 has to allow WPA2 as well for now. It runs as a process of its own that belongs to nobody, sees no file and no other process, and may do two things only: set up network cards, and send and receive bare packets. Everything else is refused by the kernel.
 
-**Which chips:** for now those of Atheros that need no file of their maker (ath5k, ath9k), found in many laptops from about 2005 to 2014. The chips of Intel, Realtek, Broadcom and Ralink need such a file. They come next.
+**Which chips:** out of the box those that need no file of their maker: most of Atheros from about 2005 to 2014, and the oldest of Ralink and Realtek. The others of Intel, Realtek, Broadcom and Ralink need such a file. It is not ours, so it is not in this repo. Who unpacks the firmware packages of Debian into `build/firmware` gets a drive with these chips as well.
 
 `tools/wifi-test.sh` tries the station against a pretended router. `tools/wifi-home-test.sh` does it with a whole computer that has no cable at all, begun with the phone or with a stick. Both use simulated radios. **No real Wi-Fi chip has tried it yet.**
 
 ## Limits known today
 - Some computers accept only Microsoft's own systems under Secure Boot, or have a password on their start menu. There you have to change the setting once by hand.
 - Whether every BIOS accepts the phone as a keyboard in the first seconds has to be tried. Old ones are known to be picky.
-- An installed computer that starts the new way (UEFI) is found by the file name that every BIOS should look for. Some real ones are known to want an entry of their own. We will see that on the first ones.
+- An installed computer that starts the new way (UEFI) gets a line "BytesOS" at the top of the start list that its BIOS keeps. The lines of others stay behind it. Without this line most would find the disk as well, by a file name that every BIOS should look for. How real ones behave we will see on the first ones.
 - Computers from before about 2012 start the old way (BIOS), later ones the new way (UEFI). The drive needs both.
 - Very old ones cannot start from USB at all, and those with a 32-bit processor need a kernel of their own. Neither is planned for the first version. A 32-bit computer says so on its screen and changes nothing.
 - How many computers accept a phone as a drive has to be tried. Others have done it for years with Android, for example [phonestick](https://github.com/JinbaIttai/phonestick). [kintsugi-usb](https://github.com/jmagly/kintsugi-usb) shows the other way: a large stick that carries several agents and models itself.

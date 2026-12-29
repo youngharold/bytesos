@@ -10,7 +10,7 @@ mkdir -p "$to" "$r"/{proc,sys,dev,run}
 # this runs, and nobody else's stick is our business.
 depmod -b "$pc/usr" "$k" 2>/dev/null || depmod -b "$pc" "$k"
 python3 - "$from" "$to" <<'PY'
-import os, re, shutil, sys
+import glob, os, re, shutil, subprocess, sys
 src, dst = sys.argv[1:]
 want = re.compile(r"""^kernel/(
   drivers/(ata|nvme/host|virtio|usb/host|usb/common|usb/core|hid/usbhid|acpi|thermal/intel)/ |
@@ -19,15 +19,21 @@ want = re.compile(r"""^kernel/(
   drivers/(watchdog/(iTCO_wdt|sp5100_tco|wdat_wdt)|mfd/lpc_ich|i2c/busses/i2c-i801)\. |
   drivers/(hwmon/(coretemp|k10temp|drivetemp)|mmc/core/|mmc/host/sdhci(-pci|-acpi)?\.|mmc/host/cqhci) |
   drivers/net/usb/(cdc_ncm|cdc_ether|rndis_host|usbnet)\. |
-  drivers/net/wireless/ath/(ath5k|ath9k)/ | crypto/(ccm|ctr|cmac|gcm)\. |
+  drivers/net/wireless/(ath/(ath5k|ath9k)/|ralink/rt2x00/rt2[45]00(pci|usb)\.|realtek/rtl818x/) | crypto/(ccm|ctr|cmac|gcm)\. |
   drivers/net/phy/(realtek|broadcom|bcm|marvell|smsc|micrel|intel) |
   drivers/net/ethernet/(intel/(e100|e1000|e1000e|igb|igc)/?|realtek/(r8169|8139)|broadcom/(tg3|b44|bnx2)\.|atheros/|marvell/sk|nvidia/|sis/|via/) |
   drivers/platform/x86/(dell/dell-wmi-sysman/|hp/hp-bioscfg/|lenovo/think-lmi|think-lmi|firmware_attributes|wmi) |
   fs/efivarfs/)""", re.X)
+# Wi-Fi chips that need a file of their maker. The files are not ours, so they are
+# not in this repo: only who has unpacked them into build/firmware gets these drivers.
+chips, files = re.compile(r"""^kernel/drivers/net/wireless/(
+  intel/(iwlegacy|iwlwifi|ipw2x00)/ | ralink/rt2x00/ | broadcom/brcm80211/ | ath/(ath10k/ath10k_(core|pci)\.|carl9170/|ath9k/ath9k_htc) |
+  realtek/(rtlwifi/|rtl8xxxu/|rtw88/rtw88_[0-9a-z]+[eu]\.) | mediatek/(mt7601u/|mt76/mt76x[02]/) | marvell/mwifiex/mwifiex_(pcie|usb)\.)""", re.X), "/w/build/firmware"
+radio = os.path.isdir(files)
 deps = {}
 for l in open(f"{src}/modules.dep"):
     f, _, d = l.partition(":"); deps[f] = d.split()
-todo, take = [f for f in deps if want.match(f)], set()
+todo, take = [f for f in deps if want.match(f) or radio and chips.match(f)], set()
 while todo:
     f = todo.pop()
     if f not in take: take.add(f); todo += deps[f]
@@ -42,6 +48,23 @@ with open(f"{dst}/modules.alias", "w") as o:
         p = l.split()
         if len(p) == 3 and p[2].replace("-", "_") in names: o.write(l)
 print(len(take), "drivers")
+if radio:
+    got, missing = set(), []
+    for f in sorted(take):
+        if "/wireless/" not in f: continue
+        for n in subprocess.run(["modinfo", "-F", "firmware", f"{src}/{f}"], capture_output=True, text=True, check=True).stdout.split():
+            if re.match(r"iwlwifi-(cc|so|ty|ma|bz|gl|sc|br|dr|Qu|QuZ|SoSnj)", n): continue    # younger than 2019
+            m = re.match(r"(iwlwifi-.+-)(\d+)\.ucode$", n)    # the driver names the newest it can use, and takes older ones
+            here = [f"{files}/{n}"] if os.path.isfile(f"{files}/{n}") else glob.glob(f"{files}/{n}") if "*" in n else []
+            if m and not here:
+                old = [(int(x[len(files) + 1 + len(m[1]):-6]), x) for x in glob.glob(f"{files}/{m[1]}*.ucode") if x[len(files) + 1 + len(m[1]):-6].isdigit()]
+                here = [x for v, x in sorted(old) if v <= int(m[2])][-1:]
+            got.update(here)
+            if not here: missing.append(n)
+    room = os.path.dirname(os.path.dirname(os.path.dirname(dst))) + "/lib/firmware"
+    for f in got:
+        to = room + f[len(files):]; os.makedirs(os.path.dirname(to), exist_ok=True); shutil.copy(f, to)
+    print(len(got), "files of chip makers,", sum(os.path.getsize(f) for f in got) >> 10, "KB. Not there:", *missing)
 PY
 install -m 755 /w/build/plug/init "$r/init"
 mkdir -p "$w/files/plug"

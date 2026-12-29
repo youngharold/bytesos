@@ -76,10 +76,12 @@ func (h *hardware) onDisk(name, id string, do func(d disk, size int64) error) er
 		f.Close()
 	}
 	h.lock()
-	select { // look at everything again
-	case h.changed <- true:
-	default:
+	if err == nil && wrote {
+		if err := startEntry(name); err != nil { // most computers find the disk without it
+			note("%v", err)
+		}
 	}
+	h.again()
 	return err
 }
 

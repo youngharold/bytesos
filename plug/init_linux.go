@@ -104,8 +104,12 @@ func main() {
 
 	h := newHardware()
 	h.settle(12 * time.Second)
-	// Read only as well: from here on nobody can change what the BIOS starts next
-	syscall.Mount("efivarfs", "/sys/firmware/efi/efivars", "efivarfs", syscall.MS_RDONLY, "")
+	// Read only as well: from here on nobody can change what the BIOS starts next. Only
+	// an installation opens it for a moment, see startmenu_linux.go
+	syscall.Mount("efivarfs", efiVars, "efivarfs", syscall.MS_RDONLY, "")
+	if startedByLine(efiVars) {
+		note("the BIOS has started it by the line that BytesOS wrote into the start list")
+	}
 
 	if placeNow() == "" {
 		h.decide()
@@ -636,10 +640,21 @@ func (h *hardware) forDevice(modalias string) {
 	}
 }
 
+// Some drivers have a second half that they would let a program fetch when they
+// have looked at their chip. There is no such program here, so it comes along.
+var halves = map[string][]string{
+	"iwlwifi":  {"iwldvm", "iwlmvm"},
+	"brcmfmac": {"brcmfmac_wcc", "brcmfmac_cyw", "brcmfmac_bca"},
+}
+
 func (h *hardware) load(name string) {
 	h.loading.Lock()
 	defer h.loading.Unlock()
-	for _, file := range h.x.order(name) {
+	files := h.x.order(name)
+	for _, more := range halves[name] {
+		files = append(files, h.x.order(more)...)
+	}
+	for _, file := range files {
 		h.mu.Lock()
 		seen := h.tried["module "+file]
 		h.tried["module "+file] = true
