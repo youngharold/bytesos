@@ -110,7 +110,7 @@ func TestComputerPages(t *testing.T) {
 			case "busy":
 				s.pc.look.Doing = "Samsung HD161HJ"
 			case "tall":
-				s.pc.look.Tall = true
+				s.pc.look.Tall, s.pc.look.Rises = true, true
 			case "typing":
 				s.typed, s.pc.keys = strings.Repeat("Why is this computer so slow today ", 4), true
 			case "answer":

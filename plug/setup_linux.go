@@ -27,7 +27,7 @@ const (
 
 // setUp does one of these jobs: i puts BytesOS on a disk, h lets a home in, w joins
 // a Wi-Fi, k chooses a stronger AI, s asks it something, c looks at the Windows on
-// a disk, and f saves its files onto a USB drive.
+// a disk, f saves its files onto a USB drive, and b sets when it starts by itself.
 func (h *hardware) setUp(what byte, f *face, d *doorway) {
 	if !h.setting.CompareAndSwap(false, true) {
 		return
@@ -61,6 +61,8 @@ func (h *hardware) setUp(what byte, f *face, d *doorway) {
 			err = h.checkHere(f)
 		case 'f':
 			err = h.saveHere(f)
+		case 'b':
+			err = riseHere(f, "/sys")
 		}
 		if err != nil {
 			note("setting up: %v", err)

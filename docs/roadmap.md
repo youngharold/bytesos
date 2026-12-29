@@ -27,7 +27,7 @@ The table below has all steps, also those far away.
 | 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, doing is planned |
 | 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | virtual computers start and can be worked on from home, a real old one comes next |
 | 7a | [An old computer that works for you](work.md): home sends a program, it runs there locked in, first of all a small AI model | works with virtual computers: one with a processor of 2008 answers questions with a model of 0.8 billion parameters |
-| 7b | An agent that knows the BIOS of old computers, and [an open book](../computers/README.md) of what it learned | designed |
+| 7b | An agent that knows the BIOS of old computers, and [an open book](../computers/README.md) of what it learned | first piece: [when a computer starts by itself](plug.md#an-agent-that-knows-the-bios), with pretended settings |
 | 7c | Finding faults in a computer and repairing it after a yes, [your machine, your rules](plug.md#your-machine-your-rules) | on virtual computers it finds what is wrong with a Windows, saves the files and [repairs three things](plug.md#three-repairs) |
 | 7d | From phone to phone: a phone with BytesOS puts it on another one over the cable. One model after the other, and first those that let their owner in. The first question is whether the Nexus can play the computer's part on the cable | idea |
 | 7e | [Many old phones, one large model](pool.md), over Wi-Fi | calculated |

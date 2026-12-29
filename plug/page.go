@@ -188,7 +188,7 @@ type presses struct {
 }
 
 func (p *presses) add(k byte) {
-	const all = "tascfwkhilro" // of two keys the later one here counts
+	const all = "tabscfwkhilro" // of two keys the later one here counts
 	if k |= 0x20; strings.IndexByte(all, k) < 0 {
 		return
 	}
@@ -229,6 +229,7 @@ type screenful struct {
 	Windows bool   `json:"windows"`
 	Found   string `json:"found"`
 	Tall    bool   `json:"tall"`
+	Rises   bool   `json:"rises"`
 }
 
 func lookOf(r Report, done, met bool, code, doing string) screenful {
@@ -236,7 +237,7 @@ func lookOf(r Report, done, met bool, code, doing string) screenful {
 		return screenful{}
 	}
 	l := screenful{Name: called(r), Done: true, Rows: rows(r), Notes: remarks(r, met, code, doing), Code: code, Who: "home", Doing: doing,
-		Works: r.Works, Asks: r.Asks, Own: r.Own != "" && !r.Alone || r.In, Safe: r.Locked || r.Writing, Room: r.Room, Open: r.Open, Air: r.Air, Brain: r.Brain, Wakes: r.Wakes, Strong: r.Strong, Windows: r.Windows, Found: r.Found, Tall: r.Tall}
+		Works: r.Works, Asks: r.Asks, Own: r.Own != "" && !r.Alone || r.In, Safe: r.Locked || r.Writing, Room: r.Room, Open: r.Open, Air: r.Air, Brain: r.Brain, Wakes: r.Wakes, Strong: r.Strong, Windows: r.Windows, Found: r.Found, Tall: r.Tall, Rises: r.Rises}
 	if met {
 		l.Who = "phone"
 	}
@@ -299,6 +300,9 @@ func page(r Report, done, met bool, code, doing string) string {
 	}
 	if r.Tall {
 		b.WriteString("  T  turn the picture\n")
+	}
+	if r.Rises {
+		b.WriteString("  B  set when it starts by itself\n")
 	}
 	var more []string
 	if r.Room {

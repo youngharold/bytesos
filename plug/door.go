@@ -49,9 +49,10 @@ type doorway struct {
 	hears   func(said string, stays bool)
 	tag     func(home string) tag
 	call    func(name string) error
-	writing func() bool // a disk is being written, so no other system may start now
-	seen    func()      // home was here
-	news    func()      // there is a code, or it has done its work
+	rest    func(anyway bool) (listen []string, err error) // switches this computer off
+	writing func() bool                                    // a disk is being written, so no other system may start now
+	seen    func()                                         // home was here
+	news    func()                                         // there is a code, or it has done its work
 	// windows says how the Windows on its disk is
 	windows func(ctx context.Context) (string, error)
 	// files copies what people have on its disks, once somebody there has said yes
@@ -329,6 +330,23 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 			return
 		}
 		io.WriteString(w, name+"\n")
+	})
+	mux.HandleFunc("PUT /off", func(w http.ResponseWriter, r *http.Request) {
+		if d.rest == nil || !d.stays {
+			http.Error(w, "only a computer on which BytesOS is installed can be switched off from home", http.StatusConflict)
+			return
+		}
+		if !d.busy.TryLock() {
+			http.Error(w, "another one is on its way", http.StatusConflict)
+			return
+		}
+		listen, err := d.rest(r.URL.Query().Get("anyway") == "yes")
+		if err != nil {
+			d.busy.Unlock() // otherwise it is the last thing that this door does
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		io.WriteString(w, strings.Join(listen, "\n"))
 	})
 	mux.HandleFunc("PUT /system", func(w http.ResponseWriter, r *http.Request) {
 		if !d.busy.TryLock() {

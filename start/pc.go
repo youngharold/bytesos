@@ -53,6 +53,7 @@ type Look struct {
 	Windows bool   `json:"windows"` // there is one on its disk, and it can be read
 	Found   string `json:"found"`   // what that one says about itself, once somebody wanted to know
 	Tall    bool   `json:"tall"`    // the picture can be turned
+	Rises   bool   `json:"rises"`   // it can be set when it starts by itself
 }
 
 type Remark struct {
@@ -370,9 +371,9 @@ func (s *Screen) stroke(k string) {
 	// The same letters as on the plain page of text. One in the middle of a word is
 	// no order: whoever writes a question must not switch the computer off with it
 	k = strings.ToLower(k)
-	do := map[string]string{"o": "off", "r": "restart", "l": "look", "i": "install", "h": "home", "w": "wifi", "k": "key", "s": "strong", "c": "check", "f": "files", "t": "turn"}[k]
+	do := map[string]string{"o": "off", "r": "restart", "l": "look", "i": "install", "h": "home", "w": "wifi", "k": "key", "s": "strong", "c": "check", "f": "files", "t": "turn", "b": "bios"}[k]
 	switch {
-	case page == "ask" || page == "code" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air, do == "strong" && p.look.Strong == "", (do == "check" || do == "files") && !p.look.Windows, do == "turn" && !p.look.Tall:
+	case page == "ask" || page == "code" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air, do == "strong" && p.look.Strong == "", (do == "check" || do == "files") && !p.look.Windows, do == "turn" && !p.look.Tall, do == "bios" && !p.look.Rises:
 	case do != "" && !quick:
 		p.want(do)
 	case k == "a" && p.look.Asks:
@@ -765,6 +766,8 @@ func (s *Screen) pcHome(c *canvas) {
 	also := "Or restart, or look at everything again"
 	if l.Tall {
 		also = "Or restart, or turn the picture"
+	} else if l.Rises {
+		also = "Or restart, or set when it starts by itself"
 	}
 	all = append(all, row{"off", "Switch off", "", also})
 	left, top, wide, high := split, margin-20, c.w-margin-split, c.h-2*margin+40
@@ -879,6 +882,9 @@ func (s *Screen) pcOff(c *canvas) {
 	all := [][3]string{{"Switch off", "O", "off"}, {"Restart", "R", "restart"}, {"Look at everything again", "L", "look"}}
 	if l.Tall {
 		all = append(all, [3]string{"Turn the picture", "T", "turn"})
+	}
+	if l.Rises {
+		all = append(all, [3]string{"Start by itself", "B", "bios"})
 	}
 	for _, a := range all {
 		r := rect{margin - 40, y, c.w - 2*margin + 80, 230}

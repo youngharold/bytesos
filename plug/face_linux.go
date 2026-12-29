@@ -154,6 +154,19 @@ func (f *face) ask(question string, most time.Duration, enough func() bool) stri
 	}
 }
 
+// choose lets somebody take one of so many lines. ok is false when they went back
+func (f *face) choose(question string, of int) (n int, ok bool) {
+	for {
+		a := f.ask(question, patience, nil)
+		if a == escape || a == "" {
+			return 0, false
+		}
+		if n, ok = chosen(a, of); ok {
+			return
+		}
+	}
+}
+
 // keep is for several questions one after the other
 func (f *face) keep() (end func()) {
 	f.mu.Lock()
@@ -504,7 +517,7 @@ func (f *face) orders(ctx context.Context, h *http.Client) {
 			continue
 		}
 		switch o.Do {
-		case "off", "restart", "look", "install", "home", "wifi", "key", "check", "files", "turn":
+		case "off", "restart", "look", "install", "home", "wifi", "key", "check", "files", "turn", "bios":
 			f.keys.add(o.Do[0])
 		case "strong": // with a question that was typed there, or without one
 			if len(o.Body) <= 4*mostAsked {

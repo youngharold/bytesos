@@ -48,7 +48,7 @@ class Computer:
         elif plug and plug != "bare":            # a bare one says nothing about a home
             a += f"-netdev tap,id=c,ifname={self.card},script=no,downscript=no -device usb-net,netdev=c,id=cable".split()
         self.lan = f"lan{self.kind[:4]}{self.n}"; card(self.lan)  # its own network card, in the house's network
-        if getattr(self, "wired", True): a += f"-netdev tap,id=l,ifname={self.lan},script=no,downscript=no -device {'e1000' if self.kind == 'old' else 'e1000e'},netdev=l".split()
+        if getattr(self, "wired", True): a += f"-netdev tap,id=l,ifname={self.lan},script=no,downscript=no -device {getattr(self, 'nic', 'e1000' if self.kind == 'old' else 'e1000e')},netdev=l".split()
         if getattr(self, "air", False):          # behind the pretended router, see wifi-home-test.py
             self.lan = f"air{self.kind[:4]}{self.n}"; card(self.lan)
             a += f"-netdev tap,id=w,ifname={self.lan},script=no,downscript=no -device virtio-net-pci,netdev=w,csum=off,gso=off,guest_csum=off,guest_tso4=off,guest_tso6=off,guest_ecn=off,guest_ufo=off".split()

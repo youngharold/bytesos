@@ -56,6 +56,7 @@ type Report struct {
 	Wakes    bool     `json:"-"`                      // and it can be woken now
 	Strong   string   `json:"-"`                      // the stronger AI outside that it may ask
 	Tall     bool     `json:"-"`                      // the picture can be turned, see turn_linux.go
+	Rises    bool     `json:"-"`                      // its BIOS lets us set when it starts by itself, see rise.go
 	ahead    *time.Duration
 	Windows  bool   `json:"windows,omitempty"` // on a disk, and it can be read
 	Hidden   string `json:"hidden,omitempty"`  // how a disk may be there that nobody sees from here
@@ -167,6 +168,7 @@ func look(root string) Report {
 	r.HeatC = heat(sys)
 	if d, _ := os.ReadDir(filepath.Join(sys, "class/firmware-attributes")); len(d) > 0 {
 		r.Settings = d[0].Name()
+		r.Rises = len(settingsIn(sys)) > 0
 	}
 	return r
 }

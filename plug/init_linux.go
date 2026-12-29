@@ -361,6 +361,7 @@ func main() {
 			// Its jobs are there also when it has no home yet: the AI may have come with
 			// the stick
 			mine := h.belongs(own)
+			mayBeWoken.Store(mine && own.Home != "")
 			if mine && works() && shop.belongsTo(own.mark(), h.woken.Load()) {
 				if shop.disk == nil {
 					shop.disk, shop.read = h.shelf, h.shelfRead
@@ -393,7 +394,7 @@ func main() {
 					l.work = shop
 				}
 				l.air, l.join = air, func(n network, proved bool, _ string) (bool, error) { return h.join(air, n, proved, h.belongs) }
-				l.news = fresh
+				l.news, l.rest = fresh, h.rest
 				l.seen = func() { // home was here
 					select {
 					case reached <- true:
@@ -432,8 +433,8 @@ func main() {
 					if r.Wakes {
 						go h.wake(shop, false)
 					}
-				case 'i', 'h', 'w', 'k', 's', 'c', 'f':
-					if k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air || k == 'k' || k == 's' && r.Strong != "" || (k == 'c' || k == 'f') && r.Windows {
+				case 'i', 'h', 'w', 'k', 's', 'c', 'f', 'b':
+					if k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air || k == 'k' || k == 's' && r.Strong != "" || (k == 'c' || k == 'f') && r.Windows || k == 'b' && r.Rises {
 						facts := factsOf(lookOf(r, true, met.Load(), code(), ""))
 						h.facts.Store(&facts)
 						h.setUp(k, f, d)
@@ -593,6 +594,14 @@ func leave(how int) {
 	if last := beforeLeaving.Load(); last != nil {
 		done := make(chan bool)
 		go func() { (*last)(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
+	}
+	if how == syscall.LINUX_REBOOT_CMD_POWER_OFF && mayBeWoken.Load() {
+		done := make(chan bool)
+		go func() { listenOff(); close(done) }()
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):

@@ -38,6 +38,24 @@ Every maker hides the same few settings in another place. The agent learns them,
 
 It never tries to get around a BIOS password, never writes a new BIOS, and asks before it changes a setting that protects the computer, Secure Boot first of all.
 
+**What works so far: when a computer starts by itself.** On a computer whose BIOS shows its settings, "Switch off" has one more line, "Start by itself", and `B` opens it too. There are two settings:
+
+| | Dell | Lenovo | HP |
+| --- | --- | --- | --- |
+| After a power cut | `AcPwrRcvry` | `After Power Loss`, on a ThinkPad `OnByAcAttach` | `After Power Loss` |
+| When home wakes it | `WakeOnLan` | `Wake on LAN`, `WakeOnLAN` | `Wake On LAN` |
+
+BytesOS shows what is set and what the BIOS offers, in the words of its maker. It writes only a value from that list, only these two settings, and only after somebody has typed yes at that screen. If the BIOS has a password, it changes nothing. The names come from the documents of the makers and the drivers of the kernel. So far this has run with pretended settings only, never with a real BIOS.
+
+**Off until there is work.** An old computer that waits takes much more power than one that is off. Home can switch off a computer on which BytesOS is installed, and start it again over the network cable:
+
+```
+reach -on "Kitchen laptop" off
+reach wake "Kitchen laptop"
+```
+
+Before it goes off, its network card is told to listen for its own number. If it has none that can do that, it stays on and says so, because then only its button could start it again. Home calls this number on every network it is on, and waits until the computer answers. That needs a cable, a card that can do it, and the setting above. `tools/wake-test.sh` tries it with a virtual computer whose network card is a pretended one while it is off. Whether a real card gets power then, only a real computer can show.
+
 The phone presses keys only after a tap on its own screen, only while the computer starts, and shows each key it presses.
 
 ### When a BIOS does not see the drive
@@ -406,7 +424,7 @@ Each one becomes the first real entry of its model in the book.
 | a workstation | Core 2 Duo, 1 GB | two kinds of MegaRAID SAS | Intel 82576 | USB 2.0 |
 | a VMware machine | Core 2 Duo, 1 GB | PVSCSI and IDE | VMXNET3 | USB 2.0 |
 
-Most had started after half a minute there, the two with USB 1.1 of the Intel kind after almost two. A netbook with a 32-bit processor cannot run this system. It says so on its screen, and nothing on it is changed. Virtual parts behave better than real ones, so this list promises nothing about a real computer. A pretended LSI SAS1068 was not a success: its driver is on the drive and finds it, but the disk behind it does not show up.
+Most had started after half a minute there, the two with USB 1.1 of the Intel kind after almost two minutes. A netbook with a 32-bit processor cannot run this system. It says so on its screen, and nothing on it is changed. Virtual parts behave better than real ones, so this list promises nothing about a real computer. A pretended LSI SAS1068 was not a success: its driver is on the drive and finds it, but the disk behind it does not show up.
 
 ## Steps
 Each one is finished when it has run and its result is written down.
@@ -417,7 +435,7 @@ Each one is finished when it has run and its result is written down.
 | 2 | A small system for computers: kernel, first program, locked disks, a report | a virtual computer, started in the old way, the new way and with Secure Boot on | works: five virtual computers, the disks are the same before and after. The first report comes after 13 to 30 seconds |
 | 2a | Only a drive, for a picky BIOS, and everything again when BytesOS runs | a pretended picky BIOS, a virtual computer that gets nothing but the drive, and another real computer on the cable | works |
 | 2b | Starting without the BIOS menu: the file for Windows and Linux, the phone as a keyboard | a virtual computer first, then real ones of several makers | the phone presses keys, no BIOS has seen them yet |
-| 2c | BIOS settings: read all, copy, change one, change it back | the first Dell, HP or Lenovo we get | planned |
+| 2c | BIOS settings: read all, copy, change one, change it back | the first Dell, HP or Lenovo we get | two settings work with pretended ones, see [above](#an-agent-that-knows-the-bios) |
 | 2d | The same by looking at the screen | the virtual computer first, its BIOS has a menu too | planned |
 | 3 | Code, yes, and the way from home through the phone | strangers, a second phone, another computer and somebody in between are refused; another BytesOS starts in the memory and has the same key | works with virtual computers, also with Secure Boot on |
 | 4 | The first real old computer | its disk has the same checksum before and after | planned |

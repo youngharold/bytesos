@@ -41,6 +41,11 @@ const help = `reach  works on a computer that was started from the plug, through
                               has got BytesOS from it at its own screen
   reach name                  who home is: write this into the phone's
                               start.json as "door"
+  reach wake "Kitchen laptop" start it over the network cable, when it is off
+                              and its BIOS allows that
+  reach off                   switch it off. BytesOS must be installed there. When
+                              home cannot start it again it stays on, and needs:
+                              reach off anyway
   reach hello                 is the door open?
   reach report                what the computer says about itself
   reach log                   what its kernel says
@@ -175,6 +180,10 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 	if do[0] == "new" && len(do) == 1 {
 		return meetNew(out, os.Stdin, key, book(computers), computers, guest, 5*time.Second)
 	}
+	cards := file + ".cards"
+	if do[0] == "wake" && len(do) == 2 {
+		return wake(out, door.Public(key), which(known, do[1]), do[1], cards, 3*time.Minute)
+	}
 	if do[0] == "find" && len(do) == 1 {
 		for _, o := range find(door.Public(key), known, 3*time.Second, false) {
 			if o.at == "" {
@@ -184,6 +193,7 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 		}
 		return nil
 	}
+	var card net.HardwareAddr
 	if on != "" {
 		some := which(known, on)
 		if at == "" || at == os.Getenv("BYTESOS_PHONE") {
@@ -191,7 +201,7 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 			if err != nil {
 				return err
 			}
-			at, phone = o.at, o.name
+			at, phone, card = o.at, o.name, cardOf(o.at)
 		} else if len(some) == 1 {
 			phone = some[0].name
 		} else {
@@ -233,6 +243,9 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 		if res.StatusCode != http.StatusOK {
 			b, _ := io.ReadAll(io.LimitReader(res.Body, 500))
 			return fmt.Errorf("%s: %s", res.Status, strings.TrimSpace(string(b)))
+		}
+		if card != nil {
+			meetCards(cards, phone, card)
 		}
 		if b, _ := os.ReadFile(last); on == "" && strings.TrimSpace(string(b)) != phone { // it is there and has its key
 			if err := os.WriteFile(last, []byte(phone+"\n"), 0o600); err != nil {
@@ -296,6 +309,33 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 				}
 			}
 		}
+		return nil
+	case do[0] == "off" && (len(do) == 1 || len(do) == 2 && do[1] == "anyway"):
+		if on == "" {
+			return errors.New("which one? Say -on NAME, see reach find")
+		}
+		how, said := "/off", strings.Builder{}
+		if len(do) == 2 {
+			how += "?anyway=yes"
+		}
+		if err := ask("PUT", how, nil, 0, &said); err != nil {
+			return err
+		}
+		var listen []net.HardwareAddr
+		for _, s := range strings.Fields(said.String()) {
+			if m, err := net.ParseMAC(s); err == nil && len(m) == 6 {
+				listen = append(listen, m)
+			}
+		}
+		meetCards(cards, phone, listen...)
+		if !gone(door.Public(key), phone, 90*time.Second) {
+			return errors.New("it said yes, but it still answers")
+		}
+		if len(listen) == 0 {
+			fmt.Fprintln(text, "It is off. Only its button can start it again.")
+			return nil
+		}
+		fmt.Fprintf(text, "It is off. Its network card listens, so home can try to start it with: reach wake %q\nIts BIOS must allow that too.\n", on)
 		return nil
 	case do[0] == "save" && len(do) == 2:
 		return save(ask, do[1], letters{os.Stderr})
