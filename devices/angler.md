@@ -15,5 +15,6 @@ The Bytes Kernel for it is in [kernel/nexus-6p](../kernel/nexus-6p/README.md). W
 | Comes back after a crash or a freeze | works, with three watchdogs |
 | Touch | works, first tests |
 | Graphics chip | the kernel starts it, nothing uses it yet. The start screen does not need it |
-| Sound, Bluetooth, cameras, calls | not tried |
+| Microphones | yes, all three. [One sentence as text](../docs/voice.md) runs on the phone |
+| Loudspeakers, Bluetooth, cameras, calls | not tried |
 | Keyboard and mouse on the cable | not built |
