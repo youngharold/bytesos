@@ -99,6 +99,7 @@ type workshop struct {
 	kept   map[string]string // the jobs on the disk, and the reason when one does not run
 	unread string            // why nobody knows which these are
 	all    map[string]*work
+	closed bool  // this computer has got another home
 	coming int64 // bytes of parts that are on their way
 }
 
@@ -157,6 +158,9 @@ func (s *workshop) start(name string, j Job) error {
 	defer s.mu.Unlock()
 	if err := s.checked(j); err != nil {
 		return err
+	}
+	if s.closed {
+		return errMoved
 	}
 	if s.all[name] != nil {
 		return errors.New("there is one with this name already, end it first")
@@ -246,6 +250,20 @@ func (s *workshop) keep(w *work, first chan<- error) {
 		case <-time.After(pause):
 		}
 		pause = min(2*pause, time.Minute)
+	}
+}
+
+// close ends everything, and nothing begins any more
+func (s *workshop) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	for _, w := range s.all {
+		select {
+		case <-w.stop:
+		default:
+			close(w.stop)
+		}
 	}
 }
 
@@ -477,7 +495,11 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 		d := json.NewDecoder(io.LimitReader(r.Body, 256<<10))
 		d.DisallowUnknownFields()
 		name := r.URL.Query().Get("name")
-		if fail(w, d.Decode(&j)) || fail(w, s.startNew(name, j)) {
+		if fail(w, d.Decode(&j)) {
+			return
+		}
+		it, err := s.startNew(name, j)
+		if fail(w, err) {
 			return
 		}
 		if !j.Keep {
@@ -486,7 +508,7 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 				return
 			}
 			io.WriteString(w, "it works\n")
-		} else if err := s.store(name, j); err != nil {
+		} else if err := s.store(name, it); err != nil {
 			fmt.Fprintf(w, "it works, but only until the computer starts again: %v\n", err)
 		} else {
 			io.WriteString(w, "it works, also after the computer starts again\n")

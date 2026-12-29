@@ -19,16 +19,15 @@ const (
 // alive winds the clock for as long as this program runs. go is asked each time.
 func alive(goes func() bool) {
 	var f *os.File
-	for range 60 { // its driver comes a little later than this program
+	for i := 0; f == nil; i++ { // its driver comes a little later than this program
 		var err error
 		if f, err = os.OpenFile("/dev/watchdog0", os.O_WRONLY|syscall.O_CLOEXEC, 0); err == nil {
 			break
 		}
-		time.Sleep(time.Second)
-	}
-	if f == nil {
-		note("this computer has no clock that starts it again")
-		return
+		if i == 60 {
+			note("this computer has no clock that starts it again, or its driver takes long")
+		}
+		time.Sleep(time.Duration(min(i/60+1, 10)) * time.Second)
 	}
 	// Most of them restart the computer only when the time is over for the second time
 	s := int32(30)

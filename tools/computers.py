@@ -40,18 +40,22 @@ class Computer:
             a += ["-drive", f"if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M{ms}.fd", "-drive", f"if=pflash,format=raw,file={self.d}/OVMF_VARS_4M{ms}.fd"]
         if plug:
             shutil.copy(f"{w}/plug.img", f"{self.d}/plug.img"); os.truncate(f"{self.d}/plug.img", 1 << 30)
-            a += f"-drive if=none,id=plug,format=raw,file={self.d}/plug.img -device usb-storage,drive=plug,bootindex=1,removable=on".split()
+            a += f"-drive if=none,id=plug,format=raw,file={self.d}/plug.img -device usb-storage,drive=plug,id=drive,bootindex=1,removable=on".split()
         if plug == "stick":                      # only a drive, and one line in it says whose it is
             open(f"{self.d}/home.cfg", "w").write("set whose=plug.home=" + self.home("name")[1] + "\n")
             run("mcopy", "-o", "-i", f"{self.d}/plug.img@@1M", f"{self.d}/home.cfg", "::/")
         elif plug:
-            a += f"-netdev tap,id=c,ifname={self.card},script=no,downscript=no -device usb-net,netdev=c".split()
+            a += f"-netdev tap,id=c,ifname={self.card},script=no,downscript=no -device usb-net,netdev=c,id=cable".split()
         self.lan = f"lan{self.kind[:4]}{self.n}"; card(self.lan)  # its own network card, in the house's network
         a += f"-netdev tap,id=l,ifname={self.lan},script=no,downscript=no -device {'e1000' if self.kind == 'old' else 'e1000e'},netdev=l".split()
         a += f"-drive if=none,id=s,format=raw,file={self.d}/sata -device ich9-ahci,id=ah -device ide-hd,drive=s,bus=ah.0,serial=S1,bootindex=2".split()
         a += f"-drive if=none,id=v,format=raw,file={self.d}/nvme -device nvme,drive=v,serial=N1 -serial file:{self.log} -serial null".split()
         if getattr(self, "monitor", False): a += ["-monitor", f"unix:{self.d}/monitor,server,nowait"]  # to look at its screen
         self.q = subprocess.Popen(a, stdout=open(f"{self.log}.qemu", "w"), stderr=subprocess.STDOUT); self.at = time.time()
+    def pull(self, *what):                      # take something off its cable while it runs
+        u = socket.socket(socket.AF_UNIX); u.connect(f"{self.d}/monitor")
+        for x in what: u.sendall(f"device_del {x}\n".encode()); time.sleep(0.5)
+        u.close()
     def off(self): self.q.kill(); self.q.wait()
     def report(self, most=100):
         while time.time() < self.at + most:
@@ -63,7 +67,8 @@ class Computer:
         why = f"the virtual machine ended with {self.q.poll()}" if self.q.poll() is not None else f"it still runs after {time.time() - self.at:.0f} s"
         raise Exception(f"{self.kind}: no report from start {self.n}, {why}. QEMU: {read(self.log + '.qemu', 300)!r}. Its last words: {read(self.log, 300)!r}")
     def reach(self, *do, wait=90, key="home"):
-        p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/{key}", "-at", f"[{self.ip}%{self.card}]:4244", *do], capture_output=True, timeout=wait)
+        p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/{key}", "-at", f"[{self.ip}%{self.card}]:4244", *do], capture_output=True, timeout=wait,
+            input=(do[1] + "\n").encode() if do[0] == "install" else b"")   # there is no phone that asks
         return p.returncode, p.stdout.decode(errors="replace").strip(), p.stderr.decode(errors="replace").strip()
     def home(self, *do, key="home", wait=90, types=""):   # without the phone, by its name
         p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/{key}", *do], capture_output=True, timeout=wait, input=types.encode())

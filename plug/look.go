@@ -39,6 +39,7 @@ type Report struct {
 	Works    []string `json:"-"`                      // the programs of home that run now
 	Writing  bool     `json:"-"`                      // a job is being put on its own disk
 	Stick    bool     `json:"-"`                      // it was started from a stick that says whose it is
+	Led      bool     `json:"-"`                      // the phone or a stick started it, so the home it had stays outside
 }
 
 // ID says that a disk is still the same one, at the same start of this

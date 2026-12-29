@@ -34,7 +34,11 @@ func rows(r Report) (all [][2]string) {
 		if r.Place == "1" || r.Place == "2" {
 			which = "the system in place " + r.Place
 		}
-		add("BytesOS", "is installed on %s, %s runs. Its home can work on it over the network", r.Own, which)
+		can := "Its home can work on it over the network"
+		if r.Led {
+			can = "The home it had can come in again after a start without the phone or a stick"
+		}
+		add("BytesOS", "is installed on %s, %s runs. %s", r.Own, which, can)
 	}
 	if len(r.Disks) == 0 {
 		add("Disks", "none found")

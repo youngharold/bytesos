@@ -33,11 +33,11 @@ Any other job is a small file, sent with `work NAME JOB.json`. Paths are seen fr
 2. **It is locked in** before its first instruction.
 3. **Home speaks to it through one socket** in its folder, `/talk/door.sock`. The way there is the [same door](plug.md) as for everything else: one key, nothing else is open on the network.
 
-Everything runs from memory. A job with `keep` also lies on the disk from which the computer starts, behind the two places for systems: first a list, then the files as plain bytes, without a file system. The list is written last and in turns into two places, so a power cut leaves the old jobs or the new ones. After a start every file is read once and must have its sum, or the job does not begin. The disk is open only while a file or the list is written and read back, and once at a start that has jobs to begin again. A computer that keeps no job never opens it for them. Home sees what is wrong in `work`.
+Everything runs from memory. A job with `keep` also lies on the disk from which the computer starts, behind the two places for systems: first a list, then the files as plain bytes, without a file system. The list is written last and in turns into two places, so a power cut leaves the old jobs or the new ones. After a start every file is read once and must have its sum, or the job does not begin. The disk is open only while a file or the list is written and read back. That happens when home keeps a job or takes one off, at a start that has jobs on the disk, five minutes after these jobs began, and at each restart that somebody asks for. A computer that keeps no job never opens it for them. Home sees what is wrong in `work`.
 
 The list also says whose jobs these are. When a computer gets a new home, the ones from before count for nothing, and until it has started again neither home can put anything on that disk over the network.
 
-A job could be the reason why a computer stops. So after two starts in a row that did not last until five minutes after the jobs had begun, they wait for one start. They also wait when the phone is on the cable, because then somebody is repairing something. A job that you send again without `keep` is taken off the disk.
+A job could be the reason why a computer stops. So after two starts in a row that did not last until five minutes after the jobs had begun, they wait for one start. They also wait when the phone or a stick started the computer, because then somebody is repairing something. A job that you send again without `keep` is taken off the disk.
 
 `end` stops a job first and takes it off the disk then. If the disk does not let itself be written, the job has ended all the same, and home hears that it will come back after a restart.
 

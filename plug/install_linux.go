@@ -55,6 +55,12 @@ func (h *hardware) onDisk(name, id string, do func(d disk, size int64) error) er
 	if !found {
 		return fmt.Errorf("%q is not the disk any more that was asked about", name)
 	}
+	// With two of them nobody could say whose computer it is
+	for _, d := range list {
+		if d.Name != name && built("/sys", d.Name) && isOwn("/dev/"+d.Name) {
+			return fmt.Errorf("BytesOS is on %s already. Install it there, or take that disk out first", d.Name)
+		}
+	}
 	if s := number("/sys/block", name, "queue/logical_block_size"); s != sector {
 		return fmt.Errorf("its sectors have %d bytes, I can only do %d", s, sector)
 	}
@@ -181,7 +187,15 @@ func (h *hardware) decide() {
 	note("the system in place %d does not start, I stay: %v", n, err)
 }
 
-var errMoved = errors.New("this computer has got a new home. It has to start again first")
+func isOwn(dev string) bool {
+	f, err := os.Open(dev)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	_, err = ownOf(f)
+	return err == nil
+}
 
 // belongs says whether this computer still has the home it had when it started.
 // An installation for another one counts from the next start on. Until then
@@ -227,10 +241,17 @@ func (h *hardware) mine(do func(d disk, size, keep int64, own Own) error) (wrote
 
 // shelf opens it for the jobs
 func (h *hardware) shelf(do func(d disk, size, keep int64) error) error {
-	wrote, name, err := h.mine(func(d disk, size, keep int64, _ Own) error { return do(d, size, keep) })
+	again := func() { // so that the screen says it
+		select {
+		case h.changed <- true:
+		default:
+		}
+	}
+	wrote, name, err := h.mine(func(d disk, size, keep int64, _ Own) error { again(); return do(d, size, keep) })
 	if wrote {
 		h.did.Store(&name)
 	}
+	again()
 	return err
 }
 

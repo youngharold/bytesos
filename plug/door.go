@@ -32,7 +32,8 @@ import (
 // another BytesOS in the memory. The disks stay locked.
 type doorway struct {
 	over func() bool // says that this door is closed for good
-	old  bool        // of a home that was there before the phone came
+	old  bool        // of a home that this computer had when it started
+	made func(Own)   // hears of an installation
 	key  ed25519.PrivateKey
 	root string
 	// next starts another system
@@ -303,6 +304,9 @@ func (d *doorway) take(r *http.Request) error {
 		}
 	}
 	place := "memory"
+	if d.stays {
+		place = byHome
+	}
 	if r.URL.Query().Get("keep") != "" {
 		if d.keep == nil {
 			return errors.New("BytesOS is not installed on this computer")
@@ -311,8 +315,13 @@ func (d *doorway) take(r *http.Request) error {
 			return err
 		}
 	}
+	if d.over != nil && d.over() {
+		return errMoved
+	}
 	return d.next(kernel, system, place)
 }
+
+var errMoved = errors.New("this computer has got a new home. It has to start again first")
 
 // settle installs BytesOS on one disk of this computer. The phone lets this
 // through only after a person has said yes to this very disk. The answer is the
@@ -352,9 +361,14 @@ func (d *doorway) settle(r *http.Request) (string, error) {
 		return "", err
 	}
 	own := Own{Key: base64.RawURLEncoding.EncodeToString(key.Seed()), Home: home}
-	return door.Name(pub), d.onDisk(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), func(to disk, size int64) error {
-		return install(to, size, f, i.Size(), own)
+	err = d.onDisk(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), func(to disk, size int64) error {
+		err := install(to, size, f, i.Size(), own)
+		if err == nil && d.made != nil {
+			d.made(own)
+		}
+		return err
 	})
+	return door.Name(pub), err
 }
 
 // receive reads one file and keeps it only when every byte is the one that was sent.

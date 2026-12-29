@@ -31,7 +31,7 @@ func (o one) keep(file string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(f, "%s %s\n", o.name, plain(o.label))
+	_, err = fmt.Fprintf(f, "%s %s\n", o.name, strings.Join(strings.Fields(plain(o.label)), " "))
 	return errors.Join(err, f.Sync(), f.Close())
 }
 

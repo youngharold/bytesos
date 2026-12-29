@@ -70,7 +70,8 @@ if [ "$grub_platform" = pc ]; then
         halt
     fi
 fi
-search --no-floppy --fs-uuid --set=root 4279-5465
+# A disk with BytesOS on it has the same number. The drive that this comes from is first
+search --no-floppy --hint=$root --fs-uuid --set=root 4279-5465
 if [ -f /home.cfg ]; then source /home.cfg; fi    # on a stick, see tools/make-stick.sh
 function bytesos {
     echo "BytesOS starts. This can take a minute from a slow port."
@@ -123,10 +124,10 @@ truncate -s $(((cylinders * 16065 - 2048) * 512)) "$w/part"
 mkfs.fat -F 32 -g 255/63 -n BYTESOS -h 2048 -i 42795465 "$w/part" >/dev/null
 mcopy -s -i "$w/part" "$w/files/"* ::/
 cat >"$w/early.cfg" <<'CFG'
-search --no-floppy --fs-uuid --set=root 4279-5465
+search --no-floppy --hint $root --fs-uuid --set=root 4279-5465
 configfile /EFI/debian/grub.cfg
 CFG
-grub-mkimage -O i386-pc -d "$pc/usr/lib/grub/i386-pc" -p /EFI/debian -c "$w/early.cfg" -o "$w/core" \
+grub-mkimage -O i386-pc -d "$pc/usr/lib/grub/i386-pc" -p '(,msdos1)/EFI/debian' -c "$w/early.cfg" -o "$w/core" \
     biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm cpuid test sleep halt reboot
 python3 - "$w" "$pc/usr/lib/grub/i386-pc/boot.img" <<'PY'
 import struct, sys

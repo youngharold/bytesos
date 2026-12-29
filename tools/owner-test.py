@@ -4,9 +4,12 @@ from computers import *
 bad = 0
 def want(ok, what, more=""):
     global bad; say(("ok   " if ok else "FAIL ") + what + ("" if ok else f": {str(more)[:900]}")); bad |= not ok
-c = Computer(sys.argv[1]); keep = 48 << 20
+c = Computer(sys.argv[1]); c.monitor = True; keep = 48 << 20
 def install(key):
     r = c.report(); c.meet(key); disk = next(d for d in r["disks"] if d["kind"] != "NVMe SSD")
+    if key == "second":
+        other = next(d for d in r["disks"] if d["kind"] == "NVMe SSD")["name"]; x = c.reach("install", other, f"{w}/image", key=key)
+        want(x[0] and "already" in x[2] and sums(f"{c.d}/nvme") == c.other, "its second disk cannot get another owner", x)
     r = c.reach("install", disk["name"], f"{w}/image", key=key); assert r[0] == 0, r
 def shelf():                                    # the names of the jobs on its disk
     with open(f"{c.d}/sata", "rb") as f:
@@ -17,6 +20,9 @@ c.on(False); me = c.report()["model"][:8]; old = lambda *a, **k: c.home("-on", m
 json.dump({"files": {"worker": "/w/build/plug/worker"}, "run": ["worker", "serve"], "memory_mb": 64, "percent": 50, "again": True, "keep": True}, open(f"{w}/job.json", "w"))
 r = old("work", "first", f"{w}/job.json"); want("also after" in r[2], "the first home has a job on it", r); time.sleep(1); c.off()
 want(shelf() == [b"first"], "it lies on its disk", shelf())
+# A cable can be loose for a moment, and some computers want the drive gone
+c.on(True); c.report(); time.sleep(2); c.pull("drive", "cable"); time.sleep(6)
+r = old("hello", wait=30); want(r[0] != 0, "the first home stays outside also when the phone is gone", r); c.off()
 # Somebody else starts it with a phone of their own. The first home knows its address
 c.on(True); c.report(); time.sleep(4)
 r = old("hello", wait=30); want(r[0] != 0, "while the other phone is there, the first home stays outside", r)

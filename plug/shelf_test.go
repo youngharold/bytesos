@@ -435,3 +435,38 @@ func TestNewOwner(t *testing.T) {
 		t.Fatal("they are still there")
 	}
 }
+
+// While a job is on its way to the disk, home ends it and sends another one with
+// the same name. The first one must not come back after a restart
+func TestAnotherWithTheSameName(t *testing.T) {
+	const size = 2 << 30
+	f, left := bigPaper(t, size), 1<<30
+	s, h := shopOf(t, func(string, io.Writer) (func() error, func(), error) { return runs() })
+	onPaper(t, s, f, size, &left)
+	a, _ := partOf(t, h.URL, 5000, 1)
+	job := func(more string) (int, string) {
+		return send(t, "PUT", h.URL+"/work?name=ai", `{"files":{"p":"`+a+`"},"run":["p"],"memory_mb":9,"percent":5`+more+`}`)
+	}
+	if c, x := job(""); c != 200 {
+		t.Fatal(c, x)
+	}
+	s.mu.Lock()
+	one := s.all["ai"]
+	s.mu.Unlock()
+	if c, x := send(t, "DELETE", h.URL+"/work?name=ai", ""); c != 200 {
+		t.Fatal(c, x)
+	}
+	if c, x := job(""); c != 200 {
+		t.Fatal(c, x)
+	}
+	if err := s.store("ai", one); err == nil || s.isKept("ai") {
+		t.Fatal("a job that has ended went onto the disk:", err)
+	}
+	if k, _ := keptOn(f, size, shelfTestKeep); len(k.Jobs) != 0 {
+		t.Fatal(k)
+	}
+	s.close() // the computer gets another home
+	if c, x := job(""); c == 200 || !strings.Contains(x, "new home") {
+		t.Fatal("a job began for the home from before:", c, x)
+	}
+}

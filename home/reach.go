@@ -6,6 +6,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -22,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -75,6 +77,15 @@ func plain(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// aName is how a computer is called: its public key
+var aName = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
+// has says whether these words are somewhere in a file
+func has(file, words string) (bool, error) {
+	b, err := os.ReadFile(file)
+	return bytes.Contains(b, []byte(words)), err
 }
 
 func (l letters) Write(b []byte) (int, error) {
@@ -317,24 +328,28 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 			}
 			v := url.Values{"disk": {d.Name}, "id": {d.ID}, "home": {door.Name(door.Public(key))}}
 			fmt.Fprintf(letters{os.Stderr}, "%s: %d GB %s, %s. On it now: %s\n", d.Name, d.GB, d.Kind, d.Model, d.Contents)
-			if slices.ContainsFunc(book(guest), func(o one) bool { return o.name == phone }) { // from a stick, so the question is here
+			if ofStick, err := has(do[2], "set whose=plug.home="); err != nil {
+				return err
+			} else if ofStick {
+				return errors.New("that is the image of a stick. A disk needs the drive itself, out/plug.img")
+			}
+			if !slices.ContainsFunc(book(guest), func(o one) bool { return o.name == phone }) { // it came from a stick
+				fmt.Fprintln(os.Stderr, "The phone asks, if there is one.")
+			}
+			if err := ask("POST", "/wish?"+v.Encode(), nil, 0, io.Discard); err != nil && !strings.HasPrefix(err.Error(), "404") {
+				return err
+			} else if err != nil { // no phone in between that could ask a person, so the question is here
 				fmt.Fprintf(os.Stderr, "BytesOS takes this whole disk, and everything on it is lost. Type %s to go on: ", plain(d.Name))
 				if s, _ := bufio.NewReader(os.Stdin).ReadString('\n'); strings.TrimSpace(s) != d.Name {
 					return errors.New("nothing was changed")
 				}
-			} else {
-				fmt.Fprintln(os.Stderr, "The phone asks.")
-			}
-			// Without a phone in between, this is the plug, and nobody is there to ask
-			if err := ask("POST", "/wish?"+v.Encode(), nil, 0, io.Discard); err != nil && !strings.HasPrefix(err.Error(), "404") {
-				return err
 			}
 			var name strings.Builder
 			if err := send("/disk", v, [][2]string{{"image", do[2]}}, &name); err != nil {
 				return err
 			}
-			o := one{name: strings.TrimSpace(name.String()), label: strings.ReplaceAll(strings.TrimSpace(r.Maker+" "+r.Model), "\n", " ")}
-			if len(o.name) != 43 {
+			o := one{name: strings.TrimSpace(name.String()), label: r.Maker + " " + r.Model}
+			if !aName.MatchString(o.name) {
 				return errors.New("it does not say who it is now")
 			}
 			fmt.Fprintln(out, o.name)

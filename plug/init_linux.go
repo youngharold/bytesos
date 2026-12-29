@@ -52,7 +52,8 @@ func main() {
 	}
 	defer func() { // the first program must never end
 		if e := recover(); e != nil {
-			fmt.Println("\n  BytesOS stopped with an error:", e, "\n  The computer restarts in one minute.")
+			// Not here: a console that somebody has stopped would hold it for ever
+			go fmt.Println("\n  BytesOS stopped with an error:", e, "\n  The computer restarts in one minute.")
 			beforeLeaving.Store(nil) // this was no good start, whatever caused it
 			time.Sleep(time.Minute)
 			leave(syscall.LINUX_REBOOT_CMD_RESTART)
@@ -119,12 +120,36 @@ func main() {
 		}
 	}
 	h.redraw = fresh
-	d := &doorway{root: "/", next: startNext, seen: fresh, onDisk: h.onDisk}
+	next := func(kernel, system, place string) error {
+		if h.doing() != "" { // half a system on a disk helps nobody
+			return errors.New("a disk is being written")
+		}
+		return startNext(kernel, system, place)
+	}
+	d := &doorway{root: "/", next: next, seen: fresh, onDisk: h.onDisk, made: func(o Own) { h.made.Store(&o.Key); h.home.Store(&o.Key) }}
 	d.takeOver()
 	var lasting atomic.Pointer[doorway]
 	guest := guestOf(text("/proc/cmdline"))
-	if guest != nil && d.phone == nil {
-		d.phone = guest
+	// Whoever starts a computer with the phone or a stick is alone with it: the home
+	// that it had until now stays outside until the next start, also when the cable
+	// is loose for a moment. A system that this home has sent itself lets it in. An
+	// old computer may find the phone late. One that comes after two minutes is
+	// somebody who looks after a computer that runs, and its home stays.
+	if placeNow() == "" || d.phone != nil {
+		h.led.Store(plugged())
+		go func() {
+			for range 110 {
+				time.Sleep(time.Second)
+				if plugged() {
+					h.led.Store(true)
+				}
+			}
+		}()
+	}
+	if guest != nil {
+		if d.phone == nil {
+			d.phone = guest
+		}
 		d.over = func() bool { // the installation of this home has its own door
 			l := lasting.Load()
 			return l != nil && !l.old
@@ -132,7 +157,6 @@ func main() {
 	}
 	var shop *workshop
 	var speed float64
-	had := false // it belonged to a home when it started
 	go func() {
 		// Not before the first report: an old computer may take a while to collect
 		// enough chance for a key
@@ -147,7 +171,7 @@ func main() {
 			if !met.Swap(true) {
 				fresh()
 			}
-		}, d, &lasting, guest != nil)
+		}, d, &lasting, guest != nil, &h.led)
 	}()
 	for {
 		r := look("/")
@@ -156,8 +180,11 @@ func main() {
 		}
 		r.ReadGBs = speed
 		if h.writing.TryLock() {
+			r.Locked = h.refuse() == nil
+			for i := range r.Disks { // it may have been open for a moment while we looked
+				r.Disks[i].Locked = text("/sys/block", r.Disks[i].Name, "ro") == "1"
+			}
 			h.writing.Unlock()
-			r.Locked = r.Locked && h.refuse() == nil
 		} else { // a job is being put on its own disk. Look again when that is done
 			r.Writing = true
 			go func() {
@@ -169,24 +196,29 @@ func main() {
 				}
 			}()
 		}
-		r.Place, r.Stick = placeNow(), guest != nil
+		r.Place, r.Stick, r.Led = placeNow(), guest != nil, h.led.Load()
 		var own Own
-		r.Own, own, _ = ownHome("/sys", "/dev")
+		var two error
+		if r.Own, own, two = ownHome("/sys", "/dev"); two != nil {
+			h.home.Store(new(string)) // whoever had a door loses it
+			lasting.Store(nil)
+			note("%v", two)
+		}
 		if o := h.did.Load(); o != nil {
 			r.Changed = *o
 		}
 		b := forPhone(r)
 		if now.Swap(&b) == nil {
-			had = r.Own != ""
 			close(ready)
 		}
 		tell(append(b, '\n'))
 		reported.Store(true)
 		if r.Own != "" {
 			h.home.Store(&own.Key)
+			made := h.made.Load()
 			l, err := own.lasting(d)
 			if err == nil {
-				l.over = func() bool { return *h.home.Load() != own.Key }
+				l.over = func() bool { return *h.home.Load() != own.Key || l.old && h.led.Load() }
 			}
 			if err == nil && !h.belongs(own) {
 				// The door of the old home closes and the new one opens, but only to say
@@ -195,14 +227,10 @@ func main() {
 					note("%v", errMoved)
 				}
 				if shop != nil {
-					go func() {
-						for _, n := range shop.names() {
-							shop.end(n)
-						}
-					}()
+					shop.close()
 				}
 			} else if err == nil {
-				l.keep, l.old = h.keep, had
+				l.keep, l.old = h.keep, made == nil || *made != own.Key
 				if shop == nil {
 					var err error
 					if shop, err = newWorkshop(fresh); err != nil {
@@ -211,7 +239,7 @@ func main() {
 					} else {
 						shop.disk, shop.read, shop.say, shop.home = h.shelf, h.shelfRead, note, own.mark()
 						wait := ""
-						if plugged() {
+						if h.led.Load() || plugged() {
 							wait = "it waits, because the phone or a stick started this computer"
 						}
 						last := shop.settled
@@ -268,22 +296,20 @@ var ready = make(chan bool) // there is a first report
 // installed computer listens to its home, see lasting.go.
 // With a stick that says whose it is, they listen to that home until there is an
 // installation.
-func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], stick bool) {
+func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], stick bool, led *atomic.Bool) {
 	<-ready
 	busy := map[string]bool{}
 	ejected := map[string]int{}
 	all := func(w io.Writer) error { return machine("/", w, report(), kernelLog()) }
 	gone := make(chan string)
 	for {
-		phone := plugged()
 		for _, c := range cards("/sys") {
 			l := lasting.Load()
-			// Whoever starts a computer with the phone is alone with it: the home that it
-			// had until now waits outside
-			if c.Kind == "cable" && stick && d.key != nil && (l == nil || l.old) {
-				l = d
-			} else if l != nil && l.old && phone {
+			if l != nil && l.old && led.Load() {
 				l = nil
+			}
+			if c.Kind == "cable" && stick && d.key != nil && l == nil {
+				l = d
 			}
 			if busy[c.Name] || c.Kind != "plug" && (c.Kind != "cable" || l == nil) {
 				continue
@@ -456,6 +482,8 @@ type hardware struct {
 	did      atomic.Pointer[string] // the last one that was
 	key      atomic.Pointer[string] // of the installation that was there when this computer started
 	home     atomic.Pointer[string] // of the one that is there now
+	led      atomic.Bool            // the phone or a stick started this computer
+	made     atomic.Pointer[string] // of the one that was made since this computer started
 	writing  sync.Mutex
 	unlocked atomic.Pointer[string] // while its first bytes to its last are written
 	locks    sync.Mutex             // one locks or unlocks at a time
@@ -494,7 +522,8 @@ func newHardware() *hardware {
 	}
 	h.lock()
 	go h.listen(s)
-	for _, m := range []string{"sd_mod", "efivarfs", "coretemp", "k10temp", "acpi_cpufreq"} {
+	// The clocks that start a frozen computer again come first: a driver after them may hang
+	for _, m := range []string{"lpc_ich", "i2c_i801", "iTCO_wdt", "sp5100_tco", "wdat_wdt", "sd_mod", "efivarfs", "coretemp", "k10temp", "acpi_cpufreq"} {
 		h.load(m)
 	}
 	h.scan()
@@ -645,9 +674,9 @@ func (h *hardware) lock() {
 // refuse asks the kernel about each disk and each part of it: is it locked? For
 // tests in a virtual computer the start line can say plug.prove. Then it also
 // tries to write, the same bytes that are there, and must fail.
+//
+// The caller holds writing.
 func (h *hardware) refuse() error {
-	h.writing.Lock()
-	defer h.writing.Unlock()
 	h.lock()
 	prove := strings.Contains(" "+text("/proc/cmdline")+" ", " plug.prove ")
 	all, _ := os.ReadDir("/sys/block")

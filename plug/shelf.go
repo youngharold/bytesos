@@ -160,7 +160,8 @@ func (s *workshop) keptBy(d io.ReaderAt, size, keep int64) (Kept, error) {
 
 // store puts a job and its files on the disk, one file at a time, so that
 // others get their turn in between
-func (s *workshop) store(name string, j Job) error {
+func (s *workshop) store(name string, w *work) error {
+	j := w.job
 	s.keeping.Lock()
 	defer s.keeping.Unlock()
 	mine := map[string]lies{}
@@ -197,10 +198,17 @@ func (s *workshop) store(name string, j Job) error {
 	}
 	begun := false
 	err := s.change(func(_ disk, k Kept, _, _ int64) (Kept, error) {
+		// From here on whoever ends it also takes it off the disk
 		s.mu.Lock()
-		w := s.all[name]
+		here := s.all[name] == w
+		if here {
+			if s.kept == nil {
+				s.kept = map[string]string{}
+			}
+			s.kept[name] = ""
+		}
 		s.mu.Unlock()
-		if w == nil {
+		if !here {
 			return k, errors.New("it was ended meanwhile")
 		}
 		maps.Copy(k.Parts, mine)
@@ -209,9 +217,7 @@ func (s *workshop) store(name string, j Job) error {
 		begun = true
 		return k, nil
 	})
-	if err == nil {
-		s.why(name, "")
-	} else if begun { // so that ending it also takes it off the disk
+	if err != nil && begun { // so that ending it also takes it off the disk
 		s.why(name, "it is not certain that it comes back: "+err.Error())
 	}
 	return err
@@ -247,16 +253,21 @@ func (s *workshop) waits(name string) bool {
 
 // startNew starts what home has sent just now. It comes before an older one
 // with this name that is still on its way from the disk.
-func (s *workshop) startNew(name string, j Job) error {
+func (s *workshop) startNew(name string, j Job) (*work, error) {
 	s.starting.Lock()
 	defer s.starting.Unlock()
 	if err := s.start(name, j); err != nil {
-		return err
+		return nil, err
 	}
 	if s.waits(name) {
 		s.why(name, "")
 	}
-	return nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if w := s.all[name]; w != nil {
+		return w, nil
+	}
+	return nil, errors.New("it was ended meanwhile")
 }
 
 // why notes that a job lies on the disk, and the reason when it does not run

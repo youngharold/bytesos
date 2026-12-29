@@ -8,7 +8,8 @@ def test(kind):
     disk = next(d for d in r["disks"] if d["kind"] != "NVMe SSD"); assert disk["gb"] == 3, disk
     bad = c.reach("install", "sdz", f"{w}/image"); assert bad[0], "installs on a disk that is not there"
     # Cut the power somewhere in the middle of writing: the first sector is empty then
-    p = subprocess.Popen(["/w/build/plug/reach", "-key", f"{c.d}/home", "-at", f"[{c.ip}%{c.card}]:4244", "install", disk["name"], f"{w}/image"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen(["/w/build/plug/reach", "-key", f"{c.d}/home", "-at", f"[{c.ip}%{c.card}]:4244", "install", disk["name"], f"{w}/image"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p.stdin.write((disk["name"] + "\n").encode()); p.stdin.close()
     end = time.time() + 60; empty = lambda: not any(open(f"{c.d}/sata", "rb").read(512))
     while time.time() < end and not empty(): time.sleep(0.01)
     time.sleep(random.uniform(0, 0.3)); c.off(); p.wait()
@@ -37,7 +38,7 @@ def test(kind):
         x = socket.socket(socket.AF_INET6); x.settimeout(2)
         try: x.connect((at[1], port, 0, socket.if_nametoindex(c.lan))); raise Exception(f"PORT {port} IS OPEN")
         except (ConnectionRefusedError, socket.timeout): pass
-    p = c.home("-on", me, "install", "nvme0n1", f"{w}/image"); assert p[0] and "only through the phone" in p[2], p
+    p = c.home("-on", me, "install", "nvme0n1", f"{w}/image", types="nvme0n1\n"); assert p[0] and "only through the phone" in p[2], p
     # Another BytesOS in its memory, over the network, and it is still the same one
     up = lambda: float(c.home("-on", me, "file", "/proc/uptime", wait=120)[1].split()[0])
     start = lambda: json.loads(c.home("-on", me, "report", wait=120)[1])["disks"][0]["id"]  # another one at every start

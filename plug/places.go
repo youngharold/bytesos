@@ -25,6 +25,10 @@ const (
 	mostStarts = 3         // of one that was fine before, until it is given up
 )
 
+// byHome is the place of a system in the memory that came from the home of an
+// installed computer. One from the phone or a stick is only in "memory".
+const byHome = "memory-home"
+
 var placeMark = []byte("BytesOS place 1\n")
 
 // next says which system runs now: 0 is the first one, the one that decides.
@@ -170,9 +174,12 @@ func readPlace(d io.ReaderAt, at int64, head []byte, to []string) error {
 // nextLine is the start line of the next system. When the kernel has a fault, it
 // must not stand there and wait for a person: it starts the computer again, and
 // then the system before this one comes back.
+//
+// Whose stick it was counts only for a system that came through the door of the
+// stick. One that its own home sends listens to its own home.
 func nextLine(now, place string) string {
 	words := slices.DeleteFunc(strings.Fields(now), func(w string) bool {
-		return strings.HasPrefix(w, "plug.place=") || strings.HasPrefix(w, "panic=") || strings.HasPrefix(w, "oops=")
+		return strings.HasPrefix(w, "plug.home=") && place != "memory" || strings.HasPrefix(w, "plug.place=") || strings.HasPrefix(w, "panic=") || strings.HasPrefix(w, "oops=")
 	})
 	return strings.Join(append(words, "plug.place="+place, "panic=20", "oops=panic"), " ")
 }
