@@ -13,11 +13,12 @@ Everything leads to one sentence: *copy yourself*. You plug the phone into anoth
 | | Piece | Done when | Needs |
 | --- | --- | --- | --- |
 | 1 | The first real computer starts it from the plug, [hold B](plug.md#the-first-try-of-our-own-kernel) | logo, button, key and restart, with a photo of what it wrote | an old computer, the phone |
-| 2 | A network card for virtual computers, as a program with one right | it answers a packet from home, and ten thousand of them without losing its place | |
-| 3 | The way a driver gets memory for its device | a driver that gives its device a wrong address is refused, and the test proves it | 2 |
-| 4 | A driver that dies is started again | the network driver is ended a hundred times during one transfer, and the transfer arrives whole | 2, 3 |
-| 5 | The wired cards of old computers: Intel first, then Realtek | the same tests on a real computer | 1, 4 |
-| 6 | The talk with home over that card | home sees the same description of the computer as with the scaffolding | 5 |
+| 2 | **Works with virtual computers, December 28, 2026.** A network card for virtual computers, as a program with one right | it answers a packet from home, and ten thousand of them without losing its place. [Seventy thousand](kernel.md#a-network-card-in-a-virtual-computer) | |
+| 3 | **Works with virtual computers, December 28, 2026.** The way a driver gets memory for its device | a driver that gives its device a wrong address is refused, and the test proves it | 2 |
+| 4 | **Works with virtual computers, December 28, 2026.** A driver that dies is started again | the network driver is ended a hundred times during one transfer, and the transfer arrives whole | 2, 3 |
+| 5a | The wired cards of old computers, Intel first (82540 and 82574 with their families). Virtual computers have these two as well | the tests of 2, 3 and 4 pass with them on virtual computers | 4 |
+| 5b | The same on real ones, then Realtek | the same tests on a real computer | 1, 5a |
+| 6 | The talk with home over that card | home sees the same description of the computer as with the scaffolding | 5a |
 | 7 | Disks, to read only | every disk is listed with its size, and no write can leave the kernel | 3 |
 | 8 | On the phone: the second watchdog, then programs, then a finger | twenty starts in a row without a hang, and a finger presses the button | the phone |
 | 9 | On the phone: what waiting costs | measured at the battery, with the cable off, next to 0.8 W of the scaffolding with the screen off | 8 |

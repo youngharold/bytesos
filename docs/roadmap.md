@@ -5,7 +5,7 @@ Each step is finished when it has run on real hardware and its results are writt
 | | Step | State |
 | --- | --- | --- |
 | 1 | A phone that starts by itself, does a job and comes back after every crash | works on one phone, in [Second Shift](https://github.com/youngharold/second-shift) |
-| K | **[The Bytes Kernel](kernel.md)**, our own from the first instruction. It has [its own roadmap](kernel-roadmap.md), and in the end it carries all the others | starts and draws on one phone |
+| K | **[The Bytes Kernel](kernel.md)**, our own from the first instruction. It has [its own roadmap](kernel-roadmap.md), and in the end it carries all the others | starts and draws on one phone. On virtual computers it runs checked programs, and one of them drives a network card |
 | 2 | Touch and a landscape [start screen](../start/README.md) on that phone, which turns with it | runs, from the phone's own storage |
 | 3 | Widgets: the watcher, a server, the clock | watcher and clock work, a server's disks and heat are next |
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
