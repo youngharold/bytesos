@@ -21,6 +21,7 @@ bad:    .incbin "bad.bin"                       // all of them: name, length, pr
 bad_end:
 #if PROGRAMS > 3
         file    vain
+        file    claims
 #endif
 #endif
 

@@ -25,7 +25,7 @@ static struct pipe {
 } up, down;                                     // to the program that has NET, and from there. They outlive the driver
 static u32 lost, carried;
 
-enum { WHICH_OF_ITS = 0, WHICH_OF_OURS = 8, OURS = 12, STATE = 20, RING = 22, SIZE = 24, SIGNAL = 26,       // registers
+enum { WHICH_OF_ITS = 0, WHICH_OF_OURS = 8, OURS = 12, NEWS = 16, STATE = 20, RING = 22, SIZE = 24, SIGNAL = 26,       // registers
        ON = 28, CALL_AT = 30, TABLE = 32, LIST = 40, BACK_LIST = 48, FIRST_ADDRESS = TABLE };
 
 static volatile u8 *at(u32 reg) { return card.part[0] + reg; }
@@ -135,9 +135,9 @@ static const char *ring(u32 n, u64 which, u64 place)
         if (*at2(SIZE) < BUFFERS)
                 return "the card has too few places";
         *at2(SIZE) = BUFFERS;
-        *at2(SIGNAL) = 0;
-        if (*at2(SIGNAL))
-                return "the card has no signal";
+        *at2(SIGNAL) = *at2(NEWS) = 0;          // both call us the same way. NEWS: its state has changed
+        if (*at2(SIZE) != BUFFERS || *at2(SIGNAL) || *at2(NEWS))
+                return "the card does not do what it is told";
         u64 call = (u64)*at2(CALL_AT) * card.step;
         if (call + 2 > card.length[2])
                 return "the card describes itself wrongly";
@@ -158,6 +158,11 @@ static const char *offer(u64 which, u64 buffer, u64 length)
                 return "there is no such ring";
         if (buffer >= BUFFERS || !length || length > BUFFER)
                 return "there is no such buffer";
+#ifdef SICK                                     // for tests: every 500th packet is cut, and the card says that it cannot go on
+        static u32 sent;
+        if (which && ++sent % 500 == 0)
+                length = 5;
+#endif
         struct ring *q = &rings[which];
         q->table[buffer].length = length;
         q->list.which[q->list.count % BUFFERS] = buffer;

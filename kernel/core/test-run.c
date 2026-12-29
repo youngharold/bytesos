@@ -23,28 +23,36 @@ void frame_new(u32 n, struct frame *f) { (void)n; memset(f, 0, sizeof *f); }
 u32 frame_step(u32 n, const struct frame *f) { (void)n; (void)f; return 7; }
 u32 asked(const struct frame *f) { return f->word; }
 enum why enter(u32 n, struct frame *f, u64 end) { (void)end; time_ += 3; f->r[12] = (u64)f; return act[n](f->r); }
-u64 now_us(void) { return time_; }
+static u32 stubborn; static void refuses(void);
+u64 now_us(void) { if (stubborn) refuses(); return time_; }
 void print(const char *s) { letters += strlen(s); }
 void hex(u64 n) { (void)n; }
 void decimal(long n) { (void)n; }
 void line(void) { letters++; }
 void words(u32 n, const char *s, u32 l) { (void)n; memcpy(said, s, l); said[l] = 0; letters += l + 17; }
-void gone(u32 n, const char *why, u32 step) { (void)n; (void)step; last_word = why ? why : "end"; }
+static u32 falls, again;                        // falls: whoever is stopped shall be started again after 500 us
+void gone(u32 n, const char *why, u32 step)
+{
+        (void)step; last_word = why ? why : "end";
+        if (falls) { program(n)->state = FALLEN; program(n)->until = time_ + 500; }
+}
+void start_again(u32 n) { if (time_ < program(n)->until) { bad++; puts("WRONG: too early"); } again++; end(n); }
 void window_fill(int x, int y, int w, int h, u32 c) { (void)c; fills++; if (x < 100 || y < 100 || x + w > 150 || y + h > 120) { bad++; puts("WRONG: outside the window"); } }
 void window_show(void) { }
-void start_again(u32 n) { (void)n; }
 
 // An imagined card. It is only memory, and after each question of its driver we look at what a
 // card would read there: every address must lie in the memory of the driver
 static struct { u32 of_its, its, of_ours, ours; u16 none, rings; u8 state, change; u16 ring, size, signal, on, call; u64 table, list, back; } __attribute__((packed, aligned(8))) registers;
-static u32 own[2], calls_it[1], reaches, looked;
+static u32 own[2], calls_it[1], reaches, looked, marked;  // marked: its driver has written something, and still has it
+static void refuses(void) { registers.state = 1; time_ += 1000; }       // the card does not forget
 static struct { const struct { u64 at; u32 length; u16 how, next; } *table; const u16 *list; u64 back; } seen[2];
-static void may_reach(int yes) { reaches = yes; if (!yes) memset(seen, 0, sizeof seen); }
+static void may_reach(int yes) { if (!yes && marked && memory[2][MOST_MEMORY - 1] != 0x55) { bad++; puts("WRONG: the memory was emptied before the card was stopped"); } marked = 0; reaches = yes; if (!yes) memset(seen, 0, sizeof seen); }
 static void card_looks(u32 n)
 {
         u64 from = (u64)memory[n], to = from + MOST_MEMORY;
         if (registers.on) {
                 registers.on = 0;
+                if (registers.size != BUFFERS) { bad++; puts("WRONG: the card has another number of places"); }
                 registers.size = 256;
                 if (registers.ring < 2 && seen[registers.ring].table) { bad++; puts("WRONG: the buffers move while the card has them"); }
                 if (registers.ring > 1) { bad++; puts("WRONG: a ring that we do not know"); return; }
@@ -101,6 +109,7 @@ static u32 chosen, forgets;
 static enum why drives(u64 *r)
 {
         static const u64 odd[] = { 0, 1, 2, 31, 32, 33, 2047, 2048, 2049, 4096, 65536, MOST_MEMORY - RING_ROOM, MOST_MEMORY - RING_ROOM + 1, MOST_MEMORY - RING_ROOM + 2048, MOST_MEMORY, 0xffffffff, 1UL << 32, 1UL << 63, ~0UL, -2048UL, 0xfff, 0x1000, 0x1007 };
+        memory[2][MOST_MEMORY - 1] = 0x55; marked = 1;
         if (forgets) memset(seen, 0, sizeof seen), forgets = 0;
         card_looks(2);
         if (!calls--) return ENDED;
@@ -220,11 +229,35 @@ int main(void)
                 calls = 60; chosen = forgets = 0;
                 for (u32 k = 0; k < 200 && program(2)->state != OVER; k++) { time_ += 5; if (rand() % 3 == 0) card_called(); turn(); }
                 stopped += program(2)->stopped;
-                if (program(2)->state != OVER) end(2);
+                if (program(2)->state != OVER) {
+                        if (rand() % 2) continue;       // the next one is loaded over it
+                        end(2);
+                }
                 is(!reaches, "its driver is gone, and the card still reaches the memory");
         }
         if (!bad) printf("a driver that asks for anything: 20000 times, %u of them stopped, %u looks of the card\n", stopped, looked);
         is(looked > 100000 && stopped > 10000, "the driver did too little");
+
+        // one that falls: started again when its time has come, and nobody can write to it meanwhile
+        begin(0, 1, &mail, &g_mail, 1); begin(1, 0, 0, 0, 0); act[0] = waits; act[1] = stop; end(2);
+        struct right wrong = clock; begin(1, 1, &wrong, &g_clock, 1); act[1] = pretends; calls = 0; falls = 1; again = 0;
+        turn();
+        while (program(1)->state == WAITING || program(1)->state == RESTING) { time_ += 1000; turn(); }
+        is(program(1)->state == OVER || program(1)->state == FALLEN, "it should have fallen");
+        program(1)->state = FALLEN; program(1)->until = time_ + 500;
+        struct message m = { 0, 0, 0, { 0 } };
+        is(!send(1, &m, 1), "a message for one that has fallen");
+        u64 when = turn();
+        is(!again && when == program(1)->until, "it is not woken for the one that has fallen");
+        time_ = when; turn();
+        is(again == 1, "it is not started again");
+        falls = 0;
+
+        // a card that does not forget is never given to anybody again, and reaches nothing
+        act[2] = drives; calls = 5;
+        is(!begin(2, 1, &drive, &g_drive, 1), "the card for the last time");
+        stubborn = 1; end(2); stubborn = 0; registers.state = 0;
+        is(!reaches && !card_there() && !!begin(2, 1, &drive, &g_drive, 1), "a card that does not stop");
 
         printf(bad ? "%u WRONG\n" : "rights, words, windows, messages, fingers, a card: all good\n", bad);
         return bad != 0;

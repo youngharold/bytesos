@@ -66,7 +66,10 @@ packet: r3 = 62                 ; is it whole, and one of the two kinds that we 
         if r8 == r4 go known
         r4 = ICMP
         if r8 != r4 go next
-known:  call sum
+known:  r3 = load1 r2 + 22      ; nobody can send from an address of many
+        r4 = 255
+        if r3 == r4 go next
+        call sum
         r4 = 0xffff
         if r3 != r4 go next     ; something was lost on the way
         r4 = UDP
@@ -123,8 +126,14 @@ piece:  call ours
         r3 = load2 r2 + 58      ; both lengths must be the same
         r4 = load2 r2 + 18
         if r3 != r4 go next
-        r4 = 24
-        if r9 < r4 go next
+        r4 = 32                 ; at least 8 bytes in it. Our answers have none, so nobody can make
+        if r9 < r4 go next      ; two of us answer each other for ever
+        r6 = load4 r2 + 74
+        r7 = r6 + 24
+        if r7 != r9 go next
+        r7 = r6 & 7
+        r0 = 0
+        if r7 != r0 go next
         r1 = FILE
         r3 = load4 r2 + 62      ; 0 which transfer, 4 which piece, 8 of how many, 12 bytes in it, 16 the bytes
         r4 = load4 r1
@@ -138,12 +147,6 @@ same:   r3 = load4 r2 + 66
         if r3 != r4 go answer   ; not the one that we want
         r5 = load4 r2 + 70
         if r3 >= r5 go answer
-        r6 = load4 r2 + 74
-        r7 = r6 + 24
-        if r7 != r9 go next
-        r7 = r6 & 7
-        r0 = 0
-        if r7 != r0 go next
         r4 = r4 + 1
         store4 r1 + 4 = r4
         r7 = load8 r1 + 8       ; the sum: any piece that is missing, wrong, twice or in another order changes it

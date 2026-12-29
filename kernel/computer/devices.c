@@ -42,9 +42,9 @@ static void look_closer(u32 device)
                 if ((first & 255) == 9 && kind < 3 && !c.part[kind]) {
                         u64 room = room_of(device, look(device, next + 4) & 255);
                         u32 from = look(device, next + 8), bytes = look(device, next + 12);
-                        if (room && !(from & 3) && bytes <= 0x10000) {
+                        if (room && !(from & 3)) {
                                 c.part[kind] = (volatile u8 *)(room + from);
-                                c.length[kind] = bytes;
+                                c.length[kind] = bytes < 0x10000 ? bytes : 0x10000;     // we need only the beginning
                                 if (kind == 2)
                                         c.step = look(device, next + 16);
                         }

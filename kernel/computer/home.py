@@ -4,7 +4,8 @@
 # takes packets through the socket, each with its length before it (4 bytes).
 #   ping=N    N echoes of all lengths, 8 on their way at once, each must come back as it was
 #   quiet=N   nothing for N seconds: the computer should sleep
-#   odd       packets that must not be answered, and the kernel must live on
+#   odd       packets with mistakes: only those may be answered that make sense after all
+#   flood=N   N packets as fast as possible, and an echo must come back meanwhile
 #   send=N    a file of N pieces of 1024 bytes, 8 at once, sent again until all have arrived
 import random, select, socket, struct, sys, time
 
@@ -72,22 +73,45 @@ for what in sys.argv[2:]:
             if not 0 <= k < n or a[1][4:] != struct.pack(">HH", 7, k & 0xffff) + body(k): fail("an echo that nobody has sent", k); return None
             return k
         r = window(n, lambda k: packet(58, b"\x80\0\0\0" + struct.pack(">HH", 7, k & 0xffff) + body(k), us, card, 2), back)
-        say(f"{n} echoes came back as they were, {r} asked for again, {(time.time() - t) / n * 1e6:.0f} us each")
+        if not bad: say(f"{n} echoes came back as they were, {r} asked for again, {(time.time() - t) / n * 1e6:.0f} us each")
     if what == "quiet": time.sleep(n); say(f"{n} seconds of nothing")
-    if what == "odd":
-        ok = packet(58, b"\x80\0\0\0\0\1\0\1abcd", us, card, 2); more = random.Random(2)
-        odd = [ok[:-1] + b"x", ok[:20] + b"\x3b" + ok[21:], ok[:14] + b"\x40" + ok[15:], ok[:18] + b"\xff\xff" + ok[20:], ok[:18] + b"\0\0" + ok[20:], ok[:12] + b"\x08\0" + ok[14:],
-               ok[:40], ok[:14], packet(58, b"\x80\0\0\0\0\1\0\1abcd", HERE, card, 2), packet(58, b"\x82\0\0\0\0\1\0\1abcd", us, card, 2),
-               packet(17, struct.pack(">HHHH", 9, 7007, 24, 0) + b"\0" * 15, us, card, 6), packet(17, struct.pack(">HHHH", 9, 7007, 40, 0) + struct.pack("<4I", 5, 0, 9, 99) + b"\0" * 16, us, card, 6),
-               packet(17, struct.pack(">HHHH", 9, 7008, 40, 0) + struct.pack("<4I", 5, 0, 9, 16) + b"\0" * 16, us, card, 6), packet(58, b"\x87\0\0\0\0\0\0\0" + us + b"\x01\x01" + ME, us, card, 2, 64)]
-        for i in range(2000): b = bytearray(ok + bytes(60)); b[more.randrange(12, 58)] ^= 1 << more.randrange(8); odd.append(bytes(b[:more.randrange(14, len(b))]))
-        for i in range(2000): odd.append(card + ME + b"\x86\xdd\x60" + more.randbytes(more.randrange(0, 1499)))
-        for i, p in enumerate(odd):
+    if what == "odd":                           # each with the answer that it may get: None, or the first bytes of it
+        rnd = random.Random(2); udp = lambda p, body, to=7007: struct.pack(">HHHH", p, to, 8 + len(body), 0) + body; echo = b"\x80\0\0\0\0\1\0\1"
+        ok = packet(58, echo + b"abcd", us, card, 2); no = packet(58, echo + b"none", us, card, 2); ask = b"\x87\0\0\0\0\0\0\0"; full = lambda *n: udp(9, struct.pack("<4I", *n) + b"\0" * 16)
+        odd = [(p, None) for p in [no[:-1] + b"x", no[:20] + b"\x3b" + no[21:], no[:14] + b"\x40" + no[15:], no[:18] + b"\xff\xff" + no[20:], no[:18] + b"\0\0" + no[20:], no[:12] + b"\x08\0" + no[14:], no[:40], no[:14],
+               packet(58, echo + b"none", HERE, card, 2), packet(58, b"\x82" + echo[1:] + b"none", us, card, 2), packet(58, echo + b"none", us, card, 2, a=bytes.fromhex("ff02") + bytes(13) + b"\1"),
+               packet(17, udp(9, bytes(7)), us, card, 6), packet(17, udp(9, bytes(16)), us, card, 6), packet(17, udp(7007, struct.pack("<IIQ", 5, 0, 0)), us, card, 6), packet(17, full(5, 0, 9, 99), us, card, 6), packet(17, full(5, 0, 9, 0xfffffff8), us, card, 6),
+               packet(17, full(5, 0, 9, 15), us, card, 6), packet(17, udp(9, struct.pack("<4I", 5, 0, 9, 16) + bytes(16), 7008), us, card, 6), packet(17, full(5, 0, 9, 16), HERE, card, 6), packet(58, ask + us, us, card, 2, 64), packet(58, ask + HERE, us, card, 2),
+               packet(58, ask + us[:15], us, card, 2), packet(58, ask + us, us, card, 2, a=bytes(16))]]
+        for i in range(1000): b = bytearray(no); b[rnd.randrange(22, len(b))] ^= 1 << rnd.randrange(8); odd.append((bytes(b[:rnd.randrange(14, len(b) + 1)]), None))
+        for i in range(1000): odd.append((card + ME + b"\x86\xdd\x60" + rnd.randbytes(rnd.randrange(0, 1499)), None))
+        for i in range(2000):                   # the sum is right, the rest is anything
+            body = bytes([rnd.choice([128, 128, 129, 133, 134, 135, 135, 136, 137, rnd.randrange(256)]), rnd.choice([0, 0, 0, 1]), 0, 0]) + rnd.randbytes(4) + rnd.choice([b"", us, us[:-1], us]) + rnd.randbytes(rnd.choice([0, 1, 7, 8, 600, 1400]))
+            to = rnd.choice([us, us, HERE, bytes.fromhex("ff02") + bytes(13) + b"\1"]); may = None
+            if len(body) >= 8 and body[:2] == b"\x80\0" and to == us: may = b"\x81\0", body[4:]
+            if body[:2] == b"\x87\0" and body[8:24] == us: may = b"\x88\0", None
+            odd.append((packet(58, body, to, card, 2), may))
+            n = rnd.choice([0, 8, 16, 1024, 1400]); say_n = rnd.choice([n, n, n + 8, n - 8, 1 << 31, 2**32 - 8]) & 0xffffffff
+            body = udp(rnd.choice([9, 7007]), struct.pack("<4I", rnd.choice([1, 2]), rnd.choice([0, 0, 1, 2, 2**32 - 1]), rnd.choice([0, 1, 3, 2**32 - 1]), say_n) + rnd.randbytes(n + rnd.choice([0, 0, 0, 3])), rnd.choice([7007, 7007, 7007, 7]))
+            good = to == us and body[2:4] == b"\x1b\x5f" and len(body) == 24 + say_n and say_n >= 8 and say_n % 8 == 0
+            odd.append((packet(17, body, to, card, 6), (body[2:4] + body[:2], None) if good else None))
+        answers = 0; good = ok, (b"\x81\0", ok[58:])         # after every eighth a good one, so that none is dropped for want of room
+        for i, (p, may) in enumerate(x for k, y in enumerate(odd) for x in ([y, good] if k % 8 == 7 or k == len(odd) - 1 else [y])):
             c.send(p)
-            if i % 8 == 7 and (a := c.get(time.time() + 0.002)) and not (a[0] == 58 and a[1][8:12] == b"abcd"): fail("it answered", i, a)
-        while a := c.get(time.time() + 0.3):    # what a turned bit does not touch may be answered, if the sum is right
-            if not (a[0] == 58 and a[1][8:12] == b"abcd"): fail("it answered", a)
-        say(f"{len(odd)} odd packets")
+            if not may: continue
+            a = c.get(time.time() + 2); answers += p != ok
+            if not a or a[1][:len(may[0])] != may[0] or (may[1] is not None and a[1][4:] != may[1]): fail("packet", i, "or one before it got", a, "and not", may); break
+        if a := c.get(time.time() + 0.3): fail("an answer too much", a)
+        if not bad: say(f"{len(odd)} odd packets, {answers} of them may be answered and were")
+    if what == "flood":                         # n small ones as fast as they go, and an echo now and then
+        no = packet(58, b"\x82\0\0\0\0\0\0\0", us, card, 2); got = 0
+        for i in range(n):
+            c.send(no)
+            if i % 16 == 0: c.send(packet(58, b"\x80\0\0\0" + struct.pack(">HH", 8, 0) + b"now", us, card, 2))
+            if i % 64 == 0 and c.get(time.time()): got += 1
+        say(f"{n} at once, {got} echoes came back meanwhile")
+        if not got: fail("no echo while it lasted")
+        while c.get(time.time() + 0.3): pass
     if what == "send":
         data = random.Random(3).randbytes(n * 1024); mark = more = int(time.time()) & 0xffffffff; h, w, r, last = 0, 0, 0, None
         for x in struct.unpack(f"<{n * 128}Q", data): h = (h ^ x) * 0x9e3779b97f4a7c15 & 2**64 - 1; h ^= h >> 29
@@ -102,6 +126,6 @@ for what in sys.argv[2:]:
                 if m == mark and w < k <= n: w = k; last = s; ahead = max(ahead, w)
             if time.time() > begin + 100: sys.exit(f"home: WRONG: it takes too long, {w} of {n}")
         if last != h: fail("the sum is", hex(last), "and not", hex(h))
-        say(f"{n} pieces arrived whole, {r} sent again, in {time.time() - t:.1f} s")
+        if not bad: say(f"{n} pieces arrived whole, {r} sent again, in {time.time() - t:.1f} s")
 if c.wrong: fail(c.wrong, "packets were wrong in themselves")
 say("done" if not bad else "SOMETHING IS WRONG"); sys.exit(bad)
