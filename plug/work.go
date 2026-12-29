@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -290,11 +291,49 @@ func (s *workshop) belongsTo(home string, stays *work) bool {
 	if s.home == home {
 		return false
 	}
-	if s.home != "" {
-		s.endAll(stays)
-	}
+	before := s.home
 	s.home, s.kept, s.unread = home, nil, ""
+	if before != "" {
+		s.endAll(stays)
+		s.clear(stays)
+	}
 	return true
+}
+
+// clear takes all others off the list, with their files and what they have said: it
+// belongs to the home before. s.mu is locked, but not while it waits for their end.
+func (s *workshop) clear(but *work) {
+	most := time.After(5 * time.Second)
+	for name, w := range maps.Clone(s.all) {
+		if w == but {
+			continue
+		}
+		away := func() { // s.mu is locked
+			if s.all[name] == w {
+				delete(s.all, name)
+				os.RemoveAll(w.in.Dir)
+			}
+		}
+		s.mu.Unlock()
+		over := false
+		select {
+		case <-w.done:
+			over = true
+		case <-most:
+			most = time.After(0)
+		}
+		s.mu.Lock()
+		if over {
+			away()
+			continue
+		}
+		go func() {
+			<-w.done
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			away()
+		}()
+	}
 }
 
 func (s *workshop) whose() string {

@@ -5,11 +5,14 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"bytesos/door"
 )
@@ -101,15 +104,19 @@ func TestWindowGoesOn(t *testing.T) {
 		}
 		return w.code()
 	}
-	for range 3 * mostMeetings { // all of them ask, and nobody shows a number
+	promise, _ := w.meet(home, "")
+	for range 200 { // all of them ask, and nobody shows a number
 		k := key()
-		if _, err := w.meet(k, ""); !w.first(k) || err != nil {
+		if p, err := w.meet(k, ""); !w.first(k) || err != nil || p == promise {
 			t.Fatal(err)
 		}
 	}
 	w.meet(silent, "")
-	if len(w.meets) != mostMeetings || w.code() != "" || w.answer(door.Question(home)) == "" || !w.lets(home) || !w.first(home) {
-		t.Fatal("the window is blocked", len(w.meets))
+	if p, _ := w.meet(home, ""); p != promise {
+		t.Error("the crowd has changed what was promised to home")
+	}
+	if w.code() != "" || w.answer(door.Question(home)) == "" || !w.lets(home) || !w.first(home) {
+		t.Fatal("the window is blocked")
 	}
 	one := digits(home)
 	if w.lets(silent) || w.first(silent) || w.answer(door.Question(silent)) != "" {
@@ -124,10 +131,11 @@ func TestWindowGoesOn(t *testing.T) {
 	if two := digits(home); two == one || two == "" {
 		t.Error("the same digits for another beginning")
 	}
-	if _, err := w.meet(home, door.Random()); err == nil {
-		t.Error("two numbers for one promise")
+	was := w.own
+	if own, err := w.meet(home, door.Random()); err != nil || own == was { // it would see through it: that is not what was promised
+		t.Error("two numbers for one promise", err)
 	}
-	for range 3 {
+	for range 2 {
 		digits(home)
 	}
 	w.meet(home, "")
@@ -155,5 +163,44 @@ func TestGuestGoesAlong(t *testing.T) {
 	}
 	if s := nextLine("quiet plug.carried", "1", "CCCC"); strings.Contains(s, "plug.home") {
 		t.Error(s)
+	}
+}
+
+// Whoever just stands around at the window goes when others come.
+func TestCrowd(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	c := &crowd{Listener: l}
+	var out, in []net.Conn
+	for range mostGuests + 5 {
+		o, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		i, err := c.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, in = append(out, o), append(in, i)
+	}
+	gone := func(n int) bool {
+		out[n].SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		_, err := out[n].Read(make([]byte, 1))
+		return errors.Is(err, io.EOF)
+	}
+	if len(c.all) != mostGuests || !gone(0) || !gone(4) || gone(5) || gone(mostGuests+4) {
+		t.Error("the wrong ones have gone", len(c.all))
+	}
+	for _, i := range in {
+		i.Close()
+	}
+	if len(c.all) != 0 {
+		t.Error("it counts some that have left", len(c.all))
+	}
+	for _, o := range out {
+		o.Close()
 	}
 }

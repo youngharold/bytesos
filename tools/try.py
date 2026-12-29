@@ -11,14 +11,24 @@ class Machine:
             a += "-drive if=none,id=s,format=raw,file=/stick.img,snapshot=on -device usb-storage,drive=s,bootindex=1,removable=on".split()
         if os.path.exists(f"{d}/q"): os.remove(f"{d}/q")
         self.stick, self.q = stick, subprocess.Popen(a + ["-qmp", f"unix:{d}/q,server,nowait"])
-        self.s = socket.socket(socket.AF_UNIX); end = time.time() + 10
+        self.s = None
+        try: self.link(20)
+        except BaseException: self.off(); raise    # else it goes on and holds the disk
+    def link(self, most):
+        end = time.time() + most
         while True:
-            try: self.s.connect(f"{d}/q"); break
+            self.s = socket.socket(socket.AF_UNIX); self.s.settimeout(10)
+            try:
+                self.s.connect(f"{d}/q"); self.f = self.s.makefile("r"); self.f.readline(); self.say("qmp_capabilities"); return
             except OSError:
+                self.s.close(); self.s = None
                 if time.time() > end or self.q.poll() is not None: raise
                 time.sleep(0.1)
-        self.s.settimeout(10); self.f = self.s.makefile("r"); self.f.readline(); self.do("qmp_capabilities")
     def do(self, what, **how):
+        if self.s is None: self.link(2)
+        try: return self.say(what, **how)
+        except OSError: self.s.close(); self.s = None; raise    # a late answer must not be taken for the next one
+    def say(self, what, **how):
         self.s.sendall(json.dumps({"execute": what, "arguments": how}).encode() + b"\n")
         while True:
             l = self.f.readline()
@@ -28,13 +38,15 @@ class Machine:
             if "return" in a: return a["return"]
     def picture(self):
         self.do("screendump", filename=f"{d}/p.png", format="png"); return open(f"{d}/p.png", "rb").read()
-    def off(self): self.q.kill(); self.q.wait(); self.s.close()
+    def off(self):
+        self.q.kill(); self.q.wait()
+        if self.s: self.s.close()
 
 def runs(): return on is not None and on.q.poll() is None
 def switch(to):
     global on
-    if runs(): on.off()
-    on = Machine(to == "stick") if to != "off" else None
+    if on is not None: on.off()
+    on = None; on = Machine(to == "stick") if to != "off" else None
 
 def ours(host):                                  # a name of somebody else that leads here does not count
     h = host.rsplit(":", 1)[0].strip("[]").lower()
@@ -46,7 +58,7 @@ class Page(http.server.BaseHTTPRequestHandler):
     timeout = 20
     def log_message(self, *a): pass
     def give(self, code, kind="text/plain", body=b""):
-        self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
+        self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-store"); self.send_header("X-Frame-Options", "DENY"); self.end_headers(); self.wfile.write(body)
     def do_GET(self):
         if not ours(self.headers.get("Host", "")): return self.give(403)
         if self.path == "/": return self.give(200, "text/html; charset=utf-8", page())

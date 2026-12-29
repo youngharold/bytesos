@@ -95,7 +95,7 @@ func (h *hardware) fetch(shop *workshop, f io.ReaderAt, need []piece) error {
 
 // keepAI does it for the disk that has just got BytesOS
 func (h *hardware) keepAI(f *face) error {
-	for range 100 { // until the first program works with the new installation
+	for range 900 { // until the first program works with the new installation, a slow disk needs a while
 		if made, now := h.made.Load(), h.shelved.Load(); made != nil && now != nil && *made == *now {
 			return h.wake(f.shop.Load(), true)
 		}

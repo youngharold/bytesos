@@ -18,6 +18,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,13 +51,14 @@ type doorway struct {
 	// work is for programs of home, only on a computer on which BytesOS is installed
 	work *workshop
 
-	mu    sync.Mutex
-	phone ed25519.PublicKey
-	busy  sync.Mutex
-	stays bool               // an installed computer: its key is on its disk and belongs to nobody else
-	waits bool               // for a yes at the keyboard, see invite.go
-	sent  map[string]bool    // away, by the person there
-	meets map[string]meeting // at the window, by key: what we have promised to whom
+	mu     sync.Mutex
+	phone  ed25519.PublicKey
+	busy   sync.Mutex
+	stays  bool            // an installed computer: its key is on its disk and belongs to nobody else
+	waits  bool            // for a yes at the keyboard, see invite.go
+	sent   map[string]bool // away, by the person there
+	secret string          // at the window, for the numbers of invite.go
+	showed int             // how many of them somebody has seen
 	// for the code, see door.Code
 	own, other, shown string
 	in                bool // the person has said yes to the code
@@ -532,8 +534,52 @@ func (d *doorway) serveOn(l net.Listener, h http.Handler, end <-chan bool) error
 		return err
 	}
 	// A new system is large and an old port slow, so only the beginning has a limit
-	s := http.Server{Handler: h, TLSConfig: conf, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 8 << 10, ErrorLog: quiet,
+	idle := 2 * time.Minute
+	if d.waits { // anybody may come in there, so nobody may just stand around
+		l, idle = &crowd{Listener: l}, 10*time.Second
+	}
+	s := http.Server{Handler: h, TLSConfig: conf, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idle, MaxHeaderBytes: 8 << 10, ErrorLog: quiet,
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){}}
 	go func() { <-end; s.Close() }()
 	return s.ServeTLS(l, "", "")
+}
+
+const mostGuests = 100
+
+// crowd lets in as many as there is room for. When it is full, the one that has been
+// there longest goes, because the real home may be the newest.
+type crowd struct {
+	net.Listener
+	mu  sync.Mutex
+	all []net.Conn
+}
+
+func (c *crowd) Accept() (net.Conn, error) {
+	n, err := c.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.all) >= mostGuests {
+		c.all[0].Close()
+		c.all = c.all[1:]
+	}
+	g := &guest{Conn: n, from: c}
+	c.all = append(c.all, g.Conn)
+	return g, nil
+}
+
+type guest struct {
+	net.Conn
+	from *crowd
+}
+
+func (g *guest) Close() error {
+	g.from.mu.Lock()
+	if i := slices.Index(g.from.all, g.Conn); i >= 0 {
+		g.from.all = slices.Delete(g.from.all, i, i+1)
+	}
+	g.from.mu.Unlock()
+	return g.Conn.Close()
 }

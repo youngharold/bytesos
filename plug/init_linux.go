@@ -211,7 +211,7 @@ func main() {
 		// The AI is the computer's own, whoever has woken it
 		r.Asks = slices.Contains(runs, aiName)
 		r.Works = slices.DeleteFunc(runs, func(n string) bool { return n == aiName })
-		if why := shop.ails(aiName, !r.Wakes); why == soon {
+		if why := shop.ails(aiName, r.Brain == ""); why == soon {
 			r.Brain, r.Wakes = "It starts in a moment", false
 		} else if why != "" {
 			r.Brain, r.Wakes = "It does not run: "+why, false
@@ -294,7 +294,9 @@ func main() {
 		}
 		tell(append(b, '\n'))
 		reported.Store(true)
-		if r.Own != "" {
+		// While a system is being written, the disk may say already whose it is, and we do
+		// not know it yet. We look again when that is done
+		if r.Own != "" && h.doing() == "" {
 			h.home.Store(&own.Key)
 			// Its jobs are there also when it has no home yet: the AI may have come with
 			// the stick
@@ -325,7 +327,7 @@ func main() {
 				if shop != nil {
 					shop.close()
 				}
-			} else if err == nil {
+			} else if err == nil && mine {
 				l.keep, l.old = h.keep, made == nil || *made != own.Key
 				if works() {
 					l.work = shop

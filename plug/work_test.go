@@ -278,7 +278,8 @@ func TestPromisedOnce(t *testing.T) {
 // An installation may come over another one while the AI from the stick already runs.
 func TestAnotherInstallation(t *testing.T) {
 	s := &workshop{all: map[string]*work{}, dir: t.TempDir(), free: func() int { return 1000 }, used: func(string) (int, float64) { return 0, 0 }}
-	old, ai := &work{stop: make(chan bool), w: Worker{Name: "old", Ended: "out of memory"}}, &work{stop: make(chan bool), w: Worker{Name: aiName, Runs: true}}
+	room := t.TempDir()
+	old, ai := &work{stop: make(chan bool), done: make(chan bool), in: inside{Dir: room}, w: Worker{Name: "old", Ended: "out of memory"}}, &work{stop: make(chan bool), w: Worker{Name: aiName, Runs: true}}
 	s.all[aiName] = ai
 	if !s.belongsTo("one", ai) || s.belongsTo("one", ai) || s.whose() != "one" {
 		t.Fatal("whose it is")
@@ -287,8 +288,16 @@ func TestAnotherInstallation(t *testing.T) {
 	if s.ails("old", false) != "out of memory" || s.ails(aiName, true) != "" || (*workshop)(nil).ails(aiName, true) != "" {
 		t.Error("why it does not run")
 	}
+	go func() {
+		<-old.stop
+		time.Sleep(50 * time.Millisecond)
+		close(old.done)
+	}()
 	if !s.belongsTo("two", ai) || len(s.kept) != 0 {
 		t.Fatal("the other one")
+	}
+	if _, err := os.Stat(room); s.all["old"] != nil || s.all[aiName] != ai || err == nil {
+		t.Error("the new home sees the job of the old one, or its files are still there")
 	}
 	select {
 	case <-old.stop:

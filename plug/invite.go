@@ -2,11 +2,13 @@ package main
 
 import (
 	"crypto/ed25519"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"bytesos/door"
 )
@@ -18,15 +20,17 @@ import (
 
 // invitation is the door of such a window. It has no handler for anything but the digits.
 func invitation(key ed25519.PrivateKey, installed bool) *doorway {
-	return &doorway{root: "/", key: key, stays: installed, waits: true, sent: map[string]bool{}, meets: map[string]meeting{}}
+	return &doorway{root: "/", key: key, stays: installed, waits: true, sent: map[string]bool{}, secret: door.Random()}
 }
 
-type meeting struct {
-	own string // our number
-	at  time.Time
+// ours is our number for somebody. It is worked out and not kept, so that a crowd of
+// strangers cannot push out what we have promised to the real home. It is another one
+// as soon as any number was shown. d.mu is locked.
+func (d *doorway) ours(who ed25519.PublicKey) string {
+	h := hmac.New(sha256.New, []byte(d.secret))
+	fmt.Fprintf(h, "%d\n%s", d.showed, door.Name(who))
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
 }
-
-const mostMeetings = 50
 
 // meetOne is meet at the window. Many may ask for a promise, and it costs nobody the
 // place. Only who shows a number gets it: then the digits are on the screen, and the
@@ -36,31 +40,19 @@ func (d *doorway) meetOne(me, who ed25519.PublicKey, number string) (string, err
 		return "", errors.New("one after the other")
 	}
 	if number == "" {
-		if _, ok := d.meets[string(who)]; !ok && len(d.meets) >= mostMeetings {
-			oldest := ""
-			for k, m := range d.meets {
-				if oldest == "" || m.at.Before(d.meets[oldest].at) {
-					oldest = k
-				}
-			}
-			delete(d.meets, oldest)
-		}
-		m := meeting{door.Random(), time.Now()}
-		d.meets[string(who)] = m
-		return door.Commit(me, who, m.own), nil
+		return door.Commit(me, who, d.ours(who)), nil
 	}
 	if d.phone != nil && d.other == number { // the same once more, the answer was lost
 		return d.own, nil
 	}
-	m, ok := d.meets[string(who)]
-	if !ok || len(number) != 43 {
+	if len(number) != 43 {
 		return "", errors.New("one after the other")
 	}
-	delete(d.meets, string(who)) // one number for each promise
 	if d.runs++; d.runs > 5 {
 		return "", errors.New("too many tries. Press Esc there, and then H once more")
 	}
-	d.phone, d.own, d.other, d.in = append(ed25519.PublicKey(nil), who...), m.own, number, false
+	d.phone, d.own, d.other, d.in = append(ed25519.PublicKey(nil), who...), d.ours(who), number, false
+	d.showed++ // one number for each promise
 	d.shown = door.Code(me, d.phone, d.own, number)
 	if d.news != nil {
 		go d.news()
