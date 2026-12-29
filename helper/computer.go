@@ -88,6 +88,9 @@ func (v value) text() string {
 	return strings.TrimRight(string(utf16.Decode(u)), "\x00")
 }
 
+// known says whether set can write this value back as it was
+func (v value) known() bool { return v.Kind == 3 || v.Kind == 4 && len(v.Data) == 4 }
+
 func (v value) number() int {
 	if v.Kind != 4 || len(v.Data) != 4 {
 		return 0

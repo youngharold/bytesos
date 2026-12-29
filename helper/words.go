@@ -26,11 +26,28 @@ func decode(b []byte) string {
 	if !marked && zeros*8 < min(len(b), 400) { // a quarter of the letters at least are plain
 		return strings.ToValidUTF8(string(b), "")
 	}
+	return fromUTF16(b)
+}
+
+func fromUTF16(b []byte) string {
+	b = bytes.TrimPrefix(b, []byte{0xff, 0xfe})
 	u := make([]uint16, len(b)/2)
 	for i := range u {
 		u[i] = binary.LittleEndian.Uint16(b[2*i:])
 	}
 	return string(utf16.Decode(u))
+}
+
+// printed reads what one program has printed. sfc writes UTF-16 in every language
+// and does not say so. In Russian or Chinese hardly a letter gives that away, but
+// the ends of its lines do.
+func printed(program string, b []byte) string {
+	for i := 1; program == "sfc" && i < len(b); i += 2 {
+		if b[i] == 0 {
+			return fromUTF16(b)
+		}
+	}
+	return decode(b)
 }
 
 // testPage is what Windows itself asks to find out whether there is an internet.

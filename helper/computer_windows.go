@@ -52,6 +52,7 @@ const mostOutput = 8 << 20
 
 type listener struct {
 	sync.Mutex
+	name  string // of the program
 	b     []byte
 	heard func(string)
 }
@@ -63,7 +64,7 @@ func (l *listener) Write(b []byte) (int, error) {
 		l.b = append(l.b, b[:min(len(b), mostOutput-len(l.b))]...)
 	}
 	if l.heard != nil {
-		l.heard(decode(l.b[max(0, len(l.b)-400)&^1:]))
+		l.heard(printed(l.name, l.b[max(0, len(l.b)-400)&^1:]))
 	}
 	return len(b), nil
 }
@@ -74,13 +75,13 @@ func (windowsComputer) run(ctx context.Context, heard func(string), name string,
 		return output{}, errors.New("no such program")
 	}
 	c := exec.CommandContext(ctx, file, arg...)
-	l := &listener{heard: heard}
+	l := &listener{name: name, heard: heard}
 	c.Stdout, c.Stderr = l, l
 	c.Dir = filepath.Dir(file) // not the phone's drive, which can be pulled out
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	c.WaitDelay = 5 * time.Second
 	err := c.Run()
-	o := output{Text: decode(l.b)}
+	o := output{Text: printed(name, l.b)}
 	var e *exec.ExitError
 	if errors.As(err, &e) && ctx.Err() == nil {
 		o.Code, err = uint32(e.ExitCode()), nil

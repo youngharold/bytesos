@@ -38,6 +38,9 @@ func (s Script) Check() (marks []string, err error) {
 	if Clean(s.For, MaxLine) == "" {
 		return nil, errors.New("the script does not say what it is for")
 	}
+	if len(Clean(s.For, 2*MaxLine)) > MaxLine {
+		return nil, fmt.Errorf("what the script is for is longer than %d letters", MaxLine)
+	}
 	if s.Minutes < 1 || s.Minutes > MaxMinutes {
 		return nil, fmt.Errorf("a script gets 1 to %d minutes", MaxMinutes)
 	}

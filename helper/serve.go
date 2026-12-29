@@ -49,8 +49,10 @@ type helper struct {
 	halt        atomic.Pointer[func()]     // ends what may be ended in the middle, or between two steps
 	scriptsBack map[int]link.Script        // what takes a script back
 
-	guard sync.Mutex // see rescue.go
-	kept  []string   // folders for the way back, gone when the helper ends
+	last  context.Context // ends when Windows ends the helper, see rescue.go
+	hurry func()
+	guard sync.Mutex
+	kept  []string // folders for the way back, gone when the helper ends
 	held  map[int]func()
 	holds int
 }
@@ -62,7 +64,8 @@ type waiting struct {
 }
 
 func newHelper(c computer, show func(string)) *helper {
-	return &helper{c: c, now: time.Now, show: show, undo: map[int]func(context.Context, func(int, string)) result{},
+	last, hurry := context.WithCancel(context.Background())
+	return &helper{c: c, now: time.Now, show: show, last: last, hurry: hurry, undo: map[int]func(context.Context, func(int, string)) result{},
 		plans: map[string]waiting{}, held: map[int]func(){}, scriptsBack: map[int]link.Script{}}
 }
 
@@ -225,7 +228,7 @@ func (h *helper) answer(ctx, halt context.Context, a link.Ask, step func(int, st
 			err = errors.New("Windows did not answer in time")
 		}
 		if err != nil {
-			return link.Answer{Why: err.Error()}
+			return link.Answer{Why: h.hideName(err.Error())}
 		}
 		for id, w := range h.plans {
 			if h.now().After(w.until) {

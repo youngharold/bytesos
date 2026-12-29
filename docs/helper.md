@@ -46,7 +46,7 @@ A look says how things are in short plain sentences, with one of four words: goo
 
 | Name | What it does | Reads | Changes | Way back |
 | --- | --- | --- | --- | --- |
-| `temp` | delete old temporary files | the two folders for temporary files | files older than 7 days in them are gone | none, and the plan says so |
+| `temp` | delete old temporary files | the two folders for temporary files | files and empty folders older than 7 days in them are gone | none, and the plan says so |
 | `print` | restart a stuck print queue | the print service and its folder | waiting jobs leave the queue, the service is restarted | the jobs can be put back until the helper ends |
 | `network` | new address from the router, forget remembered names | the network cards, never the phone's | the address may be another one | none is needed |
 | `files` | check and repair the files of Windows, with DISM and SFC | the files of Windows | damaged ones are replaced by Microsoft's originals | a restore point is made first, if they are switched on |
@@ -63,13 +63,13 @@ Every repair goes the same way:
 2. **Yes.** The plan has a random number. The yes names that number. It counts once, and only for ten minutes.
 3. **Do.** Where a restore point is promised, it is made first. If Windows does not make it, the repair does not begin.
 4. **Look again.** Where there is a look for the same thing, the helper repeats it and shows the result, also when it did not help. After a repair that was broken off it does not look again.
-5. **Back.** What the helper can take back itself, it takes back with a plan and a yes of its own, until it ends.
+5. **Back.** What the helper can take back itself, it takes back with a plan and a yes of its own, until it ends. The page "What was done", at the end of the list on the phone, offers this for every repair of the visit.
 
 A look can be broken off at any time and ends by itself after two minutes, a plan after fifteen. While a repair runs the computer does not fall asleep by itself. Closing the lid still sends it to sleep. A repair that has begun is finished, even when the cable is pulled, because half a repair is worse than none. Only the search for viruses and a script can be stopped in the middle.
 
 Three details that are easy to miss:
 
-- **Temporary files** have no way back, and the plan says so. The helper takes only files that are older than seven days, both by their date and by when they were put there. That is the age at which Windows' own cleaning takes them. It never follows a link out of the folder, and it leaves the folder alone if the folder itself is a link.
+- **Temporary files** have no way back, and the plan says so. The helper takes only files that are older than seven days, both by their date and by when they were put there. That is the age at which Windows' own cleaning takes them. Empty folders of that age go too. It never follows a link out of the folder, and it leaves the folder alone if the folder itself is a link.
 - **Restore points.** Windows makes at most one a day and says "done" even when it has made none. So the helper sets the documented value `SystemRestorePointCreationFrequency` for this moment, puts it back at once, and counts whether there really is a new one. On many computers restore points are switched off. Then the plan says that there is no way back. One visit makes five at most, because new ones push old ones out. After that, repairs that need one are not proposed any more.
 - **The print queue.** Services that need the print service, like Fax, are stopped before it and started again after it. If one does not start, the result says so. A job is not put back when a newer one has taken its number.
 
@@ -120,7 +120,7 @@ What a script leaves behind when it is broken off the helper cannot know. What i
 - The report goes onto the desktop of the computer only as a repair of its own, with a yes.
 
 ## The record on the phone
-The phone writes down each look, each plan, each yes, each no and each result, one line of JSON each, at once and safely on its storage. After the visit the file is packed with gzip. The program can only add to it. One visit can take 1 MB at most, all together 16 MB or 1,000 visits; then the oldest go.
+The phone writes down each look, each plan, each yes, each no and each result, one line of JSON each, at once and safely on its storage. After the visit the file is packed with gzip. The program can only add to it. One visit can take 1 MB at most, all together 16 MB or 1,000 visits; then the oldest go. When the record is full or cannot be written, the phone begins no new repair.
 
 Why gzip: the phone's part uses nothing but Go's own library, and that writes neither xz nor zstd. For files as small as these it makes no difference. The record of a visit with twelve looks and six repairs has 7,283 bytes. Packed it has 2,251 bytes with gzip, 2,230 with zstd and 2,292 with xz.
 
@@ -222,9 +222,10 @@ A signature is the honest way out. All of these need an account, terms or money,
 ## How it is made so that little can go wrong
 - **No command lines from outside.** It starts five programs of Windows and Defender's, each by its full place, with words that are written in this program: `dism`, `sfc`, `wevtutil`, `ipconfig`, `powercfg`, `MpCmdRun`. Never `cmd`, and PowerShell only for [a script](#scripts-the-exception-and-off) that a person has allowed.
 - **Every language.** It asks Windows for numbers and names that are the same everywhere (WMI, XML of the log, the interface of Windows Update). DISM can speak English. For SFC it reads the log, which is always English, and knows Microsoft's sentences in English, German, French and Spanish as a second way.
+- **Not good without having seen it.** If a part of the log of Windows cannot be read, or there is more of it than the helper reads (300 entries of each log), it says so and does not say "good". The daily lists of viruses do not count as an update of Windows.
 - **Nothing from ordinary programs.** (For a script this holds only as far as said above.) The helper has more rights than the programs of the person at the screen, and one of those may be bad. So it throws away the environment it was started with and takes that of the computer. It finds the folders of the person from a place that only administrators can change. What programs of Windows write for it goes into a folder that only administrators can open. It opens no place on the network, because it would sign in there. For that it looks at each part of the way to a folder of the person, and leaves the folder alone if one part leads somewhere else.
 - **Nothing half.** All programs that it has started end with it. Only one helper can run at a time. The part of the drive it runs from is loaded whole, so pulling the cable does not break it.
-- **Autostart** is switched off the way the Task Manager does it. The entry stays, and Windows notes that it is off. So everybody can switch it on again without the helper. Entries of a virus scanner cannot be switched off. What counts is where their program lies, not their name. If Windows does not say which scanner is there, the helper switches nothing off.
+- **Autostart** is switched off the way the Task Manager does it. The entry stays, and Windows notes that it is off. So everybody can switch it on again without the helper. Entries of a virus scanner cannot be switched off. What counts is where their program lies, not their name. If Windows does not say which scanner is there, the helper switches nothing off. An empty list is no answer either, because Defender is on it too.
 - **Whoever sits at the screen** may not be the administrator whose password was typed. The helper finds the person at the screen and takes their temporary files, their autostart and their desktop.
 
 ## Build and test
@@ -256,9 +257,9 @@ It finds the phone's card by its address and calls over it, like the helper on W
 | `helper/phone/gadget/usb-test.sh` | the script on a real USB stack: a virtual computer with both ends of a pretended cable. The drive, the card, what Windows asks, a visit over it, a killed script, the way home |
 | `helper/port-test.sh` | who can reach port 4243: a phone with two network cards, a neighbour in the Wi-Fi, a cable that is pulled, a plug that is switched off |
 
-State on December 28, 2026: all 86 tests of the helper and the phone's side pass, also with Go's race detector, and the 12 of the pages. In Wine 69 pass with the ARM program; two cannot run there, the one that needs PowerShell and the one that reads these notes. The visit over the cable works with both programs, and the port stays shut for the Wi-Fi.
+State on December 28, 2026: all 92 tests of the helper and the phone's side pass, also with Go's race detector, and the 13 of the pages. In Wine 73 pass with the ARM program; two cannot run there, the one that needs PowerShell and the one that reads these notes. The visit over the cable works with both programs, and the port stays shut for the Wi-Fi.
 
-An independent reviewer read the first version completely and found 25 things. The worst were an environment that a bad program could have changed, folders that others could open, and a window that is closed in the middle of a repair. A second look at the corrections found 11 more, the worst that signing out did not reach the helper, and that a search for viruses went on after the window was closed. A third reading, of everything around the larger model, the lists, the scripts and the port, found 20 points. The worst were that PowerShell would have loaded parts of itself from a folder that every program can change, that pulling the cable did not stop a script, and that a computer whose WMI hangs could have held a finished repair for ever. All of them were worked in, and most have a test of their own. Nobody else has read these last corrections, nor the pages and the script for the cable. While the pages were tested, one more fault came up: when the result of a repair and the goodbye arrived at the same moment, the phone sometimes said that it does not know how the repair ended.
+An independent reviewer read the first version completely and found 25 things. The worst were an environment that a bad program could have changed, folders that others could open, and a window that is closed in the middle of a repair. A second look at the corrections found 11 more, the worst that signing out did not reach the helper, and that a search for viruses went on after the window was closed. A third reading, of everything around the larger model, the lists, the scripts and the port, found 20 points. The worst were that PowerShell would have loaded parts of itself from a folder that every program can change, that pulling the cable did not stop a script, and that a computer whose WMI hangs could have held a finished repair for ever. All of them were worked in, and most have a test of their own. A fourth reading, by another reader and with the pages and the script for the cable, found nothing serious and 15 smaller things. The worst were that a repair could be taken back only from the page with its result, and that one broken entry in the log of Windows hid all older ones. These are worked in too, each with a test. Nobody else has read these last corrections. While the pages were tested, one more fault came up: when the result of a repair and the goodbye arrived at the same moment, the phone sometimes said that it does not know how the repair ended.
 
 ## What is tried and what is not
 **This program has never run on a real Windows.** Nobody has seen it there, not even once.
@@ -315,6 +316,7 @@ err = v.Same(func() bool { … })      // what the finger says. Then v.Actions i
 f, err := v.Look("space")            // f.State, f.Lines, f.Fix, f.Screen
 p, err := v.Plan("temp", nil)        // show p.Lines, p.Screen, p.Back, p.Minutes
 d, err := p.Yes(func(percent int, line string) { … }) // from the finger only
+v.Did()                              // the repairs so far, Undo says which can be taken back
 v.Report(); v.End()                  // <-v.Gone() when the cable is out
 
 // with a larger model

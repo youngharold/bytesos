@@ -99,7 +99,7 @@ Steps go one after the other. It stops when a step does not help. A look as a st
 `)
 	if scripts {
 		fmt.Fprintf(&tail, `The owner has allowed scripts for what no known step covers. Use one only then, and as small as it can be:
-{"do": "script", "why": "...", "script": {"for": "what it does, in plain words", "text": "PowerShell 5.1", "undo": "a script that takes it back, if there is one", "minutes": 5, "look": "the look that shows whether it helped"}}
+{"do": "script", "why": "...", "script": {"for": "what it does, in plain words, at most 240 letters", "text": "PowerShell 5.1", "undo": "a script that takes it back, if there is one", "minutes": 5, "look": "the look that shows whether it helped"}}
 Only plain ASCII, short lines, nothing that runs hidden, touches passwords or protections, starts another PowerShell, restarts, or stays behind. The helper refuses it otherwise. End with "exit 0" when it worked and with another number when it did not. It runs as administrator; APPDATA, LOCALAPPDATA and USERPROFILE are those of the person at the screen, HKCU may be somebody else's.
 `)
 	} else {
@@ -192,7 +192,7 @@ func (v *Visit) ReadProposal(answer []byte, by string) (*Proposal, error) {
 			if !v.Scripts() {
 				return nil, bad("it is a script, and scripts are off")
 			}
-			x.Script.By, x.Script.For = link.Clean(by, 40), link.Clean(x.Script.For, link.MaxLine)
+			x.Script.By, x.Script.For = link.Clean(by, 40), link.Clean(x.Script.For, 2*link.MaxLine) // Check refuses what is too long
 			if _, err := x.Script.Check(); err != nil {
 				return nil, bad(err.Error())
 			}

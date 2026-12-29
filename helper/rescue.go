@@ -28,6 +28,7 @@ func (h *helper) together(do func()) {
 // rescue puts right what is held, the newest first, and clears up. It keeps the
 // lock, so that the repair cannot go on beside it: the program ends right after.
 func (h *helper) rescue() {
+	h.hurry() // whoever has the lock and waits for a service lets go of it
 	h.guard.Lock()
 	for n := h.holds; n > 0; n-- {
 		if back := h.held[n]; back != nil {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -80,6 +81,9 @@ func (h *helper) entries(ctx context.Context) (all []entry, err error) {
 // guards are the folders of the virus scanners that Windows knows about
 func (h *helper) guards(ctx context.Context) (all []string, err error) {
 	r, err := h.c.ask(ctx, center, "SELECT pathToSignedProductExe FROM AntiVirusProduct")
+	if err == nil && len(r) == 0 { // Defender is on this list too, so an empty one is no answer
+		err = errors.New("nothing protects this computer")
+	}
 	for _, p := range r {
 		s := strings.ToLower(programOf(p.text("pathToSignedProductExe")))
 		if i := strings.LastIndexByte(s, '\\'); i > 3 && !strings.HasPrefix(s, "%") {
@@ -160,7 +164,7 @@ func (h *helper) lookAutostart(ctx context.Context) (f finding) {
 		if e.on {
 			on++
 		}
-		f.Items = append(f.Items, link.Item{ID: e.id, Text: e.text()})
+		f.Items = append(f.Items, link.Item{ID: e.id, Text: e.text(), Off: !e.on})
 		f.only("%s: %s", e.label(), e.command)
 	}
 	state := link.Good
@@ -204,6 +208,9 @@ func (h *helper) planAutostart(ctx context.Context, with map[string]string) (p p
 	p.look = "autostart"
 	p.do = func(ctx context.Context, step func(int, string)) (r result) {
 		old, was := h.c.values(e.note)[e.name]
+		if was && !old.known() {
+			return bad("Windows has noted something about %s that I could not put back. So I changed nothing.", name)
+		}
 		putBack := func() error {
 			if was {
 				return h.c.set(e.note, e.name, old)
@@ -241,7 +248,23 @@ func switched(on bool, now time.Time) value {
 	return value{3, b}
 }
 
-// leave writes the report on the desk of whoever sits at the screen
+// desk opens the desktop. Whoever owns it can make it a way to somewhere else at
+// any time, so this is looked at each time and not only for the plan.
+func desk(dir string) (*os.Root, error) {
+	if !straight(dir) {
+		return nil, errAstray
+	}
+	root, err := os.OpenRoot(dir)
+	if err == nil && !itself(root, dir) {
+		root.Close()
+		err = errAstray
+	}
+	return root, err
+}
+
+var errAstray = errors.New("the folder really leads somewhere else")
+
+// planReport writes the report on the desk of whoever sits at the screen
 func (h *helper) planReport(ctx context.Context, _ map[string]string) (p plan, err error) {
 	dir := h.c.folder("desktop")
 	if dir == "" {
@@ -255,7 +278,7 @@ func (h *helper) planReport(ctx context.Context, _ map[string]string) (p plan, e
 	p.Back = "I can delete it again, and so can you."
 	p.Minutes = 1
 	p.do = func(context.Context, func(int, string)) result {
-		root, err := os.OpenRoot(dir)
+		root, err := desk(dir)
 		if err != nil {
 			return bad("The desktop cannot be opened.")
 		}
@@ -273,7 +296,12 @@ func (h *helper) planReport(ctx context.Context, _ map[string]string) (p plan, e
 		}
 		r := good("The report is on the desktop: %s", name)
 		r.undo = func(context.Context, func(int, string)) result {
-			if os.Remove(filepath.Join(dir, name)) != nil {
+			root, err := desk(dir)
+			if err != nil {
+				return bad("The desktop cannot be opened.")
+			}
+			defer root.Close()
+			if root.Remove(name) != nil {
 				return bad("The file could not be deleted.")
 			}
 			return good("The report is deleted.")

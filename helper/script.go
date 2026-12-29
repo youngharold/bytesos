@@ -53,8 +53,13 @@ func (h *helper) planScript(s link.Script, name string) (p plan, err error) {
 	}
 	p.Name, p.Script, p.Minutes = name, &s, s.Minutes
 	p.breakable, p.look, p.compare = true, s.Look, true
+	what := "What it is for, in the words of its writer:"
+	if name == "undo" {
+		what = "It is meant to take another script back. What that one was for, in the words of its writer:"
+	}
 	p.Lines = append([]string{
-		fmt.Sprintf("This is a script and none of my own repairs. %s has written it, and nobody has tried it. What it is for, in the words of its writer: %s", link.Clean(s.By, 40), link.Clean(s.For, 120)),
+		fmt.Sprintf("This is a script and none of my own repairs. %s has written it, and nobody has tried it.", link.Clean(s.By, 40)),
+		what, link.Clean(s.For, link.MaxLine), // never shortened, see link.Script.Check
 		fmt.Sprintf("It runs with all rights of an administrator, and I stop it after %s, or when the cable is pulled.", many(s.Minutes, "minute", "minutes")),
 	}, marks...)
 	if s.Undo != "" {
@@ -118,7 +123,7 @@ func (h *helper) runScript(ctx context.Context, s link.Script, step func(int, st
 	r.Ran, r.Script = true, s.Text
 	r.Output = link.Hide(h.hideName(link.CleanText(o.Text, link.MaxOut)))
 	if s.Undo != "" {
-		r.script = &link.Script{For: "take back: " + s.For, By: s.By, Text: s.Undo, Minutes: s.Minutes, Look: s.Look}
+		r.script = &link.Script{For: s.For, By: s.By, Text: s.Undo, Minutes: s.Minutes, Look: s.Look}
 	}
 	return
 }

@@ -88,6 +88,7 @@ type Found struct {
 type Item struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
+	Off  bool   `json:"off,omitempty"` // it is switched off
 }
 
 // Plan is what a repair would do. Nothing has been changed yet. It holds for a
@@ -207,7 +208,7 @@ func (f *Found) Clean() {
 	f.What, f.Lines, f.Screen, f.Fix, f.More = Clean(f.What, 40), lines(f.Lines), lines(f.Screen), lines(f.Fix), lines(f.More)
 	f.Items = f.Items[:min(len(f.Items), MaxItems)]
 	for i := range f.Items {
-		f.Items[i] = Item{Clean(f.Items[i].ID, 40), Clean(f.Items[i].Text, 120)}
+		f.Items[i] = Item{Clean(f.Items[i].ID, 40), Clean(f.Items[i].Text, 120), f.Items[i].Off}
 	}
 	switch f.State {
 	case Good, Careful, Bad:

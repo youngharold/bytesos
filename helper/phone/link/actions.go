@@ -18,7 +18,7 @@ var Known = []Action{
 	{Name: "battery", Does: "how worn the battery is", Reads: "WMI, or the battery report of Windows"},
 	{Name: "print", Does: "does the print service run, is a job stuck", Reads: "the service, number and age of the waiting jobs"},
 	{Name: "temp", Fix: true, Does: "delete old temporary files", Reads: "the two folders for temporary files",
-		Changes: "files older than 7 days in them are gone", Back: "none, and the plan says so"},
+		Changes: "files and empty folders older than 7 days in them are gone", Back: "none, and the plan says so"},
 	{Name: "print", Fix: true, Does: "restart a stuck print queue", Reads: "the print service and its folder",
 		Changes: "waiting jobs leave the queue, the service is restarted", Back: "the jobs can be put back until the helper ends"},
 	{Name: "network", Fix: true, Does: "new address from the router, forget remembered names", Reads: "the network cards, never the phone's",

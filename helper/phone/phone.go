@@ -129,6 +129,10 @@ func (v *Visit) ask(q link.Ask, step func(int, string), part func(link.Answer)) 
 	// Everything that came before the goodbye counts: a helper that ends sends the
 	// result first, and both can be here at the same moment
 	for a := range v.reply {
+		v.only(a.Found)
+		if a.Done != nil {
+			v.only(a.Done.Check)
+		}
 		switch {
 		case a.N != q.N: // late, from something that was broken off
 		case a.Kind == "step":
@@ -146,6 +150,14 @@ func (v *Visit) ask(q link.Ask, step func(int, string), part func(link.Answer)) 
 		}
 	}
 	return link.Answer{}, errGone
+}
+
+// only leaves the repairs in a finding that the phone knows by itself. Their names
+// go to a model and onto the screen, so they are no place for other words.
+func (v *Visit) only(f *link.Found) {
+	if f != nil {
+		f.Fix = slices.DeleteFunc(f.Fix, func(name string) bool { return v.Action(name, true) == nil })
+	}
 }
 
 // Action finds what the helper can do by its name.
@@ -166,6 +178,9 @@ func (v *Visit) Look(name string) (link.Found, error) {
 	a, err := v.ask(link.Ask{Do: "look", Name: name}, nil, nil)
 	if err == nil && a.Found == nil {
 		err = errors.New("an answer without a finding")
+	}
+	if err == nil && a.Found.What != name {
+		err = errors.New("the answer is about something else than what was asked")
 	}
 	if err != nil {
 		v.rec.note(entry{What: "look", Name: name, Why: err.Error()})
@@ -296,7 +311,10 @@ func (p *Plan) Yes(step func(percent int, line string)) (link.Done, error) {
 		return link.Done{}, errAnswered
 	}
 	v, parts := p.v, 0
-	v.rec.note(entry{What: "yes", Name: p.Name})
+	if v.rec.note(entry{What: "yes", Name: p.Name}) != nil { // nothing is done that cannot be written down
+		p.work.ended(p, false)
+		return link.Done{}, errors.New("the record of this visit is full or cannot be written, so nothing was begun")
+	}
 	a, err := v.ask(link.Ask{Do: "yes", Plan: p.ID}, step, func(a link.Answer) {
 		if parts++; a.Done == nil || parts > len(p.Steps) {
 			return
@@ -369,6 +387,14 @@ func (p *Plan) No() {
 	}
 	p.v.rec.note(entry{What: "no", Name: p.Name})
 	p.work.ended(p, false)
+}
+
+// Did is what was done in this visit, the oldest first. Undo is set where "undo"
+// with its number can still take it back.
+func (v *Visit) Did() []link.Done {
+	v.book.Lock()
+	defer v.book.Unlock()
+	return slices.Clone(v.did)
 }
 
 // Report is the whole visit in words, for a person.

@@ -318,6 +318,34 @@ func TestScript(t *testing.T) {
 	}
 }
 
+// What a script is for stands in a line of its own, to its last letter
+func TestScriptPurpose(t *testing.T) {
+	r := begin(t, "sick.json")
+	r.allows = true
+	if err := r.v.AllowScripts(func() bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("a b ", link.MaxLine/4-1) + "end."
+	of := func(what string) string { return strings.Replace(script(harmless, ""), "look at a service", what, 1) }
+	if _, err := r.v.ReadProposal([]byte(of(long+"x")), "a model"); err == nil || !strings.Contains(err.Error(), "longer than") {
+		t.Error("too long to be shown:", err)
+	}
+	if p, err := r.v.ReadProposal([]byte(of(long)), "a model"); err != nil || p.Steps[1].Script.For != long {
+		t.Fatal(p, err)
+	}
+	for _, name := range []string{"script", "undo"} {
+		p, err := r.h.planScript(link.Script{For: long, By: strings.Repeat("m", 40), Text: "Get-Date", Minutes: 1}, name)
+		if err != nil || !slices.Contains(p.Lines, long) || has(p.Lines, "take another script back") != (name == "undo") {
+			t.Error(name, p.Lines, err)
+		}
+		for _, l := range p.Lines {
+			if len(l) > link.MaxLine {
+				t.Error("this line is cut on its way:", l)
+			}
+		}
+	}
+}
+
 func TestScriptEnds(t *testing.T) {
 	r := begin(t, "healthy.json")
 	r.allows = true

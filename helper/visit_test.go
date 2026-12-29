@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -314,7 +316,7 @@ func TestTemp(t *testing.T) {
 	os.Symlink(filepath.Join(outside, "precious.txt"), filepath.Join(dir, "trap.txt"))
 
 	p, err := r.v.Plan("temp", nil)
-	if err != nil || !has(p.Lines, "3 temporary files", "3 MB") || !strings.Contains(p.Back, "none") {
+	if err != nil || !has(p.Lines, "3 temporary files", "3 MB", "Empty folders") || !strings.Contains(p.Back, "none") {
 		t.Fatal(p, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "mixed", "b.tmp")); err != nil {
@@ -465,8 +467,13 @@ func (r *try) closed(t *testing.T, name string, with map[string]string, at strin
 			for _, do := range first {
 				do()
 			}
-			r.h.rescue()
-			close(over)
+			go func() {
+				r.h.rescue()
+				close(over)
+			}()
+			if <-r.h.last.Done(); strings.HasPrefix(at, "stop ") {
+				return // a service that is about to stop is left alone by this at once
+			}
 			select {} // the real program is gone now
 		}
 	}
@@ -740,15 +747,90 @@ func TestAutostart(t *testing.T) {
 			t.Error(name, err)
 		}
 	}
+	// What Windows refuses is said without the name of the person
+	r.c.Registry[own]["annae scan"] = text(`"C:\Program Files\Scanner\tray.exe"`)
+	if _, err := r.v.Plan("autostart", map[string]string{"entry": id("[name] scan"), "switch": "off"}); err == nil || strings.Contains(err.Error(), "annae") || !strings.Contains(err.Error(), "[name] scan") {
+		t.Error("a name in an error:", err)
+	}
+	delete(r.c.Registry[own], "annae scan")
+	// Whether it is on is not read from its name
+	r.c.Registry[own]["Trick, switched off"], r.c.Registry[key]["ExampleUpdater"] = text("x"), value{3, []byte{3, 0, 0, 0}}
+	offs := map[string]bool{}
+	for _, i := range r.look(t, "autostart").Items {
+		offs[i.Text] = i.Off
+	}
+	if off, there := offs["Trick, switched off (x)"]; off || !there || !offs["ExampleUpdater (updater.exe), switched off"] {
+		t.Error(offs)
+	}
+	// A note that could not be written back stays as it is
+	r.c.Registry[key]["ExampleUpdater"] = text("xyz")
+	if d := r.fix(t, "autostart", off); d.State != link.Bad || r.c.Registry[key]["ExampleUpdater"].text() != "xyz" {
+		t.Error(d)
+	}
 	chat := id("Chat")
-	delete(r.c.WMI, "AntiVirusProduct")
-	if _, err := r.v.Plan("autostart", map[string]string{"entry": chat, "switch": "off"}); err == nil || !strings.Contains(err.Error(), "protect") {
-		t.Error("switched off without knowing what protects this computer", err)
+	for _, none := range []func(){func() { r.c.WMI["AntiVirusProduct"] = []row{} }, func() { delete(r.c.WMI, "AntiVirusProduct") }} {
+		none()
+		if _, err := r.v.Plan("autostart", map[string]string{"entry": chat, "switch": "off"}); err == nil || !strings.Contains(err.Error(), "protect") {
+			t.Error("switched off without knowing what protects this computer", err)
+		}
 	}
 	for _, with := range []map[string]string{nil, {"entry": "..\\x", "switch": "off"}, {"entry": off["entry"], "switch": "delete"}, {"entry": off["entry"]}, {"entry": off["entry"], "switch": "off", "more": "x"}} {
 		if _, err := r.v.Plan("autostart", with); err == nil {
 			t.Errorf("%v was taken", with)
 		}
+	}
+}
+
+// Only an update of Windows itself counts as the last one, not the daily lists of
+// viruses. And a log that was read in part is never called good.
+func TestNotGood(t *testing.T) {
+	r := begin(t, "healthy.json")
+	if f := r.look(t, "updates"); f.State != link.Good {
+		t.Fatal(f)
+	}
+	for i := range r.c.History {
+		r.c.History[i].When = r.c.Now.AddDate(-1, 0, 0)
+	}
+	r.c.History = append(r.c.History, update{ID: "d", Title: "Sicherheitsinformationsupdate - KB2267602 (Version 1.1)", When: r.c.Now.Add(-time.Hour), Result: 2})
+	if f := r.look(t, "updates"); f.State != link.Careful || !has(f.Lines, "The last update was") {
+		t.Error("a year without updates:", f)
+	}
+	r.c.History = r.c.History[len(r.c.History)-1:]
+	if f := r.look(t, "updates"); f.State != link.Careful || !has(f.Lines, "no update of Windows itself") {
+		t.Error(f)
+	}
+	if f := r.look(t, "errors"); f.State != link.Good {
+		t.Fatal(f)
+	}
+	maps.DeleteFunc(r.c.Run, func(k string, _ output) bool { return strings.Contains(k, "wevtutil") })
+	r.c.Run["wevtutil qe Application"] = output{}
+	const small = "<Event><System><Provider Name='Example'/><EventID>1</EventID><Level>2</Level><TimeCreated SystemTime='2026-12-27T19:12:01Z'/></System></Event>\n"
+	disk := strings.NewReplacer("Example", "disk", ">1<", ">7<").Replace(small)
+	for _, x := range []struct{ log, state string }{
+		{small, link.Good},
+		{strings.Repeat(small, maxEvents), link.Unknown},
+		{"<Event><broken" + small, link.Unknown},
+		{strings.Replace(small, "</Event>", "<EventData><Data>a\x01b&#x1;</Data></EventData></Event>", 1) + disk, link.Bad},
+		{"<Event><System><EventID>x</EventID></System></Event>" + disk, link.Bad},
+	} {
+		r.c.Run["wevtutil qe System"] = output{Text: x.log}
+		if f := r.look(t, "errors"); f.State != x.state || has(f.Lines, "No serious error") != (x.state == link.Good) {
+			t.Errorf("%.90q: %v", x.log, f)
+		}
+	}
+	r.c.Run["wevtutil qe System"], r.c.Run["wevtutil qe Application"] = output{}, output{Code: 5}
+	if f := r.look(t, "errors"); f.State != link.Unknown {
+		t.Error("one of the two logs cannot be read:", f)
+	}
+}
+
+// A setting that could not be written back is not touched
+func TestPointStrange(t *testing.T) {
+	r := begin(t, "sick.json")
+	const key, name = `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore`, "SystemRestorePointCreationFrequency"
+	r.c.Registry[key][name] = text("1440")
+	if d := r.fix(t, "point", nil); d.State != link.Bad || r.c.Registry[key][name].text() != "1440" || slices.ContainsFunc(r.c.did, func(s string) bool { return strings.HasPrefix(s, "set ") }) {
+		t.Error(d, r.c.did)
 	}
 }
 
@@ -874,6 +956,33 @@ func TestReport(t *testing.T) {
 	if d := r.fix(t, "undo", map[string]string{"record": "1"}); d.State != link.Good {
 		t.Error(d)
 	}
+	// Whoever owns the desktop makes it a way to somewhere else, before and after
+	desk, other := r.c.Folders["desktop"], t.TempDir()
+	aside := func() {
+		if err := errors.Join(os.Rename(desk, desk+" 2"), os.Symlink(other, desk)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := r.v.Plan("report", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aside()
+	if d, err := p.Yes(nil); err != nil || d.State != link.Bad || len(filesIn(other)) != 0 {
+		t.Error("the report went to another place", d, err, filesIn(other))
+	}
+	os.Remove(desk)
+	os.Rename(desk+" 2", desk)
+	d = r.fix(t, "report", nil)
+	name := filesIn(desk)[0]
+	os.WriteFile(filepath.Join(other, name), []byte("of somebody else"), 0o600)
+	aside()
+	if d := r.fix(t, "undo", map[string]string{"record": fmt.Sprint(d.Record)}); d.State != link.Bad || len(filesIn(other)) != 1 {
+		t.Error("a file in another place was deleted", d, filesIn(other))
+	}
+	os.Remove(desk)
+	os.Rename(desk+" 2", desk)
+	os.Remove(filepath.Join(desk, name))
 	r.c.stub = true
 	r.fix(t, "print", nil)
 	if s := r.v.Report(); strings.Contains(s, "Nothing on this computer was changed") || !strings.Contains(s, "What did not work") {

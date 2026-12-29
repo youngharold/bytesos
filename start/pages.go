@@ -35,7 +35,8 @@ type visit struct {
 	page  string // home, group, check, device, battery, plug, log, ask, and the pages of help
 	group string
 	check string
-	shift int // the first line to show
+	shift int    // the first line to show
+	laid  [3]int // how wide, how high and how many lines, see paper
 }
 
 // Screen is everything the start screen knows. One goroutine owns it.
@@ -146,7 +147,7 @@ func (s *Screen) draw(c *canvas) {
 		s.log(c, v)
 	case "ask":
 		s.ask(c)
-	case "help", "help-look", "help-plan", "help-work", "help-done", "help-report":
+	case "help", "help-look", "help-plan", "help-work", "help-done", "help-did", "help-report":
 		s.helpPage(c, v)
 	default:
 		s.home(c)

@@ -184,8 +184,8 @@ const recordedEvents = `<Event xmlns='http://schemas.microsoft.com/win/2004/08/e
 `
 
 func TestEvents(t *testing.T) {
-	all := events(recordedEvents)
-	if len(all) != 2 {
+	all, whole := events(recordedEvents)
+	if len(all) != 2 || !whole {
 		t.Fatal(all)
 	}
 	a, b := all[0], all[1]
@@ -195,11 +195,53 @@ func TestEvents(t *testing.T) {
 	if b.System.EventID != 1000 || b.data("AppName", 0) != "" || b.data("", 0) != "größe & länge.exe" || b.data("", 5) != "" {
 		t.Errorf("%+v", b)
 	}
-	if n := len(events(strings.Repeat(recordedEvents, 500))); n != maxEvents {
-		t.Error(n)
+	one := recordedEvents[:strings.Index(recordedEvents, "\n")+1]
+	for _, x := range []struct {
+		name, log string
+		n         int
+		whole     bool
+	}{
+		{"nothing", " \r\n", 0, true},
+		{"no log at all", "Access is denied.", 0, false},
+		{"more than were asked for", strings.Repeat(recordedEvents, 500), maxEvents, false},
+		{"as many as were asked for", strings.Repeat(one, maxEvents), maxEvents, false},
+		{"one less", strings.Repeat(one, maxEvents-1), maxEvents - 1, true},
+		{"the end is missing", recordedEvents[:len(recordedEvents)-20], 1, false},
+		{"a broken one in the middle", one + "<Event><System><EventID>x</EventID></System></Event>" + one, 2, false},
+		{"letters that XML forbids", strings.Replace(one, "example", "a\x01b\x00&#x1;&#2;&#xFFFF;&#99999999999;c&#228;", 1) + one, 2, true},
+	} {
+		if all, whole := events(x.log); len(all) != x.n || whole != x.whole {
+			t.Errorf("%s: %d entries, all of them: %v", x.name, len(all), whole)
+		}
 	}
-	if n := len(events(recordedEvents[:len(recordedEvents)-20])); n != 1 {
-		t.Error("the one before a broken one is lost:", n)
+}
+
+// sfc speaks the language of its owner, in UTF-16 and without saying so
+func TestPrinted(t *testing.T) {
+	begin := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	log := "2026-12-28 15:20:42, Info                  CSI    00000008 [SR] Verify complete\r\n"
+	for _, s := range []string{ // of the same form as the real ones
+		"Επαλήθευση 100% ολοκληρώθηκε.\r\n\r\nΔεν βρέθηκαν παραβιάσεις ακεραιότητας.\r\n",
+		"Проверка 100% завершена.\r\n\r\nНарушений целостности не обнаружено.\r\n",
+		"验证 100% 已完成。\r\n\r\n未找到任何完整性冲突。\r\n",
+		"اكتمل التحقق بنسبة 100%.\r\n\r\nلم يتم العثور على أي انتهاكات للتكامل.\r\n",
+		"Verification 100% complete.\r\n\r\nDid not find any integrity violations.\r\n",
+	} {
+		for _, mark := range []bool{false, true} {
+			if got := printed("sfc", wide(s, mark)); got != s {
+				t.Errorf("%q", got)
+			}
+		}
+		if state, words := sfcResult(output{Text: printed("sfc", wide(s, false))}, log, begin); state != link.Good {
+			t.Errorf("%q: %s, %s", s, state, words)
+		}
+		long := wide(strings.Repeat(s, 9), false)
+		if n := progress(printed("sfc", long[len(long)-400:])); n != 100 {
+			t.Errorf("%q: %d percent", s, n)
+		}
+	}
+	if s := "a\x00b, 20.0%"; printed("sfc", []byte(s)) == s || printed("ipconfig", []byte(s)) != s {
+		t.Error("only sfc writes like this")
 	}
 }
 
@@ -390,7 +432,7 @@ func FuzzEvents(f *testing.F) {
 	f.Add(recordedEvents)
 	f.Add("<Event><System><EventID>x</EventID></System></Event>")
 	f.Fuzz(func(t *testing.T, s string) {
-		all := events(s)
+		all, _ := events(s)
 		if len(all) > maxEvents {
 			t.Error(len(all))
 		}

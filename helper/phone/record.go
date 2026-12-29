@@ -27,6 +27,7 @@ type Record struct {
 	mu   sync.Mutex
 	f    *os.File
 	size int
+	err  error // it could not be written. It stays so: a line may be cut in the middle
 }
 
 var writing sync.Map // the records of visits that go on now, by their files
@@ -68,24 +69,33 @@ func NewRecord(dir string) (*Record, error) {
 	return &Record{f: f}, nil
 }
 
-func (r *Record) note(e entry) {
+// note writes one line down. An error means that nothing new may be begun. What
+// was begun before the record was full is still written to its end.
+func (r *Record) note(e entry) error {
 	if r == nil {
-		return
+		return nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.f == nil || r.size > mostSize {
-		return
+	switch {
+	case r.f == nil:
+		return os.ErrClosed
+	case r.err != nil:
+		return r.err
+	case r.size > mostSize && e.What != "done" && e.What != "end":
+		return errors.New("the record is full")
 	}
 	e.Time = time.Now().UTC().Format(time.RFC3339)
 	e.Why = link.Clean(e.Why, link.MaxLine)
 	b, err := json.Marshal(e)
 	if err != nil {
-		return
+		return err
 	}
 	r.size += len(b) + 1
-	r.f.Write(append(b, '\n'))
-	r.f.Sync()
+	if _, r.err = r.f.Write(append(b, '\n')); r.err == nil {
+		r.err = r.f.Sync()
+	}
+	return r.err
 }
 
 // Close ends the record and packs it.

@@ -86,6 +86,7 @@ type call struct {
 	todo  []string // still to be looked at
 	now   string   // what it looks at
 	work  *work
+	did   []link.Done // in this visit, the oldest first
 }
 
 type seen struct {
@@ -433,6 +434,7 @@ func (s *Screen) agree() {
 				s.help.again = s.help.again || d.Restart
 				c.see(d.Check)
 			}
+			c.did = c.v.Did()
 			if s.help.call == c {
 				s.help.wake = true
 				if v := s.at(); v.page == "help-work" {
@@ -533,6 +535,8 @@ func (s *Screen) helpPage(c *canvas, v *visit) {
 		s.workPage(c)
 	case "help-done":
 		s.donePage(c)
+	case "help-did":
+		s.didPage(c)
 	case "help-report":
 		s.reportPage(c)
 	default:
@@ -684,11 +688,23 @@ func (s *Screen) looksPage(c *canvas, l *call) {
 	}
 	y := s.head(c, "This computer", say, k) + 20
 	columns := pick(c.w < c.h, 1, 3)
-	lines := (len(all) + columns - 1) / columns
+	rows := len(all)
+	if len(l.did) > 0 {
+		rows++
+	}
+	lines := (rows + columns - 1) / columns
 	each := min(170, (end(c)+20-y)/max(1, lines))
 	w := (c.w - 2*margin - (columns-1)*50) / columns
+	row := func(i int) rect { return rect{margin + i/lines*(w+50), y + i%lines*each, w, each} }
+	if len(l.did) > 0 {
+		r := row(len(all))
+		s.touchable(c, r, func(s *Screen) { s.open(visit{page: "help-did"}) })
+		s.places[len(s.places)-1].say = "What was done"
+		c.right("small", r.x+w-20, r.y+each/2+16, accent, "›")
+		c.text("body", r.x+60, r.y+each/2+18, white, "What was done")
+	}
 	for i, name := range all {
-		r := rect{margin + i/lines*(w+50), y + i%lines*each, w, each}
+		r := row(i)
 		s.touchable(c, r, func(s *Screen) {
 			s.open(visit{page: "help-look", check: name})
 			if l.looks[name] == nil && l.now == "" {
@@ -739,7 +755,7 @@ func stateColor(state string) rgb {
 	return paint["new"]
 }
 
-const switchedOff = ", switched off" // so the helper says it, see autostart.go there
+const switchedOff = ", switched off" // so the helper ends the words of those that are
 
 func (s *Screen) lookPage(c *canvas, v *visit) {
 	l, name := s.help.call, v.check
@@ -800,10 +816,9 @@ func (s *Screen) found(f *seen) (p []part) {
 	for _, i := range f.Items {
 		switch f.What {
 		case "autostart":
-			name, off := strings.CutSuffix(i.Text, switchedOff)
-			say, to := "Switch off: "+name, "off"
-			if off {
-				say, to = "Switch on again: "+name, "on"
+			say, to := "Switch off: "+i.Text, "off"
+			if i.Off {
+				say, to = "Switch on again: "+strings.TrimSuffix(i.Text, switchedOff), "on"
 			}
 			p = append(p, part{say: say, do: func(s *Screen) { s.propose("autostart", map[string]string{"entry": i.ID, "switch": to}) }})
 		case "updates":
@@ -989,6 +1004,28 @@ func (s *Screen) donePage(c *canvas) {
 	}
 }
 
+// didPage lists the repairs of this visit. What can be taken back is offered here
+// for as long as the helper runs, also when the page with its result is gone.
+func (s *Screen) didPage(c *canvas) {
+	l := s.help.call
+	y := s.head(c, "What was done", "", grey) + 90
+	if l == nil || !l.met {
+		return
+	}
+	var p []part
+	for _, d := range l.did {
+		p = append(p, part{say: fmt.Sprintf("%d. %s: %s.", d.Record, title(d.Name, true), ended(d.State)), k: stateColor(d.State), stay: true})
+		switch {
+		case d.Undo:
+			p = append(p, part{say: fmt.Sprintf("Take back number %d", d.Record), do: func(s *Screen) { s.propose("undo", map[string]string{"record": strconv.Itoa(d.Record)}) }})
+		case d.Back != "" && (d.State != link.Bad || d.Ran):
+			p = append(p, part{style: "small", say: "The way back: " + d.Back, k: grey})
+		}
+	}
+	s.paper(c, y, p)
+	s.button(c, first, "Back to the list", true, func(s *Screen) { s.back() })
+}
+
 func (s *Screen) reportPage(c *canvas) {
 	l, text := s.help.call, s.help.report
 	if l != nil && l.met {
@@ -1085,7 +1122,15 @@ func (s *Screen) paper(c *canvas, y int, all []part) bool {
 		pages[n], left = append(pages[n], l), left-l.h
 	}
 	v := s.at()
-	v.shift = max(0, min(v.shift, len(pages)-1)) // it may have been turned, and lines are longer then
+	// Turned, or with other words, the pages begin elsewhere. Whoever has seen the
+	// first ones has then not seen everything, so it starts again.
+	if now := [3]int{wide, room, len(lines)}; v.laid != now {
+		if v.laid != ([3]int{}) {
+			v.shift = 0
+		}
+		v.laid = now
+	}
+	v.shift = max(0, min(v.shift, len(pages)-1))
 	y -= 50
 	for _, l := range pages[v.shift] {
 		l.draw(y)

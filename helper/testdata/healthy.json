@@ -8,7 +8,12 @@
   "Win32_Battery": [],
   "MSFT_MpThreat": [],
   "MSFT_MpThreatDetection": [],
-  "AntiVirusProduct": [],
+  "AntiVirusProduct": [
+   {
+    "displayName": "Windows Defender",
+    "pathToSignedProductExe": "windowsdefender://"
+   }
+  ],
   "MSStorageDriver_FailurePredictStatus": [],
   "SystemRestore": [],
   "Win32_OperatingSystem": [

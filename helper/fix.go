@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -55,7 +56,7 @@ func (h *helper) planTemp(ctx context.Context, _ map[string]string) (p plan, err
 	if s.more {
 		least = "at least "
 	}
-	p.Lines = []string{fmt.Sprintf("Delete "+least+"%s that are older than 7 days, %s together. Programs made them for a short time and forgot them. Files in use stay.", many(s.files, "temporary file", "temporary files"), size(s.bytes))}
+	p.Lines = []string{fmt.Sprintf("Delete "+least+"%s that are older than 7 days, %s together. Programs made them for a short time and forgot them. Empty folders of that age go too. Files in use stay.", many(s.files, "temporary file", "temporary files"), size(s.bytes))}
 	p.Back = "There is none: deleted temporary files do not come back."
 	p.Minutes, p.look = 2, "space"
 	p.do = func(ctx context.Context, step func(int, string)) result {
@@ -150,10 +151,25 @@ func (h *helper) whilePrintStops(ctx context.Context, step func(int, string), do
 		again(ctx)
 	})()
 	step(10, "stopping the print service")
+	// A rescue must not come between the word to stop and what is noted about it.
+	// It has only seconds, so it ends the waiting.
+	quick, enough := context.WithCancel(ctx)
+	defer enough()
+	defer context.AfterFunc(h.last, enough)()
 	for _, s := range append(slices.Clone(also), "Spooler") {
-		h.together(func() {}) // not while a rescue starts them again
-		if err := h.c.stop(ctx, s); err != nil {
-			again(ctx)
+		var err error
+		h.together(func() {
+			if err = h.last.Err(); err == nil {
+				err = cmp.Or(h.c.stop(quick, s), h.last.Err())
+			}
+			if err != nil {
+				if h.last.Err() != nil { // the rescue may find nothing left to do
+					back()
+				}
+				again(ctx)
+			}
+		})
+		if err != nil {
 			return bad("The print service does not stop: %v. Restart the computer.", err)
 		}
 	}
@@ -300,6 +316,9 @@ func (h *helper) point(ctx context.Context) error {
 		return errors.New("Windows does not say which restore points there are")
 	}
 	old, was := h.c.values(key)[name]
+	if was && !old.known() {
+		return errors.New("Windows has a setting for restore points that I could not put back")
+	}
 	putBack := func() {
 		if was {
 			h.c.set(key, name, old)

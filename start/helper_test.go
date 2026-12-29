@@ -209,7 +209,7 @@ func (o *caller) serve() {
 			case "battery":
 				a.Found, a.Why = nil, "Windows did not answer in time"
 			case "autostart":
-				a.Found.Items = []link.Item{{ID: "11", Text: "Updater (updater.exe)"}, {ID: "22", Text: "Old helper, switched off"}}
+				a.Found.Items = []link.Item{{ID: "11", Text: "Updater (updater.exe)"}, {ID: "22", Text: "Old helper, switched off", Off: true}}
 			}
 		case "plan":
 			a.Plan = &link.Plan{ID: fmt.Sprint("p", q.N), Name: q.Name, Lines: []string{"One job leaves the queue."}, Screen: []string{"letter.docx"}, Back: "the job can be put back", Minutes: 1}
@@ -335,8 +335,13 @@ func TestHelpWhole(t *testing.T) {
 		if strings.Count(o.heard(), "yes") != 1 || c.looks["print"].State != link.Good {
 			t.Error(o.heard(), c.looks["print"])
 		}
-		// It is taken back
-		g.tap("Take it back")
+		// It is taken back, also when the page with the result is long gone
+		if g.find("Take it back") == nil {
+			t.Error("the result offers no way back")
+		}
+		g.tap("Back to the list")
+		g.tap("What was done")
+		g.tap("Take back number 1")
 		g.until("the way back", func() bool { return g.find("Yes, do it") != nil })
 		if s.way[len(s.way)-2].page == "help-done" {
 			t.Error("behind this page stands an old result")
@@ -347,6 +352,10 @@ func TestHelpWhole(t *testing.T) {
 		g.until("the second result", func() bool { return s.at().page == "help-done" })
 		if g.find("Take it back") != nil {
 			t.Error("what was taken back can be taken back")
+		}
+		g.tap("Back to the list")
+		if g.tap("What was done"); g.find("Take back number") != nil || len(c.did) != 2 {
+			t.Error("the list still offers it", g.says(), c.did)
 		}
 		g.tap("Back to the list")
 		g.tap("Report and goodbye")
@@ -556,7 +565,7 @@ func pagesOfHelp() map[string]func() *Screen {
 			for i := range 10 {
 				f.Items = append(f.Items, link.Item{ID: fmt.Sprint(i), Text: fmt.Sprintf("Example program %d (example-%d.exe)", i, i)})
 			}
-			f.Items[9].Text += switchedOff
+			f.Items[9].Text, f.Items[9].Off = f.Items[9].Text+switchedOff, true
 			s.open(visit{page: "help"})
 			s.help.call = c
 			change(s, c)
@@ -585,8 +594,15 @@ func pagesOfHelp() map[string]func() *Screen {
 		"help-no": base(func(s *Screen, c *call) {
 			s.help.call, s.help.quiet, s.help.note = nil, true, "The digits were not the same."
 		}),
-		"help-connect": base(func(s *Screen, c *call) { clear(c.looks) }),
-		"help-list":    base(func(s *Screen, c *call) {}),
+		"help-connect":  base(func(s *Screen, c *call) { clear(c.looks) }),
+		"help-list":     base(func(s *Screen, c *call) {}),
+		"help-list-did": base(func(s *Screen, c *call) { c.did = make([]link.Done, 1) }),
+		"help-did": base(func(s *Screen, c *call) {
+			for i, n := range []string{"temp", "print", "undo", "files", "autostart", "script", "report"} {
+				c.did = append(c.did, link.Done{Record: i + 1, Name: n, State: []string{link.Good, link.Careful, link.Bad}[i%3], Undo: i > 3, Back: "There is none: deleted temporary files do not come back."})
+			}
+			s.open(visit{page: "help-did"})
+		}),
 		"help-looking": base(func(s *Screen, c *call) { delete(c.looks, "print"); delete(c.looks, "battery"); c.now = "battery" }),
 		"help-bye":     base(func(s *Screen, c *call) { c.bye = true }),
 		"help-fine": base(func(s *Screen, c *call) {
@@ -749,6 +765,28 @@ func TestHelpAllOfIt(t *testing.T) {
 						t.Errorf("too wide: %q", l)
 					}
 				}
+			}
+		}
+	}
+}
+
+// Turned, the pages begin elsewhere. Whoever has seen the first ones of the other
+// kind has not seen everything.
+func TestHelpTurned(t *testing.T) {
+	s := pagesOfHelp()["help-script"]()
+	wide, _ := newCanvas(1440, 2560, topLeft)
+	high, _ := newCanvas(1440, 2560, upright)
+	offers := func(c *canvas) bool {
+		s.draw(c)
+		return slices.ContainsFunc(s.places, func(p place) bool { return p.say == "Yes, do it" })
+	}
+	for _, c := range []*canvas{wide, high, wide} {
+		if offers(c) || s.at().shift != 0 {
+			t.Fatal("a yes before the last page, or not the first page:", s.at().shift)
+		}
+		for n := 0; !offers(c); n++ {
+			if s.at().shift++; n > 20 {
+				t.Fatal("no last page")
 			}
 		}
 	}

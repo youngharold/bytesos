@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -225,24 +226,58 @@ type event struct {
 
 const maxEvents = 300
 
-// events reads what wevtutil prints: one entry after the other, without a frame
-func events(s string) (all []event) {
-	d := xml.NewDecoder(strings.NewReader(s))
-	d.Strict = false
-	for len(all) < maxEvents {
-		t, err := d.Token()
-		if err != nil {
-			return
+var (
+	eventBegins = regexp.MustCompile(`<Event[\s>]`)
+	byNumber    = regexp.MustCompile(`&#(x[0-9A-Fa-f]+|[0-9]+);`)
+)
+
+// events reads what wevtutil prints: one entry after the other, without a frame.
+// Each is read for itself, so that a broken one hides no other. whole says
+// whether these are all: a log that was read in part must not be called good.
+func events(s string) (all []event, whole bool) {
+	s = readable(s)
+	whole = true
+	for n := 0; ; n++ {
+		at := eventBegins.FindStringIndex(s)
+		if at == nil || n == maxEvents { // so many were asked for, and there may be more
+			return all, whole && n < maxEvents && (n > 0 || strings.TrimSpace(s) == "")
 		}
-		if e, ok := t.(xml.StartElement); ok && e.Name.Local == "Event" {
-			var v event
-			if d.DecodeElement(&v, &e) != nil {
-				return
-			}
+		one, rest, closed := strings.Cut(s[at[0]:], "</Event>")
+		var v event
+		d := xml.NewDecoder(strings.NewReader(one + "</Event>"))
+		d.Strict = false
+		if !closed || d.Decode(&v) != nil {
+			whole = false
+		} else {
 			all = append(all, v)
 		}
+		s = rest
 	}
-	return
+}
+
+// readable takes out the letters that XML does not allow, also those written as
+// numbers. Programs put them into the log all the same.
+func readable(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if allowed(r) {
+			return r
+		}
+		return -1
+	}, s)
+	return byNumber.ReplaceAllStringFunc(s, func(m string) string {
+		digits, base := m[2:len(m)-1], 10
+		if digits[0] == 'x' {
+			digits, base = digits[1:], 16
+		}
+		if n, err := strconv.ParseInt(digits, base, 32); err != nil || !allowed(rune(n)) {
+			return ""
+		}
+		return m
+	})
+}
+
+func allowed(r rune) bool {
+	return r == '\t' || r == '\n' || r == '\r' || r >= ' ' && r < 0xd800 || r > 0xdfff && r < 0xfffe || r > 0xffff && r <= 0x10ffff
 }
 
 func (e event) data(name string, i int) string {
@@ -303,12 +338,15 @@ const days = 14
 
 func (h *helper) lookErrors(ctx context.Context) (f finding) {
 	since := fmt.Sprintf("TimeCreated[timediff(@SystemTime) <= %d]", (days * 24 * time.Hour).Milliseconds())
+	whole := true
 	read := func(log, which string) ([]event, error) {
 		o, err := h.c.run(ctx, nil, "wevtutil", "qe", log, "/q:*[System["+which+" and "+since+"]]", fmt.Sprintf("/c:%d", maxEvents), "/rd:true", "/f:xml", "/uni:true")
 		if err == nil && o.Code != 0 {
 			err = fmt.Errorf("code %d", o.Code)
 		}
-		return events(o.Text), err
+		all, rest := events(o.Text)
+		whole = whole && rest && err == nil
+		return all, err
 	}
 	system, err := read("System", "(Level=1 or Level=2 or (Level=3 and ("+warnings+")))")
 	if err != nil {
@@ -378,7 +416,10 @@ func (h *helper) lookErrors(ctx context.Context) (f finding) {
 			f.say(s.state, "%s, %s in %d days, last %s.", s.text, many(s.n, "time", "times"), days, ago(s.last, h.now()))
 		}
 	}
-	if len(all) == 0 {
+	switch {
+	case !whole:
+		f.say(link.Unknown, "I could not read all of the log of Windows, so there may be errors that I have not seen.")
+	case len(all) == 0:
 		f.say(link.Good, "No serious error in the last %d days.", days)
 	}
 	if others > 0 {
@@ -435,13 +476,13 @@ func (h *helper) lookUpdates(ctx context.Context) (f finding) {
 	}
 	var last time.Time
 	for _, u := range all {
-		if u.Result == 2 && u.When.After(last) {
+		if u.Result == 2 && u.When.After(last) && !definitions.MatchString(u.Title) { // new lists of viruses come every day, also to a Windows that is never renewed
 			last = u.When
 		}
 	}
 	switch age := h.now().Sub(last); {
 	case last.IsZero():
-		f.say(link.Careful, "There is no update in the list of Windows.")
+		f.say(link.Careful, "There is no update of Windows itself in its list.")
 	case age > 45*24*time.Hour:
 		f.say(link.Careful, "The last update was %s.", ago(last, h.now()))
 	default:
