@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"syscall"
 )
 
 // Elsewhere this program only draws pictures, for tests.
@@ -24,3 +25,6 @@ func openGlass(dev string, turn int) (*glass, error) { return nil, errNotHere }
 func openMice(dev string, out chan<- move) error     { return errNotHere }
 
 func tie(*exec.Cmd) {}
+
+func group(c *exec.Cmd)    { c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
+func endGroup(c *exec.Cmd) { syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }

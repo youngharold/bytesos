@@ -11,7 +11,7 @@ Our own kernel comes later. Until then a Linux kernel does its work below, and o
 | B | Use that computer at its own screen, with mouse, keyboard or finger: the same start screen as on the phone, and "Ask" with the model that runs on it | works with virtual computers, with mouse, keyboard and finger. Without a keyboard there are keys on the screen, and on a tablet the picture can be turned |
 | C | Set it up there: its name, its Wi-Fi, its home. No second computer and no terminal needed | works with virtual computers: [its disk, its Wi-Fi, its home and an AI from the stick](plug.md#at-its-own-screen-without-a-second-computer). Its name and the right time are there too, and a finger is enough for all of it |
 | D | Find the fault of a Windows: plug the phone into one that runs, or start the computer from the phone and [check the one on its disk](plug.md#checking-a-windows-that-does-not-start), [save its files](plug.md#saving-the-files-first), and [repair three things](plug.md#three-repairs) that keep it from starting | tested in parts, [not yet on a real Windows](helper.md) |
-| E | Speak to the phone instead of typing | understands speech from a file, its microphones are next |
+| E | Speak to the phone instead of typing | the phone hears and writes down a sentence by itself; next, people speak to it |
 | F | Lights and switches, and [a stronger model with your own key](../start/README.md#a-stronger-model-with-your-own-key) when the small one is stuck | the key: tested with pretended companies, on [old computers](plug.md#a-stronger-ai-with-your-own-key) as well, not yet on the phone. The lights: planned |
 | G | [Say what you need, and an AI writes the small program for it](programs.md) | works with virtual computers and a model at home. The phone comes next |
 
@@ -39,7 +39,7 @@ The table below has all steps, also those far away.
 | 7j | **It learns a machine once, for everybody**: finds out by itself what it was plugged into, asks from the small model up to a large one, and turns what worked into a capsule for the next version. [How it learns](learning.md) | first piece: notes kept on the phone |
 | 7k | **Plugged into a running Windows**: say on the phone what is wrong. It looks, explains, asks, fixes and reports. [The plug](plug.md#while-windows-is-running) | planned |
 | 7l | **A model on the device itself** answers when nothing stronger can be reached. Next it is taught the work of BytesOS. [Small models](small-models.md) | answers on the Nexus 6P |
-| 7m | **Speak to it**: the phone's own microphones, and speech that becomes text on the phone itself. Nothing is sent anywhere, and the screen shows when it listens | turning speech into text ran on the phone in a first version, the microphones need three drivers |
+| 7m | **Speak to it**: the phone's own microphones, and speech that becomes text on the phone itself. Nothing is sent anywhere, and the screen shows when it listens | built: a microphone to touch on the page for your own words, [on the phone itself](voice.md). It understood recordings there, and its microphone hears the room. No person has spoken to it yet |
 | 8 | A server's screen, and an extra display for another computer | planned |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |

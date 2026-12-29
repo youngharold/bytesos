@@ -38,6 +38,8 @@ func keyRows(big bool, enter string) [][]key {
 
 // typeKey does what one of them says
 func (s *Screen) typeKey(name string) {
+	s.quiet()
+	s.deaf = ""
 	switch name {
 	case "ABC", "abc":
 		s.big = !s.big
@@ -88,7 +90,14 @@ func (s *Screen) words(c *canvas) {
 	case "field":
 		title, hint, enter = s.fieldName(v.check), "Type it here", "Enter"
 	}
+	if s.canHear() {
+		sign, _ := s.earSign()
+		title = c.cut("title", title, c.w-2*margin-140-160-c.width("body", sign))
+	}
 	y := s.head(c, title, "", grey)
+	if s.canHear() {
+		s.earButton(c)
+	}
 	const line, below, gap = 112, 60, 14
 	high := min(200, (c.h-below-y-2*line-70)/5)
 	top := c.h - below - 5*high
@@ -97,7 +106,9 @@ func (s *Screen) words(c *canvas) {
 		all = all[len(all)-n:]
 	}
 	k := white
-	if s.typed == "" {
+	if say, ink := s.earsSay(); say != "" && s.typed == "" {
+		all, k = c.lines("title", say, c.w-2*margin, 2), ink
+	} else if s.typed == "" {
 		all, k = c.lines("title", hint, c.w-2*margin, 2), grey
 	}
 	for i, l := range all {

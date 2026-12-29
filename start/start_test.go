@@ -54,7 +54,49 @@ func sample(bad bool) *Screen {
 func TestPages(t *testing.T) {
 	long := strings.Repeat("Everything works at the moment and nothing needs you. ", 9)
 	for name, make := range map[string]func() *Screen{
-		"home":     func() *Screen { return sample(false) },
+		"home": func() *Screen { return sample(false) },
+		"speak": func() *Screen {
+			s := sample(false)
+			s.conf.Listen = &Ears{}
+			s.open(visit{page: "words"})
+			s.typed = ""
+			return s
+		},
+		"speak-now": func() *Screen {
+			s := sample(false)
+			s.conf.Listen = &Ears{}
+			s.open(visit{page: "words"})
+			s.ears = &hearing{sign: "ready", stop: func() {}}
+			return s
+		},
+		"speak-text": func() *Screen {
+			s := sample(false)
+			s.conf.Listen = &Ears{}
+			s.open(visit{page: "words"})
+			s.typed = "Which computers in the house are switched on right now?"
+			return s
+		},
+		"speak-more": func() *Screen {
+			s := sample(false)
+			s.conf.Listen = &Ears{}
+			s.open(visit{page: "words"})
+			s.typed, s.ears = "Which computers are on, and", &hearing{sign: "speech", stop: func() {}}
+			return s
+		},
+		"speak-none": func() *Screen {
+			s := sample(false)
+			s.conf.Listen = &Ears{}
+			s.open(visit{page: "words", group: "make", check: "A shopping list for the whole family"})
+			s.typed, s.deaf = "Which computers are on, and", "I heard nobody. Tap and try again"
+			return s
+		},
+		"speak-nobody": func() *Screen {
+			s := sample(false)
+			s.conf.Listen = &Ears{}
+			s.open(visit{page: "words"})
+			s.deaf = "I heard nobody. Tap and try again"
+			return s
+		},
 		"home-bad": func() *Screen { return sample(true) },
 		"home-new": func() *Screen {
 			s := sample(false)

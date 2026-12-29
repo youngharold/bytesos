@@ -173,4 +173,12 @@ func openTouch(w, h int) (*os.File, *fingers, error) {
 }
 
 // tie ends the program when this one ends.
+// group gives a program and its helpers a group of their own, which ends together. When
+// this program dies, it is asked to end, so that it can still switch things off.
+func group(c *exec.Cmd) {
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
+}
+
+func endGroup(c *exec.Cmd) { syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
+
 func tie(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} }

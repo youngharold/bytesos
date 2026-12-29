@@ -79,6 +79,8 @@ type Screen struct {
 	help      help         // what it knows about the computer that it helps
 
 	typed string    // own words for the page "ask"
+	ears  *hearing  // while the microphone listens
+	deaf  string    // why it heard nothing
 	big   bool      // the next letter
 	drawn string    // the page that is on the screen
 	calm  time.Time // until then a press was meant for the page before it

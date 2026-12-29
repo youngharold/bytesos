@@ -32,6 +32,8 @@ type Config struct {
 
 	Own *OwnModel `json:"own"` // the model on this device
 
+	Listen *Ears `json:"listen"` // turns a sentence into text, on this device
+
 	Outside *outside.Model `json:"outside"` // the one of a company, for what the others do not know
 }
 
@@ -178,6 +180,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		}
 	}
 	show := func() {
+		s.tendEars()
 		s.now = time.Now()
 		from := time.Now()
 		s.draw(c)
@@ -284,6 +287,10 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			} else {
 				s.house, s.trouble = n.house, ""
 			}
+			show()
+		case h := <-s.ear():
+			last = time.Now()
+			s.hears(h)
 			show()
 		case a := <-answers:
 			s.asking = time.Time{}
