@@ -66,6 +66,7 @@ func memory(mb int64) string {
 // sleep rests the screen. Only a server that was asked to stay is still there afterwards.
 func (s *Screen) sleep() {
 	s.resting, s.typed, s.way = true, "", s.way[:1]
+	s.lockNow()
 	if s.kept() != nil || s.keptView() {
 		s.open(s.keep)
 	}
@@ -116,6 +117,7 @@ func (s *Screen) writeKept() error {
 
 // recall reads that, once: the storage can be there a little later than the screen
 func (s *Screen) recall() {
+	s.readLock()
 	s.readScreens()
 	if s.recalled {
 		return
@@ -147,7 +149,14 @@ func writeSafely(name string, b []byte) error {
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(name+".new", name)
+	if err := os.Rename(name+".new", name); err != nil {
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(name)); err == nil { // else a power cut brings the old one back
+		d.Sync()
+		d.Close()
+	}
+	return nil
 }
 
 // row is what the watcher says about one thing

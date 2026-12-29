@@ -183,8 +183,11 @@ func (s *Screen) words(c *canvas) {
 // drawnNow notes which page is on the screen. The second of two quick taps must not
 // press what lies there now, least of all a button that sends something.
 func (s *Screen) drawnNow() {
-	if at := fmt.Sprint(len(s.way), s.at().page); at != s.drawn {
+	if at := fmt.Sprint(len(s.way), s.at().page, s.shut()); at != s.drawn {
 		wait := 500 * time.Millisecond
+		if s.shut() { // whoever types the number fast must not lose the first digit
+			wait = 0
+		}
 		if v := s.at(); v.page == "send" || v.page == "may" || v.page == "off" && v.group != "" { // its button lies where the one before it was
 			wait = 2 * time.Second
 		}
@@ -195,5 +198,9 @@ func (s *Screen) drawnNow() {
 // mayTwo says whether two fingers at once mean something here. They write on the keys,
 // and they press nothing else.
 func (s *Screen) mayTwo() bool {
-	return (s.at().page == "words" || s.at().page == "view") && (len(s.places) == 0 || s.held.rect != s.places[0].rect)
+	if s.shut() {
+		return true
+	}
+	v := s.at()
+	return (v.page == "words" || v.page == "view" || v.page == "lock" && v.group == "keys") && (len(s.places) == 0 || s.held.rect != s.places[0].rect)
 }

@@ -88,6 +88,16 @@ func (s *Screen) can() (all []act) {
 			s.way = s.way[:1]
 		})
 	}
+	number := func(s *Screen) { s.pad = pad{}; s.open(visit{page: "lock"}) }
+	if s.lock == nil {
+		add("lock", "Lock this device", "Set a number first", "lock this device with a number, so that children or guests cannot use it", number)
+	} else {
+		add("lock", "Lock this device", "Your number opens it again", "lock this device now, so that children or guests cannot use it", func(s *Screen) {
+			s.dark = true
+			s.sleep()
+		})
+		add("number", "Another number", "Or none any more", "change the number that opens this device, or take the lock away", number)
+	}
 	if s.plug.Ready {
 		add("computer", "Start a computer", "Plug me into an old one", "start a computer from this device over a cable, any one, also when it does not start by itself any more: to find out what is wrong, to repair its Windows, to save its files or to put BytesOS on it; not for seeing the screen of one that runs", func(s *Screen) { s.open(visit{page: "plug"}) })
 	}

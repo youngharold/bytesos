@@ -70,12 +70,12 @@ func withOffers(t *testing.T) *Screen {
 func TestCan(t *testing.T) {
 	s := withOffers(t)
 	m := inWords(s.can())
-	for _, k := range []string{"show NAME", "keep NAME", "news", "computer", "full", "off", "rest", "screen"} {
+	for _, k := range []string{"show NAME", "keep NAME", "news", "computer", "full", "lock", "off", "rest", "screen"} {
 		if m[k] == "" {
 			t.Errorf("the model does not hear of %q: %v", k, m)
 		}
 	}
-	if len(m) != 8 || !strings.Contains(m["keep NAME"], "NAME is one of: Media server") || strings.Contains(m["show NAME"], "Media") {
+	if len(m) != 9 || !strings.Contains(m["keep NAME"], "NAME is one of: Media server") || strings.Contains(m["show NAME"], "Media") {
 		t.Error(m)
 	}
 	for _, c := range []struct{ do, page, name string }{
@@ -304,6 +304,7 @@ func TestCanExam(t *testing.T) {
 		{"switch yourself off", "off"}, {"restart please", "off"}, {"turn off the tv", "-"},
 		{"let me see what is on the old desktop", "see Old desktop"}, {"I want to work on my Mac from here", "see Mac"}, {"be a second monitor for the Mac", "display Mac"},
 		{"leave the old desktop's screen on all day", "display Old desktop"}, {"is my Mac on?", "-|see Mac"}, {"show me the TV", "-"},
+		{"lock yourself", "lock"}, {"children are coming over, make sure they cannot use you", "lock"}, {"lock the front door", "-"}, {"I want another pin", "lock"},
 		{"add my computer in the office", "screen"}, {"I want to see the screen of my laptop too", "screen"}, {"can I use the computer upstairs from here?", "-|screen"},
 	} {
 		if only := os.Getenv("ONLY"); only != "" && !slices.ContainsFunc(strings.Split(only, ","), func(w string) bool { return strings.Contains(c[0], w) }) {

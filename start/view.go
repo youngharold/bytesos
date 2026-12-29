@@ -574,14 +574,15 @@ func (s *Screen) viewPage(c *canvas, v *visit) {
 	}
 	dx, dy := c.dx, c.dy
 	top, below := 0, 0
-	if g.drawn = g.hasBar(s.now); g.drawn {
+	if g.drawn = g.hasBar(s.now) && !s.locked; g.drawn {
 		top = barHigh
 	}
-	if g.keys {
+	keys := g.keys && !s.locked
+	if keys {
 		below = 6 * keyHigh(c)
 	}
 	mx, my := g.mx, g.my
-	if g.keys && g.zoom == 1 { // what somebody writes on must not lie under the keys
+	if keys && g.zoom == 1 { // what somebody writes on must not lie under the keys
 		mx, my = .5, g.ly
 	}
 	g.v.Read(func(pix []uint32, w, h int) {
@@ -593,7 +594,7 @@ func (s *Screen) viewPage(c *canvas, v *visit) {
 	if top > 0 {
 		s.viewBar(c, v, kept)
 	}
-	if g.keys {
+	if keys {
 		s.viewKeys(c, rect{0, c.h - below, c.w, below})
 	}
 	if g.hand.mode == held {

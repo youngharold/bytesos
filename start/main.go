@@ -283,9 +283,10 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 			rest = max(rest, 10*time.Minute)
 		}
 		if s.keptView() && s.at().page == "view" { // a display goes dark when nothing happens there
-			rest = max(rest, 10*time.Minute)
+			rest = max(rest, displayFor)
 		}
-		usual := time.Minute // between two rounds of the regular work
+		alone := s.lock != nil && !s.locked && !s.resting && s.keptView() && s.at().page == "view" // it may never rest
+		usual := time.Minute                                                                       // between two rounds of the regular work
 		if !s.resting {
 			usual = often
 		}
@@ -306,6 +307,12 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		}
 		if g := s.window; !s.resting && g.seen() && g.drawn && !g.stays {
 			sooner(g.bar)
+		}
+		if t := s.touched.Add(knocks); s.locked && !s.resting && s.at().page == "view" && t.After(s.now) { // the picture comes back when nobody types
+			sooner(t)
+		}
+		if alone {
+			sooner(touched.Add(rest))
 		}
 		if !s.asking.IsZero() || s.at().page == "making" && !s.resting && s.making.busy() {
 			sooner(worked.Add(time.Second))
@@ -331,7 +338,15 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 					show()
 				}
 			}
-			if s.at().page == "view" && s.window.seen() && !skip {
+			if s.locked && !s.resting && !s.shut() && s.at().page == "view" { // a locked display: the first touch asks for the number
+				if t.kind == "down" && !skip {
+					g, skip = gesture{off: true}, true
+					s.touched, s.now, s.pad = last, last, pad{}
+					show()
+				}
+				continue
+			}
+			if s.at().page == "view" && s.window.seen() && !skip && !s.shut() {
 				if t.kind == "down" {
 					s.window.mine = s.under(x, y).do == nil
 				}
@@ -360,8 +375,9 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 			case "let go":
 				s.held, s.pressed = place{}, nil
 			case "back":
-				s.pressed = nil
-				s.back()
+				if s.pressed = nil; !s.shut() {
+					s.back()
+				}
 			case "click":
 				s.release(g.x0, g.y0)
 				look()
@@ -402,7 +418,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 			if e.err == nil { // after an error nobody waits for that
 				s.window.shown(s.resting)
 			}
-			if s.resting { // the next one can come while this one is drawn
+			if s.resting || s.shut() && !was { // the next one can come while this one is drawn
 				continue
 			}
 			if all || was {
@@ -491,6 +507,9 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 			}
 			if !s.resting && time.Since(last) >= rest && s.asking.IsZero() {
 				s.sleep()
+			} else if alone && time.Since(touched) >= rest { // what moves there is nobody who is here
+				s.window.lost(worked)
+				s.lockNow()
 			}
 			s.own = readOwn(root)
 			if q := s.door.asks(); q != nil && q != s.told {

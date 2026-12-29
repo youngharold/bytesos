@@ -238,6 +238,12 @@ func (d *desk) serve(c net.Conn) {
 	}
 }
 
+func (d *desk) all() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return strings.Join(d.heard, " ")
+}
+
 // says waits until it has heard this, and nothing else
 func (d *desk) says(t *testing.T, what, want string) {
 	t.Helper()

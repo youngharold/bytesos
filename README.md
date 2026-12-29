@@ -66,6 +66,7 @@ The order is in the [roadmap](docs/roadmap.md).
 - [How it learns a machine](docs/learning.md)
 - [Small programs that an AI writes for you](docs/programs.md)
 - [The screen of another computer](docs/display.md), or one more display for it
+- [A lock](docs/lock.md) for a device that lies in the kitchen
 - [Roadmap](docs/roadmap.md)
 - [Small models on the device itself](docs/small-models.md): what an old phone can do, measured
 - [Devices](devices/README.md): what runs where, and how to add one

@@ -74,6 +74,12 @@ type Screen struct {
 	readable bool // the last letter of a password, because it was typed just now
 	farFile  farFile
 
+	lock     *lock     // nil when there is none, see lock.go
+	locked   bool      // somebody has to type the number first
+	lockRead bool      // from the storage
+	pad      pad       // what they have typed of it
+	touched  time.Time // the locked screen, so the keys for it are there
+
 	plug      Plug
 	computer  *Computer    // the one that was started from here
 	door      *Way         // from home to it, nil without a key of home
@@ -183,7 +189,13 @@ func (s *Screen) draw(c *canvas) {
 		s.rest(c, m)
 		return
 	}
+	if s.shut() {
+		s.shutPage(c)
+		return
+	}
 	switch v := s.at(); v.page {
+	case "lock":
+		s.lockPage(c)
 	case "group":
 		s.group(c, v)
 	case "check":
@@ -631,6 +643,11 @@ func (s *Screen) device(c *canvas) {
 		s.touchable(c, r, func(s *Screen) { s.unsaved = false; s.open(visit{page: "battery"}) })
 		c.text("title", r.x+40, r.y+116, accent, "Battery")
 	}
+	if r = (rect{r.x + r.w + 40, r.y, 340, r.h}); r.x+r.w > c.w-margin+40 {
+		r.x, r.y = margin-40, r.y-r.h
+	}
+	s.touchable(c, r, func(s *Screen) { s.pad = pad{}; s.open(visit{page: "lock"}) })
+	c.text("title", r.x+40, r.y+116, accent, "Lock")
 }
 
 // choice is one of several answers, of which one is always chosen.

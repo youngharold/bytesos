@@ -26,6 +26,7 @@ type living struct {
 // look is how things were when the last picture was sent
 type look struct {
 	resting, dark, open, seen, whole, bar, stays bool
+	locked, shut                                 bool
 	middle                                       uint32 // its colour
 }
 
@@ -45,7 +46,7 @@ func live(t *testing.T, d *desk, how func(*Screen)) *living {
 	}
 	c, _ := newCanvas(360, 640, topLeft)
 	p := &panel{w: 360, h: 640, old: make([]uint32, 360*640), seen: func(c *canvas, _ [][2]int) {
-		n := &look{resting: s.resting, dark: s.dark, middle: c.pix[c.base+320*c.sx+180*c.sy]}
+		n := &look{resting: s.resting, dark: s.dark, locked: s.locked, shut: s.shut(), middle: c.pix[c.base+320*c.sx+180*c.sy]}
 		if g := s.window; g != nil {
 			n.open, n.seen, n.whole, n.bar, n.stays = true, g.seen(), g.whole, g.drawn, g.stays
 		}
@@ -260,5 +261,79 @@ func TestLiveLost(t *testing.T) {
 	l.is(t, "the next connection", 5*time.Second, there)
 	if time.Sleep(50 * time.Millisecond); strings.Contains(heard(), ":1") {
 		t.Error("the new connection gets what was meant for the old one")
+	}
+}
+
+// A display that is locked shows the picture, and a finger does nothing there
+func TestLiveLock(t *testing.T) {
+	was := knocks
+	knocks = 500 * time.Millisecond
+	t.Cleanup(func() { knocks = was })
+	d := newDesk(t, 640, 360)
+	l := live(t, d, func(s *Screen) {
+		s.lock = &lock{Salt: []byte("a"), Hash: hashOf("2580", []byte("a"))}
+		aDisplay(true)(s)
+	})
+	l.is(t, "it rests", 3*time.Second, func(n *look) bool { return n.resting && n.locked })
+	d.draw <- image.Rect(0, 0, 640, 360) // something moves there
+	l.is(t, "the picture without the number", 8*time.Second, func(n *look) bool { return there(n) && !n.resting && n.locked && !n.shut })
+	before := d.all()
+	l.touch("down", 320, 200, false)
+	l.touch("up", 320, 200, false)
+	l.is(t, "the keys", time.Second, func(n *look) bool { return n.shut && !n.whole })
+	l.is(t, "the picture again", 2*time.Second, func(n *look) bool { return there(n) && !n.shut && n.locked })
+	if after := d.all(); after != before {
+		t.Error("the finger did something there: ", after)
+	}
+}
+
+// On a display something moves all the time, and nobody is here: it locks itself, and goes on showing it.
+func TestLiveAlone(t *testing.T) {
+	was, before := displayFor, knocks
+	displayFor, knocks = 2*time.Second, 500*time.Millisecond
+	t.Cleanup(func() { displayFor, knocks = was, before })
+	d := newDesk(t, 640, 360)
+	l := live(t, d, func(s *Screen) {
+		s.conf.Rest = 1
+		s.lock = &lock{Salt: []byte("a"), Hash: hashOf("2580", []byte("a"))}
+		aDisplay(false)(s)
+	})
+	l.is(t, "the picture", 5*time.Second, func(n *look) bool { return there(n) && !n.locked })
+	stop := make(chan bool)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case d.draw <- image.Rect(0, 0, 640, 360):
+				time.Sleep(200 * time.Millisecond)
+			}
+		}
+	}()
+	defer close(stop)
+	l.is(t, "it is locked, and shows the picture", 6*time.Second, func(n *look) bool { return n.locked && there(n) && !n.shut && !n.resting })
+	heard := d.all()
+	l.touch("down", 320, 200, false)
+	l.touch("up", 320, 200, false)
+	l.is(t, "the keys", time.Second, func(n *look) bool { return n.shut })
+	if after := d.all(); after != heard {
+		t.Error("the finger did something there: ", after)
+	}
+}
+
+// A locked display that is lit does not work all the time.
+func TestLiveLockIsCalm(t *testing.T) {
+	d := newDesk(t, 640, 360)
+	l := live(t, d, func(s *Screen) {
+		s.lock = &lock{Salt: []byte("a"), Hash: hashOf("2580", []byte("a"))}
+		aDisplay(false)(s)
+		s.locked = true
+	})
+	l.is(t, "the picture", 5*time.Second, there)
+	time.Sleep(300 * time.Millisecond)
+	before := l.house.Load()
+	time.Sleep(time.Second)
+	if n := l.house.Load() - before; n > 2 {
+		t.Errorf("%d questions to the house in one second", n)
 	}
 }
