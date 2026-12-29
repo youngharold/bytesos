@@ -105,7 +105,7 @@ out/reach install sda out/plug.img   # put BytesOS on that disk, after a yes on 
 ```
 
 ### Over the network cable
-Without the phone, and without a stick. Most computers of the last twenty-five years can take their system from the network. Home gives it to them, and the router needs no change:
+Without the phone, and without a stick. Almost every computer with a socket for a network cable can take its system from there. BytesOS needs one with a 64-bit processor, which most have since about 2007. Home gives it to them, and the router needs no change:
 
 ```
 sudo setcap cap_net_bind_service=+ep out/reach    # only on Linux, once after each build
@@ -114,7 +114,7 @@ out/reach start out/plug.img
 
 A firewall on the machine at home has to let this through. A Mac asks about it when its firewall is on.
 
-Put the old computer on a network cable, switch it on, open its start menu, often with `F12`, and choose the network. The next computer that asks gets BytesOS, and only that one. Then home stops answering. The rest is as with a stick: `reach new`, and both sides show the same six digits. Its disks are locked, and nothing on them is changed. If you know the number of its network card, `reach start out/plug.img 00:11:22:33:44:55` waits for this one only.
+Put the old computer on a network cable, switch it on, open its start menu, often with `F12`, and choose the network. The next computer that asks gets BytesOS, and only that one. Then home stops answering. If another one in your house starts from the network by itself, it could be the first to ask, so name the card of the right one, see below. The rest is as with a stick: `reach new`, and both sides show the same six digits. Its disks are locked, and nothing on them is changed. If you know the number of its network card, `reach start out/plug.img 00:11:22:33:44:55` waits for this one only.
 
 `tools/net-test.sh old|new|secure` does all of it in a pretended house with a router of its own: with an old BIOS, with UEFI, and with Secure Boot switched on. The virtual computers showed their start screen after about half a minute. No real computer has started that way yet. Three things to know:
 

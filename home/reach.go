@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -167,7 +168,11 @@ func main() {
 // have its own key, and the old computer would then open its door only to that one
 func sameHome(do []string, sudo string, given bool) error {
 	if len(do) > 0 && do[0] == "start" && sudo != "" && !given {
-		return errors.New("with sudo you would be another home, with another key. " + lowDoors)
+		how := lowDoors
+		if runtime.GOOS == "darwin" { // everybody may open them there
+			how = "Start it without sudo"
+		}
+		return errors.New("with sudo you would be another home, with another key. " + how)
 	}
 	return nil
 }
