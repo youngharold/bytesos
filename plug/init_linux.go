@@ -335,7 +335,8 @@ func main() {
 		} else if r.Windows { // its clock is on the time of the place, and stays there when Windows is gone
 			h.ahead.CompareAndSwap(nil, new(time.Duration))
 		}
-		r.Called = is.Name
+		h.turnAs(is, f)
+		r.Called, r.Tall = is.Name, tall()
 		if !r.Windows { // it is gone, or BytesOS is there now
 			h.found.Store(new(string))
 		}
@@ -423,6 +424,10 @@ func main() {
 				case 'l':
 					show(Report{}, false, false, "", "")
 					break wait
+				case 't':
+					if r.Tall {
+						h.turnOn(f)
+					}
 				case 'a':
 					if r.Wakes {
 						go h.wake(shop, false)
@@ -691,6 +696,7 @@ type hardware struct {
 	ahead     atomic.Pointer[time.Duration] // the clock on the wall, see clock.go
 	noted     atomic.Pointer[time.Duration] // and what is written down about it
 	noting    atomic.Bool                   // it is being written down
+	turned    atomic.Int32                  // the direction somebody has chosen for the picture, see turn_linux.go
 	broken    atomic.Pointer[[]string]      // parts without their first sector, see mend.go
 	ill       atomic.Pointer[[]ailing]      // and each Windows that should check its disk
 	made      atomic.Pointer[string]        // of the one that was made since this computer started

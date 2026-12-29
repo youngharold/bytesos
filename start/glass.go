@@ -11,8 +11,12 @@ import (
 // keep a colour, so the picture is always drawn large, on a sheet, and made
 // smaller here. That also makes the letters smooth. The arrow of the mouse lies
 // over it and is not part of the sheet.
+//
+// The screen of many tablets is built in on its side. The sheet has the same shape
+// as the screen then, and the canvas writes on it the way somebody holds the tablet.
 type glass struct {
 	w, h       int
+	turn       int       // where the top of the picture is, as in canvas.go
 	step, size int       // bytes from one line to the next, and for one point
 	lay        [3][2]int // red, green and blue: where in the point, and how many bits
 	put        func(b []byte, at int64) error
@@ -47,6 +51,55 @@ func shares(from, to int) []share {
 	return all
 }
 
+// quarters says what the kernel means when it turns its own letters
+func quarters(n int) (turn int) {
+	switch n {
+	case 1:
+		return topLeft
+	case 2:
+		return topDown
+	case 3:
+		return topRight
+	}
+	return upright
+}
+
+// lies says whether the picture lies on its side for the screen
+func (g *glass) lies() bool { return g.turn == topLeft || g.turn == topRight }
+
+// wide is how many points of the screen the picture is wide
+func (g *glass) wide() int {
+	if g.lies() {
+		return g.h
+	}
+	return g.w
+}
+
+// along turns a way on the picture into one on the screen, and back tells the opposite
+func (g *glass) along(dx, dy int) (x, y int) {
+	switch g.turn {
+	case topLeft:
+		return -dy, dx
+	case topRight:
+		return dy, -dx
+	case topDown:
+		return -dx, -dy
+	}
+	return dx, dy
+}
+
+func (g *glass) back(x, y int) (dx, dy int) {
+	switch g.turn {
+	case topLeft:
+		return y, -x
+	case topRight:
+		return -y, x
+	case topDown:
+		return -x, -y
+	}
+	return x, y
+}
+
 // sheetFor is how large the picture is drawn for a screen of this size
 func sheetFor(w, h int) (sw, sh int) {
 	sw = max(2560, w)
@@ -58,7 +111,11 @@ func sheetFor(w, h int) (sw, sh int) {
 
 // lay out everything that depends on the sizes
 func (g *glass) ready() {
-	g.sw, g.sh = sheetFor(g.w, g.h)
+	if g.lies() {
+		g.sh, g.sw = sheetFor(g.h, g.w)
+	} else {
+		g.sw, g.sh = sheetFor(g.w, g.h)
+	}
 	g.across, g.down = shares(g.sw, g.w), shares(g.sh, g.h)
 	g.now, g.rows, g.seed = make([]byte, 3*g.w*g.h), make([]uint64, g.sh), maphash.MakeSeed()
 	for i := range g.made {
@@ -145,7 +202,8 @@ func (g *glass) send(x0, y0, x1, y1 int) error {
 		for x := x0; x < x1; x++ {
 			c := [3]byte(g.now[3*(y*g.w+x):])
 			if g.arrow {
-				if v, on := tip(x-g.x, y-g.y, g.scale()); on {
+				dx, dy := g.back(x-g.x, y-g.y)
+				if v, on := tip(dx, dy, g.scale()); on {
 					c = [3]byte{v, v, v}
 				}
 			}
@@ -211,16 +269,28 @@ func (g *glass) point(x, y int, on bool) error {
 		return nil
 	}
 	g.x, g.y, g.arrow = x, y, on
-	n := (arrowHigh + 1) * g.scale()
 	if was {
-		if err := g.send(ox, oy, ox+n, oy+n); err != nil {
+		if err := g.near(ox, oy); err != nil {
 			return err
 		}
 	}
 	if !on {
 		return nil
 	}
-	return g.send(x, y, x+n, y+n)
+	return g.near(x, y)
+}
+
+// near writes everything that an arrow with its tip at this point covers
+func (g *glass) near(x, y int) error {
+	n := (arrowHigh + 1) * g.scale()
+	ex, ey := g.along(n, n) // the corner on the other side
+	return g.send(min(x, x+ex), min(y, y+ey), max(x, x+ex)+1, max(y, y+ey)+1)
+}
+
+// push moves the arrow as a mouse says
+func (g *glass) push(m move) error {
+	dx, dy := g.along(far(m.dx, g.wide()), far(m.dy, g.wide()))
+	return g.point(g.x+dx, g.y+dy, true)
 }
 
 // spot is the place on the sheet under the tip of the arrow

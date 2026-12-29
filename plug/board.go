@@ -177,14 +177,14 @@ func tight(page string) string {
 
 // turned is for a tablet whose picture lies on its side: the kernel turns its console
 // then, by so many quarters clockwise, and the finger has to follow.
-func turned(t touch, points [2]int, quarters string) (touch, [2]int) {
+func turned(t touch, points [2]int, quarters int) (touch, [2]int) {
 	x, y, side := t.X, t.Y, [2]int{points[1], points[0]}
 	switch quarters {
-	case "1":
+	case 1:
 		t.X, t.Y, points = y, 65535-x, side
-	case "2":
+	case 2:
 		t.X, t.Y = 65535-x, 65535-y
-	case "3":
+	case 3:
 		t.X, t.Y, points = 65535-y, x, side
 	}
 	return t, points

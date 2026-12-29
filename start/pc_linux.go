@@ -9,7 +9,7 @@ import (
 
 // openGlass takes the screen as the computer has set it up at the start. Any
 // graphics chip can do that much.
-func openGlass(dev string) (*glass, error) {
+func openGlass(dev string, turn int) (*glass, error) {
 	f, err := os.OpenFile(dev, os.O_RDWR, 0)
 	if err != nil {
 		return nil, err
@@ -24,7 +24,7 @@ func openGlass(dev string) (*glass, error) {
 		return nil, err
 	}
 	n := func(b []byte, at int) int { return int(binary.LittleEndian.Uint32(b[at:])) }
-	g := &glass{w: n(v, 0), h: n(v, 4), step: n(x, 48), size: n(v, 24) / 8,
+	g := &glass{w: n(v, 0), h: n(v, 4), turn: turn, step: n(x, 48), size: n(v, 24) / 8,
 		lay: [3][2]int{{n(v, 32), n(v, 36)}, {n(v, 44), n(v, 48)}, {n(v, 56), n(v, 60)}},
 		put: func(b []byte, at int64) error { _, err := f.WriteAt(b, at); return err }}
 	if err := g.fits(n(v, 24)); err != nil {

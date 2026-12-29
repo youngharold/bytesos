@@ -25,13 +25,19 @@ func ahead(said string, now time.Time) (time.Duration, error) {
 	return (t.Sub(now) + time.Duration(east)*time.Second).Round(time.Second), nil
 }
 
-// tag is what somebody calls this computer, and how far its clock is behind the one on the
-// wall. It lies behind the Wi-Fi and the stronger AI, in a place of its own like those: the
+// tag is what somebody calls this computer, how far its clock is behind the one on the
+// wall, and into which direction somebody has turned the picture: one more than the quarters.
+// It lies behind the Wi-Fi and the stronger AI, in a place of its own like those: the
 // first system on a disk may be older than this and would forget it, see wifi.go.
 type tag struct {
 	Name  string `json:"name,omitempty"`
 	Clock string `json:"clock,omitempty"`
+	Turn  int    `json:"turn,omitempty"`
 }
+
+// nextTurn is where the picture goes when somebody wants to turn it: to one side, to the
+// other, and only then on its head. So every direction comes back.
+func nextTurn(quarters int) int { return [...]int{1, 3, 0, 2}[quarters&3] }
 
 var tagMark = []byte("BytesOS tag 1\n\x00\x00")
 

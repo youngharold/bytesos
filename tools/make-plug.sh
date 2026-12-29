@@ -16,8 +16,8 @@ import glob, os, re, shutil, subprocess, sys
 src, dst = sys.argv[1:]
 want = re.compile(r"""^kernel/(
   drivers/(ata|nvme/host|virtio|usb/host|usb/common|usb/core|hid/usbhid|acpi|thermal/intel)/ |
-  drivers/scsi/(sd_mod|virtio_scsi|mpt3sas/|megaraid/|aacraid/|hpsa|vmw_pvscsi) |
-  drivers/(block/virtio_blk|cpufreq/acpi-cpufreq|net/virtio_net|pci/controller/vmd)\. |
+  drivers/scsi/(sd_mod|virtio_scsi|mpt3sas/|megaraid/|aacraid/|hpsa|vmw_pvscsi|isci/|mvsas/|aic7xxx/aic79xx) | drivers/message/fusion/mpt(sas|spi)\. |
+  drivers/(block/virtio_blk|cpufreq/acpi-cpufreq|net/virtio_net|net/vmxnet3/vmxnet3|pci/controller/vmd)\. |
   drivers/hid/(hid(-generic|-multitouch|-rmi|-apple|-magicmouse|-alps|-asus|-elan|-elo|-ntrig|-lenovo|-logitech|-microsoft|-cherry|-chicony|
     -holtek-kbd|-holtek-mouse|-a4tech|-belkin|-cypress|-ezkey|-kensington|-keytouch|-kye|-monterey|-petalynx|-primax|-samsung|-semitek|-sunplus|-topseed|-corsair|-roccat[a-z0-9-]*|-elecom|-saitek|-ortek|-penmount|-accutouch)?\.) |
   drivers/hid/i2c-hid/i2c-hid(-acpi)?\. |

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -52,7 +53,8 @@ type face struct {
 	spots  []spot    // here
 	room   [2]int    // so many letters beside each other, and lines
 	points [2]int    // of the picture
-	turn   string    // which lies on its side
+	turn   int       // so many quarters, for one that lies on its side
+	want   int       // one more than the quarters it should be turned by, or 0
 	calm   time.Time // until then a finger was meant for the page before
 }
 
@@ -331,7 +333,7 @@ func spotsOf(p leaf, room [2]int) []spot {
 
 // drawn notes where the keys of a page are, as soon as it can be seen
 func (f *face) drawn(p leaf, all []spot, room [2]int) {
-	turn := text("/sys/class/graphics/fbcon/rotate")
+	turn := quarters()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// The second of two quick taps was not meant for what lies there now
@@ -374,10 +376,6 @@ func (f *face) once() error {
 	if err := limits(); err != nil {
 		return err
 	}
-	in := inside{Dir: "/run/face", Files: map[string]string{"start": "/start"}, Run: []string{"start", "-computer"}, User: 60100, MemoryMB: faceMB, Screen: true}
-	if err := os.MkdirAll(in.Dir, 0o755); err != nil {
-		return err
-	}
 	ctx, fail := context.WithCancelCause(context.Background())
 	defer fail(nil)
 	f.mu.Lock()
@@ -387,14 +385,23 @@ func (f *face) once() error {
 	}
 	f.live, f.fail = true, fail
 	f.mu.Unlock()
+	run := []string{"start", "-computer"}
+	if n := quarters(); n > 0 { // from here on turnTo ends it first
+		run = append(run, "-turned", strconv.Itoa(n))
+	}
+	in := inside{Dir: "/run/face", Files: map[string]string{"start": "/start"}, Run: run, User: 60100, MemoryMB: faceMB, Screen: true}
 	defer func() { // only when it has ended can nobody else write on this screen
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if f.live = false; f.line != nil {
 			f.line.open = true
 		}
+		f.turnNow()
 		f.write()
 	}()
+	if err := os.MkdirAll(in.Dir, 0o755); err != nil {
+		return err
+	}
 	says := new(tail)
 	wait, end, err := beginLocked("face", Job{MemoryMB: faceMB, Percent: 100}, in, says)
 	if err != nil {
@@ -497,7 +504,7 @@ func (f *face) orders(ctx context.Context, h *http.Client) {
 			continue
 		}
 		switch o.Do {
-		case "off", "restart", "look", "install", "home", "wifi", "key", "check", "files":
+		case "off", "restart", "look", "install", "home", "wifi", "key", "check", "files", "turn":
 			f.keys.add(o.Do[0])
 		case "strong": // with a question that was typed there, or without one
 			if len(o.Body) <= 4*mostAsked {

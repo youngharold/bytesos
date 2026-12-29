@@ -50,6 +50,25 @@ func TestLabel(t *testing.T) {
 	}
 }
 
+func TestTurns(t *testing.T) {
+	for from, want := range []int{1, 3, 0, 2} {
+		if got := nextTurn(from); got != want {
+			t.Error(from, got)
+		}
+	}
+	for _, tall := range []bool{true, false} {
+		r := Report{Tall: tall}
+		if strings.Contains(page(r, true, false, "", ""), "T  turn the picture") != tall || lookOf(r, true, false, "", "").Tall != tall {
+			t.Error(tall)
+		}
+	}
+	p := presses{c: make(chan byte, 1)}
+	p.add('t')
+	if k := <-p.c; k != 't' {
+		t.Error(k)
+	}
+}
+
 // An older system on the same disk writes its own record at every start and knows nothing of this one
 func TestTag(t *testing.T) {
 	f, err := os.Create(filepath.Join(t.TempDir(), "disk"))
@@ -58,7 +77,7 @@ func TestTag(t *testing.T) {
 	}
 	defer f.Close()
 	f.Truncate(recordRoom)
-	p, own, is := paper{f}, Own{Key: "a"}, tag{"Kitchen laptop", "-6h0m3s"}
+	p, own, is := paper{f}, Own{Key: "a"}, tag{"Kitchen laptop", "-6h0m3s", 2}
 	if got, err := getTag(f, 0, own); err != nil || got != (tag{}) {
 		t.Error("an empty place:", got, err)
 	}

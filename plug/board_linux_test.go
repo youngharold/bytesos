@@ -90,14 +90,14 @@ func TestCell(t *testing.T) {
 		}
 	}
 	// A picture of 800 x 1280 whose console is turned: its first letter lies in another corner
-	for turn, at := range map[string]touch{"0": {X: 100, Y: 100}, "1": {X: 65400, Y: 100}, "2": {X: 65400, Y: 65400}, "3": {X: 100, Y: 65400}} {
+	for turn, at := range []touch{{X: 100, Y: 100}, {X: 65400, Y: 100}, {X: 65400, Y: 65400}, {X: 100, Y: 65400}} {
 		letters := [2]int{80, 25}
-		if turn == "0" || turn == "2" {
+		if turn&1 == 0 {
 			letters = [2]int{50, 40}
 		}
 		a, points := turned(at, [2]int{800, 1280}, turn)
 		if x, y := cell(a, points, letters); x != 0 || y != 0 {
-			t.Errorf("turned by %s: %d %d", turn, x, y)
+			t.Errorf("turned by %d: %d %d", turn, x, y)
 		}
 	}
 }

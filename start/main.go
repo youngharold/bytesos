@@ -82,9 +82,10 @@ func main() {
 	dev := flag.String("panel", "/dev/fb0", "the screen")
 	tty := flag.String("tty", "/dev/tty1", "text screen to keep quiet")
 	computer := flag.Bool("computer", false, "this is an ordinary computer, see pc.go")
+	turned := flag.Int("turned", 0, "how many quarters clockwise the kernel turns the letters on its screen")
 	flag.Parse()
 	if *computer {
-		log.Fatal(pcMain())
+		log.Fatal(pcMain(*turned))
 	}
 	conf, err := readConfig(*file)
 	if err != nil {

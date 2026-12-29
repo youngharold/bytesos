@@ -55,6 +55,7 @@ type Report struct {
 	Brain    string   `json:"-"`                      // how the AI of the stick is, see brain.go
 	Wakes    bool     `json:"-"`                      // and it can be woken now
 	Strong   string   `json:"-"`                      // the stronger AI outside that it may ask
+	Tall     bool     `json:"-"`                      // the picture can be turned, see turn_linux.go
 	ahead    *time.Duration
 	Windows  bool   `json:"windows,omitempty"` // on a disk, and it can be read
 	Hidden   string `json:"hidden,omitempty"`  // how a disk may be there that nobody sees from here

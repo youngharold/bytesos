@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -40,8 +41,10 @@ func pcScreen(page string) *Screen {
 // screens that ordinary computers have
 var sizes = [][2]int{{640, 480}, {1024, 768}, {1280, 1024}, {1366, 768}, {1920, 1080}, {1200, 1920}}
 
-func paper(w, h, bits int) (*glass, []byte) {
-	g := &glass{w: w, h: h, size: bits / 8, step: w*bits/8 + 64, lay: [3][2]int{{16, 8}, {8, 8}, {0, 8}}}
+func paper(w, h, bits int) (*glass, []byte) { return paperTurned(w, h, bits, upright) }
+
+func paperTurned(w, h, bits, turn int) (*glass, []byte) {
+	g := &glass{w: w, h: h, turn: turn, size: bits / 8, step: w*bits/8 + 64, lay: [3][2]int{{16, 8}, {8, 8}, {0, 8}}}
 	if bits == 16 {
 		g.lay = [3][2]int{{11, 5}, {5, 6}, {0, 5}}
 	}
@@ -84,8 +87,8 @@ func TestComputerPages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, page := range []string{"home", "first", "meeting", "computer", "code", "off", "busy", "ask", "typing", "words", "answer", "offer", "offers", "waits", "all"} {
-			s := pcScreen(map[string]string{"first": "home", "meeting": "home", "busy": "off", "typing": "ask", "answer": "ask", "offer": "ask", "offers": "ask", "waits": "ask", "all": "home"}[page])
+		for _, page := range []string{"home", "first", "meeting", "computer", "code", "off", "busy", "ask", "typing", "words", "answer", "offer", "offers", "waits", "all", "tall"} {
+			s := pcScreen(map[string]string{"first": "home", "meeting": "home", "busy": "off", "typing": "ask", "answer": "ask", "offer": "ask", "offers": "ask", "waits": "ask", "all": "home", "tall": "off"}[page])
 			switch page {
 			case "home", "computer", "code", "off", "ask", "words":
 				s = pcScreen(page)
@@ -106,6 +109,8 @@ func TestComputerPages(t *testing.T) {
 				}
 			case "busy":
 				s.pc.look.Doing = "Samsung HD161HJ"
+			case "tall":
+				s.pc.look.Tall = true
 			case "typing":
 				s.typed, s.pc.keys = strings.Repeat("Why is this computer so slow today ", 4), true
 			case "answer":
@@ -160,6 +165,105 @@ func TestGlassKeepsUp(t *testing.T) {
 		if !bytes.Equal(mem, whole) {
 			t.Fatal(page, "looks different after small changes")
 		}
+	}
+}
+
+// The screen of a tablet is built in on its side. Whoever holds it right has to see
+// the same as on a computer, to the last point, and mouse and finger mean the same.
+func TestTurnedGlass(t *testing.T) {
+	even, mem := paper(1280, 800, 32)
+	flat, _ := newCanvas(even.sw, even.sh, even.turn)
+	for quarter := range 5 {
+		w, h, turn := 1280, 800, quarters(quarter)
+		g := &glass{turn: turn}
+		if g.lies() {
+			w, h = h, w
+		}
+		g, own := paperTurned(w, h, 32, turn)
+		c, _ := newCanvas(g.sw, g.sh, g.turn)
+		if c.w != 2560 || c.h != 1600 || g.wide() != 1280 {
+			t.Fatal(quarter, c.w, c.h, g.wide())
+		}
+		// where a point of the picture lies on this screen
+		on := func(x, y int) (int, int) {
+			switch quarter {
+			case 1: // the letters' top is on the right
+				return 799 - y, x
+			case 2:
+				return 1279 - x, 799 - y
+			case 3:
+				return y, 1279 - x
+			}
+			return x, y
+		}
+		for _, page := range []string{"home", "off", "ask"} {
+			pcScreen(page).draw(flat)
+			pcScreen(page).draw(c)
+			for _, p := range [][2]int{{640, 400}, {0, 0}, {1279, 799}, {3, 795}, {1270, 2}} {
+				if err := errors.Join(even.show(flat.pix), even.point(p[0], p[1], true), g.show(c.pix)); err != nil {
+					t.Fatal(err)
+				}
+				x, y := on(p[0], p[1])
+				if err := g.point(x, y, true); err != nil {
+					t.Fatal(err)
+				}
+				for _, m := range []move{{dx: 9, dy: 4}, {dx: -2, dy: -30}, {}} { // the hand moves the same way
+					if err := errors.Join(even.push(m), g.push(m)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				a, b := even.picture(mem), g.picture(own)
+				for y := range 800 {
+					for x := range 1280 {
+						if px, py := on(x, y); a.RGBAAt(x, y) != b.RGBAAt(px, py) {
+							t.Fatalf("turned by %d, %s, arrow at %v: other colours at %d, %d", quarter, page, p, x, y)
+						}
+					}
+				}
+				ax, ay := flat.seen(even.spot())
+				bx, by := c.seen(g.spot())
+				if abs(ax-bx) > 1 || abs(ay-by) > 1 {
+					t.Errorf("turned by %d: the arrow points at %d, %d, not at %d, %d", quarter, bx, by, ax, ay)
+				}
+			}
+		}
+	}
+}
+
+// Only a screen that can lie on its side offers to turn the picture
+func TestTurnThePicture(t *testing.T) {
+	c, _ := newCanvas(1440, 2304, upright)
+	for _, tall := range []bool{true, false} {
+		s := pcScreen("off")
+		s.pc.look.Tall = tall
+		s.draw(c)
+		if n := len(s.places); n != 4 && !tall || n != 5 && tall {
+			t.Fatal(tall, n)
+		}
+		if tall {
+			r := s.places[4].rect
+			t.Log("it is at", r)
+			s.hold(r.x+99, r.y+99)
+			s.release(r.x+99, r.y+99)
+		} else {
+			s.stroke("t")
+		}
+		select {
+		case o := <-s.pc.orders:
+			if !tall || o.Do != "turn" {
+				t.Error(tall, o)
+			}
+		default:
+			if tall {
+				t.Error("nothing happens")
+			}
+		}
+	}
+	s := pcScreen("home")
+	s.pc.look.Tall = true
+	s.draw(c)
+	if s.stroke("t"); len(s.pc.orders) != 1 {
+		t.Error("the letter does nothing")
 	}
 }
 

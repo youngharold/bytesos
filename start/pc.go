@@ -52,6 +52,7 @@ type Look struct {
 	Strong  string `json:"strong"`  // the stronger AI of a company that it may ask
 	Windows bool   `json:"windows"` // there is one on its disk, and it can be read
 	Found   string `json:"found"`   // what that one says about itself, once somebody wanted to know
+	Tall    bool   `json:"tall"`    // the picture can be turned
 }
 
 type Remark struct {
@@ -61,7 +62,7 @@ type Remark struct {
 
 // Order is what the person wants, or a question to the model.
 type Order struct {
-	Do   string `json:"do"` // off, restart, look, install, home, wifi, wake, ask, wish, recall, key, strong, check, files
+	Do   string `json:"do"` // off, restart, look, install, home, wifi, wake, ask, wish, recall, key, strong, check, files, turn
 	Body []byte `json:"body,omitempty"`
 }
 
@@ -369,9 +370,9 @@ func (s *Screen) stroke(k string) {
 	// The same letters as on the plain page of text. One in the middle of a word is
 	// no order: whoever writes a question must not switch the computer off with it
 	k = strings.ToLower(k)
-	do := map[string]string{"o": "off", "r": "restart", "l": "look", "i": "install", "h": "home", "w": "wifi", "k": "key", "s": "strong", "c": "check", "f": "files"}[k]
+	do := map[string]string{"o": "off", "r": "restart", "l": "look", "i": "install", "h": "home", "w": "wifi", "k": "key", "s": "strong", "c": "check", "f": "files", "t": "turn"}[k]
 	switch {
-	case page == "ask" || page == "code" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air, do == "strong" && p.look.Strong == "", (do == "check" || do == "files") && !p.look.Windows:
+	case page == "ask" || page == "code" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air, do == "strong" && p.look.Strong == "", (do == "check" || do == "files") && !p.look.Windows, do == "turn" && !p.look.Tall:
 	case do != "" && !quick:
 		p.want(do)
 	case k == "a" && p.look.Asks:
@@ -383,9 +384,9 @@ func (s *Screen) stroke(k string) {
 }
 
 // pcMain is this program on a computer.
-func pcMain() error {
+func pcMain(turned int) error {
 	debug.SetMemoryLimit(130 << 20) // the first program allows a little more, see ../plug/face_linux.go
-	g, err := openGlass("/dev/fb0")
+	g, err := openGlass("/dev/fb0", quarters(turned))
 	if err != nil {
 		return err
 	}
@@ -397,7 +398,7 @@ func pcMain() error {
 	if err := openMice("/dev/mice", mice); err != nil {
 		log.Print("no mouse: ", err)
 	}
-	c, err := newCanvas(g.sw, g.sh, upright)
+	c, err := newCanvas(g.sw, g.sh, g.turn)
 	if err != nil {
 		return err
 	}
@@ -494,7 +495,7 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 					return err
 				}
 			}
-			if err := g.point(g.x+far(m.dx, g.w), g.y+far(m.dy, g.w), true); err != nil {
+			if err := g.push(m); err != nil {
 				return err
 			}
 			if m.left == down {
@@ -505,7 +506,7 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 				break
 			}
 			down = m.left
-			x, y := g.spot()
+			x, y := c.seen(g.spot())
 			if p.keys = false; down {
 				if time.Now().After(s.calm) {
 					s.hold(x, y)
@@ -548,7 +549,8 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 				}
 			}
 			if t := n.touch; t != nil {
-				woke, x, y := awake(), t.X*g.sw>>16, t.Y*g.sh>>16
+				woke := awake()
+				x, y := c.seen(t.X*g.sw>>16, t.Y*g.sh>>16)
 				switch p.keys = false; {
 				case t.Two && !s.mayTwo():
 					s.held, s.pressed = place{}, nil
@@ -760,7 +762,11 @@ func (s *Screen) pcHome(c *canvas) {
 		}
 		all = append(all, row{do, d.title, "", d.small})
 	}
-	all = append(all, row{"off", "Switch off", "", "Or restart, or look at everything again"})
+	also := "Or restart, or look at everything again"
+	if l.Tall {
+		also = "Or restart, or turn the picture"
+	}
+	all = append(all, row{"off", "Switch off", "", also})
 	left, top, wide, high := split, margin-20, c.w-margin-split, c.h-2*margin+40
 	if c.w < c.h {
 		left, wide, top = margin, c.w-2*margin, y+40
@@ -870,7 +876,11 @@ func (s *Screen) pcOff(c *canvas) {
 		}
 		return
 	}
-	for _, a := range [][3]string{{"Switch off", "O", "off"}, {"Restart", "R", "restart"}, {"Look at everything again", "L", "look"}} {
+	all := [][3]string{{"Switch off", "O", "off"}, {"Restart", "R", "restart"}, {"Look at everything again", "L", "look"}}
+	if l.Tall {
+		all = append(all, [3]string{"Turn the picture", "T", "turn"})
+	}
+	for _, a := range all {
 		r := rect{margin - 40, y, c.w - 2*margin + 80, 230}
 		s.touchable(c, r, func(s *Screen) {
 			s.pc.want(a[2])

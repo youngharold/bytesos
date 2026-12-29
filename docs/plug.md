@@ -275,6 +275,8 @@ Write `out/plug.img` onto a stick as it is, with no name in it. The old computer
 
 **With a finger** you choose the same things on the start screen. Under each question there are keys on the screen, and a tap on a line of a list chooses it. The word `erase` has to be typed with a finger, too. A key counts when the finger leaves it, or when the next one lands on the keys. So two thumbs can write, you can still slide away, and the second of two quick taps does nothing on the page that follows.
 
+**On a tablet** the screen is often built in on its side. The kernel knows about sixty models by their names, and then picture, mouse and finger are turned from the start. On any other tablet tap "Switch off" and there "Turn the picture", or press `T`. Every time it turns to another side, until it is right. After an installation the tablet remembers it. `tools/setup-test.sh left|right|tall touch` tries all of that with virtual tablets. No real one has started BytesOS yet.
+
 The order is up to you. A computer without a home is nobody's: no door is open, and nobody on the network hears from it.
 
 **The AI can come along.** A stick has room for a small model, so the old computer answers questions with no internet and no second computer:
@@ -391,6 +393,20 @@ First a virtual computer, because it can be broken and started again a hundred t
 3. Then, on those whose disks hold nothing of value, install and hand over.
 
 Each one becomes the first real entry of its model in the book.
+
+`tools/zoo-test.sh` starts the drive on very different virtual computers at once. On December 29, 2026 it found the disks and the network card of all these, locked the disks, and left them as they were:
+
+| Like | Processor, memory | Disks | Network card | Start |
+| --- | --- | --- | --- | --- |
+| a desktop of 2004 | the first 64-bit kind, 1 GB | IDE | RTL8139 | USB 1.1 |
+| an AMD desktop of 2004 | Opteron, 768 MB | IDE | Tulip | USB 1.1, OHCI |
+| a laptop of 2005 | Opteron, 512 MB. Too little for the start screen, so there is the page of text | IDE | Intel PRO/100 | USB 1.1 |
+| an office computer of 2007 | Core 2 Duo, 2 GB | IDE | PCnet | USB 2.0 |
+| an AMD desktop of 2008 | Phenom, 3 GB | IDE | Intel PRO/1000 | USB 2.0 |
+| a workstation | Core 2 Duo, 1 GB | two kinds of MegaRAID SAS | Intel 82576 | USB 2.0 |
+| a VMware machine | Core 2 Duo, 1 GB | PVSCSI and IDE | VMXNET3 | USB 2.0 |
+
+Most had started after half a minute there, the two with USB 1.1 of the Intel kind after almost two. A netbook with a 32-bit processor cannot run this system. It says so on its screen, and nothing on it is changed. Virtual parts behave better than real ones, so this list promises nothing about a real computer. A pretended LSI SAS1068 was not a success: its driver is on the drive and finds it, but the disk behind it does not show up.
 
 ## Steps
 Each one is finished when it has run and its result is written down.

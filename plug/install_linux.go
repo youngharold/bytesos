@@ -409,11 +409,16 @@ func (h *hardware) tag(home string) (t tag) {
 	if a := h.ahead.Load(); a != nil {
 		t.Clock = a.String()
 	}
+	if n := int(h.turned.Load()); n > 0 && quarters() == n-1 {
+		t.Turn = n
+	}
 	return t
 }
 
-func (h *hardware) retag(change func(*tag)) error {
-	_, _, err := h.mine(func(d disk, _, at int64, own Own) error {
+func (h *hardware) retag(change func(*tag)) error { return h.retagOf(h.belongs, change) }
+
+func (h *hardware) retagOf(who func(Own) bool, change func(*tag)) error {
+	_, _, err := h.ownDisk(who, func(d disk, _, at int64, own Own) error {
 		t, err := getTag(d, at, own)
 		if err != nil {
 			return err

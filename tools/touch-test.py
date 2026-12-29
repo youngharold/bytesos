@@ -13,14 +13,23 @@ f = Finger(c); qmp, mtt, send, at, tap = f.qmp, f.mtt, f.send, f.at, f.tap
 
 # Its other disk was joined with a second one, which is not there any more
 n = os.path.getsize(f"{c.d}/nvme")
-with open(f"{c.d}/nvme", "r+b") as f: f.seek(n - 1024); f.write(b"Intel Raid ISM Cfg Sig. 1.3.00")
+with open(f"{c.d}/nvme", "r+b") as o: o.seek(n - 1024); o.write(b"Intel Raid ISM Cfg Sig. 1.3.00")
 c.other = sums(f"{c.d}/nvme")
 c.on("bare"); home = e.until(ready, "home", 200); want(ready(home), "the start screen comes")
-W, H = home[:2]; same = lambda p: sum(a != b for a, b in zip(p[2][W * 3 * H // 4:], home[2][W * 3 * H // 4:])) < 200
+if kind == "tall":                               # the kernel does not know that this one lies on its side
+    want(home[0] < home[1], "it is an unknown tablet, so the picture stands on its narrow side", home[:2])
+    said = lambda n: os.path.exists(c.log) and open(c.log, errors="replace").read().count(f"the picture is turned by {n} quarters")
+    for n in (1, 3, 2, 0, 1):                    # every side, and once more. The finger has to follow, or it hits nothing
+        was = said(n); tap(0.75 if f.turn & 1 else 0.5, 0.9 if f.turn & 1 else 0.93); time.sleep(1.5); e.shot("choose")
+        tap(0.5, (387 + 3 * 230) / (2560 * 800 if f.turn & 1 else 1440 * 1280) * (1280 if f.turn & 1 else 800)); end = time.time() + 20
+        while said(n) == was and time.time() < end: time.sleep(0.5)
+        want(said(n) > was, f"a tap on Turn the picture turns it by {n}"); e.turn = f.turn = n; time.sleep(4); home = e.until(ready, "home", 60)
+    want(ready(home), "the start screen is back")
+W, H = home[:2]; want(W > H, "the picture is as wide as somebody holds it", (W, H)); same = lambda p: sum(a != b for a, b in zip(p[2][W * 3 * H // 4:], home[2][W * 3 * H // 4:])) < 200
 qmp(send(*at(0, 0.75, 0.9))); time.sleep(1); held = e.shot("held"); want(held[2] != home[2], "a finger that lies on a line is seen")
 qmp(send(*at(1, 0.75, 0.9)), send(mtt("end", 1))); time.sleep(1.5); want(same(e.shot("two")), "two fingers press nothing")
 qmp(send(mtt("end", 0))); time.sleep(1); qmp(send(*at(0, 0.75, 0.9)))
-qmp(send(mtt("update", 0), mtt("data", 0, "x", 3000), mtt("data", 0, "y", 16000)), send(mtt("end", 0))); time.sleep(1.5)
+qmp(send(mtt("update", 0), *at(0, 0.09, 0.49)[1:]), send(mtt("end", 0))); time.sleep(1.5)
 want(same(e.shot("slid")), "one that slides off presses nothing")
 tap(0.75, 0.9); time.sleep(1.5); off = e.shot("off"); want(not same(off) and not e.ended(1), "a tap opens the last line, Switch off")
 tap(0.03, 387 / 2560 * W / H * 0.45); time.sleep(1.5); want(same(e.shot("back")), "the arrow goes back")
@@ -66,7 +75,17 @@ while time.time() < end and '"own_disk":"sda"' not in text().replace(" ", ""): t
 want('"own_disk":"sda"' in text().replace(" ", ""), "BytesOS is on the disk, and nobody had a keyboard", text()[-900:]); want(ready(e.until(ready, "done", 60)), "and the start screen is back")
 time.sleep(1); done = e.shot("done"); tap(0.75, 0.8 if kind == "old" else 0.9); differs = lambda p: sum(a != b for a, b in zip(p[2], done[2])) > 20000
 want(differs(e.until(differs, "off-again")), "Switch off opens, one line higher than before"); time.sleep(1); tap(0.5, 387 / 2560 * W / H); want(e.ended(), "a tap on Switch off does it")
-if bad: e.shot("last")
+if bad and not e.ended(0.1): e.shot("last")
+if kind == "tall" and not bad:                   # now from its own disk
+    c.on(""); end = time.time() + 200
+    while not said(1) and time.time() < end: time.sleep(1)
+    time.sleep(5); wide = e.until(ready, "own", 60); want(said(1) == 1 and ready(wide) and sum(a != b for a, b in zip(wide[2][:wide[0] * 300], done[2])) < 3000, "it remembers that after a restart, without the stick")
+    time.sleep(2); tap(0.75, 0.9); time.sleep(1.5); tap(0.5, (387 + 3 * 230) / (2560 * 800) * 1280); end = time.time() + 30
+    while not said(3) and time.time() < end: time.sleep(0.5)
+    want(said(3) == 1, "there it turns to the other side"); time.sleep(12); c.off(); c.on(""); end = time.time() + 200
+    while not said(3) and time.time() < end: time.sleep(1)
+    want(said(3) == 1 and not said(1), "and that is written down too"); c.off()
+    c.log = c.log[:-1] + "1"
 want('"raid":true' in open(c.log, errors="replace").read().replace(" ", ""), "it knows a disk that belongs to a RAID")
 log = open(c.log, errors="replace").read(); want("it has a touch screen: 32768 x 32768" in log, "it says so", log[-600:]); c.off() if not e.ended(0.1) else None
 want(sums(f"{c.d}/nvme") == c.other, "its other disk is as it was")
