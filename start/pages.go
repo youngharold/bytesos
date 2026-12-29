@@ -82,6 +82,10 @@ type Screen struct {
 	by       string // who answered
 	question chan string
 
+	letter   letter      // to the model outside, see outside.go
+	outgoing chan string // the text of it, after the yes
+	far      bool        // the answer comes from there
+
 	pc *pc // on an ordinary computer, see pc.go
 }
 
@@ -154,6 +158,8 @@ func (s *Screen) draw(c *canvas) {
 		s.log(c, v)
 	case "ask":
 		s.ask(c)
+	case "send":
+		s.sendPage(c)
 	case "help", "help-look", "help-plan", "help-work", "help-done", "help-did", "help-report":
 		s.helpPage(c, v)
 	default:
@@ -299,7 +305,7 @@ func (s *Screen) rows(c *canvas, x, y, w, h int) {
 			all = append(all, helper)
 		}
 	}
-	if s.conf.asks() != nil {
+	if s.conf.asks() != nil || s.conf.Outside != nil {
 		all = append(all, row{visit{page: "ask"}, func(r rect) { s.askRow(c, r) }})
 	}
 	if len(all) > 6 {
@@ -384,7 +390,7 @@ func (s *Screen) ownFacts() (f []string) {
 func (s *Screen) askRow(c *canvas, r rect) {
 	mid := r.y + r.h/2
 	c.text("title", r.x+40, mid-16, accent, "Ask")
-	say := "local AI on " + s.conf.asks().Name
+	say := s.conf.who()
 	switch {
 	case !s.asking.IsZero():
 		say = "thinking…"
@@ -392,7 +398,11 @@ func (s *Screen) askRow(c *canvas, r rect) {
 		say = "has answered"
 	}
 	c.right("body", r.x+r.w-40, mid-20, grey, c.cut("body", say, r.w-320))
-	c.text("small", r.x+40, mid+76, grey, c.cut("small", s.conf.asks().Questions[0], r.w-80))
+	all := questions
+	if a := s.conf.asks(); a != nil {
+		all = a.Questions
+	}
+	c.text("small", r.x+40, mid+76, grey, c.cut("small", all[0], r.w-80))
 }
 
 // head is the upper edge of every page but the first. All of its left half
@@ -633,10 +643,15 @@ func (s *Screen) log(c *canvas, v *visit) {
 }
 
 func (s *Screen) ask(c *canvas) {
-	a := s.conf.asks()
-	say := "local AI on " + a.Name
+	all := questions
+	if a := s.conf.asks(); a != nil {
+		all = a.Questions
+	}
+	say := s.conf.who()
 	if s.asked != "" && s.asking.IsZero() && !s.badly && s.by != "" {
 		say = "answered by " + s.by
+	} else if s.asked != "" && s.far {
+		say = "asked " + s.conf.Outside.Name
 	}
 	y := s.head(c, "Ask", say, grey) + 40
 	if s.asked == "" && s.pc != nil { // it has a keyboard
@@ -653,7 +668,7 @@ func (s *Screen) ask(c *canvas) {
 		y += 240
 	}
 	if s.asked == "" {
-		for _, q := range a.Questions {
+		for _, q := range all {
 			r := rect{margin - 40, y, c.w - 2*margin + 80, 210}
 			s.touchable(c, r, func(s *Screen) { s.put(q) })
 			c.text("title", margin, y+136, white, c.cut("title", q, c.w-2*margin-100))
@@ -663,6 +678,9 @@ func (s *Screen) ask(c *canvas) {
 		note := "It sees this board and answers at home. It cannot change anything."
 		if s.pc != nil {
 			note = "The small model that runs on this computer answers. It is told what this screen shows, and it can be wrong. It cannot change anything."
+		}
+		if s.conf.Agent == nil && s.conf.Own == nil {
+			note = "There is no model at home. Before anything leaves your home, you see it here first."
 		}
 		say := c.lines("small", note, c.w-2*margin, 2)
 		for i, l := range say {
@@ -674,21 +692,37 @@ func (s *Screen) ask(c *canvas) {
 	y += 230
 	switch {
 	case !s.asking.IsZero():
-		c.text("title", margin, y, accent, fmt.Sprintf("Thinking… %d s", int(s.now.Sub(s.asking).Seconds())))
+		say := "Thinking"
+		if s.far {
+			say = "Waiting for " + s.conf.Outside.Name
+		}
+		c.text("title", margin, y, accent, fmt.Sprintf("%s… %d s", say, int(s.now.Sub(s.asking).Seconds())))
 		return
 	case s.badly:
 		for _, l := range c.lines("title", s.answer, c.w-2*margin, 3) {
 			c.text("title", margin, y, paint["down"], l)
 			y += 110
 		}
+	case s.far:
+		var all []part
+		for l := range strings.SplitSeq(s.answer, "\n") {
+			if strings.TrimSpace(l) != "" {
+				all = append(all, part{say: l})
+			}
+		}
+		s.paper(c, y-20, all)
 	default:
 		for _, l := range c.lines("title", s.answer, c.w-2*margin, 7) {
 			c.text("title", margin, y, white, l)
 			y += 112
 		}
 	}
+	if s.answer == "" && s.asking.IsZero() { // the letter was not sent
+		c.text("title", margin, y, grey, "Not asked yet")
+	}
+	s.stronger(c)
 	r := rect{margin - 40, c.h - 220, 900, 170}
-	s.touchable(c, r, func(s *Screen) { s.asked, s.answer = "", "" })
+	s.touchable(c, r, func(s *Screen) { s.asked, s.answer, s.far, s.at().shift = "", "", false, 0 })
 	c.text("title", margin, r.y+116, accent, "Ask something else")
 }
 
@@ -696,9 +730,14 @@ func (s *Screen) put(q string) {
 	if !s.asking.IsZero() {
 		return
 	}
+	if s.conf.Agent == nil && s.conf.Own == nil {
+		s.asked, s.answer, s.badly, s.far = q, "", false, false
+		s.write()
+		return
+	}
 	select {
 	case s.question <- q:
-		s.asked, s.answer, s.badly, s.asking = q, "", false, s.now
+		s.asked, s.answer, s.badly, s.far, s.asking = q, "", false, false, s.now
 	default:
 	}
 }

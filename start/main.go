@@ -17,6 +17,7 @@ import (
 	_ "time/tzdata"
 
 	"bytesos/door"
+	"bytesos/outside"
 )
 
 type Config struct {
@@ -30,6 +31,8 @@ type Config struct {
 	Door  string `json:"door"` // the key of home that may work on a computer on the cable, see home/
 
 	Own *OwnModel `json:"own"` // the model on this device
+
+	Outside *outside.Model `json:"outside"` // the one of a company, for what the others do not know
 }
 
 func readConfig(file string) (Config, error) {
@@ -49,6 +52,11 @@ func readConfig(file string) (Config, error) {
 		m.Model = cmp.Or(m.Model, "own")
 		m.URL = cmp.Or(m.URL, "http://127.0.0.1:8091/v1")
 	}
+	if m := c.Outside; m != nil {
+		if err := m.Ready(); err != nil {
+			return c, err
+		}
+	}
 	if a := c.asks(); a != nil {
 		if a.URL == "" || a.Model == "" {
 			return c, fmt.Errorf("the agent needs a url and a model")
@@ -57,7 +65,7 @@ func readConfig(file string) (Config, error) {
 			a.Name = "another computer"
 		}
 		if len(a.Questions) == 0 {
-			a.Questions = []string{"Is everything all right?", "What happened lately?", "What should I look at first?"}
+			a.Questions = questions
 		}
 		a.Questions = a.Questions[:min(4, len(a.Questions))]
 	}
@@ -152,7 +160,7 @@ type reply struct {
 }
 
 func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan string) {
-	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
+	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1), outgoing: make(chan string, 1)}
 	s.readCable("/")
 	var err error
 	door.WaitForChance() // before the first key
@@ -245,6 +253,8 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 					t, by, err := conf.answer(q, h, o)
 					answers <- reply{t, by, err}
 				}(h, s.own)
+			case t := <-s.outgoing:
+				go func() { answers <- conf.send(t) }()
 			default:
 			}
 			show()
@@ -271,7 +281,9 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		case a := <-answers:
 			s.asking = time.Time{}
 			s.answer, s.badly, s.by = plain.Replace(a.text), a.err != nil, a.by
-			if a.err != nil {
+			if s.badly && s.far {
+				s.answer = a.err.Error()
+			} else if s.badly {
 				s.answer = "No model answers"
 			}
 			last = time.Now()

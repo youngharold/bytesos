@@ -13,8 +13,25 @@ One program without other libraries. It draws straight to the screen, reads the 
 - The board of the [watcher](https://github.com/youngharold/second-shift/tree/main/watcher): groups, each check, what happened.
 - The device itself: battery, power, heat, memory.
 - **Ask:** a question goes to a language model on another computer at home, together with the board. The answer comes back in words. The agent can only look. Text on the board is given to it as data, not as orders. When that computer cannot be reached, a [small model on the device itself](../docs/small-models.md#a-real-model-on-the-phone) answers, and the page says so. It is started for the question and ends five minutes after the last one. In the configuration this is `own`: the program that starts it, its address and its name.
+- **Ask a stronger one:** when the models at home are stuck, a button passes the question on to a model of a company, with your own key. Nothing goes there by itself. The device first shows the whole text that would leave your home, every time, and only the last page of it has the button that sends it. One touch takes everything out but the question. See [the settings](#a-stronger-model-with-your-own-key).
 - **Start a computer:** the device becomes [the plug](../docs/plug.md). With `door` in the configuration, the key of your home, it can let home work on that computer after a yes. A disk is erased only after a second yes that names it.
 - **Help a computer that runs:** the device brings [the helper](../docs/helper.md) to a computer that still starts Windows. Its pages go from "Be the helper" over six digits, the looks and a yes for each repair to the report.
+
+## A stronger model with your own key
+Add this to `start.json`, and put the key alone into the file that it names:
+
+```json
+"outside": { "company": "openrouter", "key": "/data/settings/outside.key" }
+```
+
+| `company` | Where it asks | `model`, when you name none |
+| --- | --- | --- |
+| `openrouter` | OpenRouter, which has models of nearly all companies | `openrouter/auto`: it picks one itself |
+| `anthropic` | Claude, over Anthropic's own interface | `claude-opus-5-6` |
+| `openai`, `xai` | OpenAI, Grok | you have to name one |
+| leave it out | any other place with the interface that nearly all have: give `url`, up to and with `/v1` | you have to name one |
+
+`name` is what the button calls it. The line is always encrypted, only an address in your own network may do without. If somebody else answers in the place of the company, or sends the question on to another address, nothing is sent. The key is in none of the messages and logs. You pay the company for each question, by its own prices. The code is in [`outside/`](../outside/outside.go).
 
 ## On an ordinary computer
 <img src="../docs/start-computer.png" alt="The start screen on a virtual computer: BytesOS, Ready, and on the right the computer with its processor and memory, its network, and Switch off" width="640">

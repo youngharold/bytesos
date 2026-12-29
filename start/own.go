@@ -155,6 +155,11 @@ func (m *OwnModel) ask(ctx context.Context, question string, h *House, o Own) (s
 	if err := m.wake(ctx); err != nil {
 		return "", err
 	}
+	return m.say(ctx, map[string]any{"max_tokens": 90, "chat_template_kwargs": map[string]bool{"enable_thinking": false}}, ownRole, facts(h, o)+"\nThe question: "+question)
+}
+
+// facts are the few that matter most, for a model that is asked about them.
+func facts(h *House, o Own) string {
 	facts := h.short()
 	said := o.said()
 	for _, k := range []string{"battery level", "battery is", "hottest part"} {
@@ -162,7 +167,7 @@ func (m *OwnModel) ask(ctx context.Context, question string, h *House, o Own) (s
 			facts += "This device, " + k + ": " + said[k] + "\n"
 		}
 	}
-	return m.say(ctx, map[string]any{"max_tokens": 90, "chat_template_kwargs": map[string]bool{"enable_thinking": false}}, ownRole, facts+"\nThe question: "+question)
+	return facts
 }
 
 // asks is the model whose questions are offered.
@@ -172,6 +177,8 @@ func (c *Config) asks() *Agent {
 	}
 	return c.Agent
 }
+
+var questions = []string{"Is everything all right?", "What happened lately?", "What should I look at first?"}
 
 // answer asks the stronger model at home first. When that cannot be reached,
 // the small one on this device answers. by says which one it was.

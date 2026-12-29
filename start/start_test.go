@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"bytesos/outside"
 )
 
 func sample(bad bool) *Screen {
@@ -73,6 +75,24 @@ func TestPages(t *testing.T) {
 			s.open(visit{page: "device"})
 			s.open(visit{page: "battery"})
 			s.unsaved = true
+			return s
+		},
+		"send":      func() *Screen { s := withOutside(sample(true)); s.write(); return s },
+		"send-bare": func() *Screen { s := withOutside(sample(true)); s.write(); s.letter.bare = true; return s },
+		"ask-more":  func() *Screen { return withOutside(sample(true)) },
+		"ask-wait": func() *Screen {
+			s := withOutside(sample(true))
+			s.answer, s.far, s.asking = "", true, s.now.Add(-7*time.Second)
+			return s
+		},
+		"ask-far": func() *Screen {
+			s := withOutside(sample(true))
+			s.answer, s.far, s.by = "First the certificate. "+long+"\n\nThen "+long, true, "OpenRouter"
+			return s
+		},
+		"ask-far-bad": func() *Screen {
+			s := withOutside(sample(true))
+			s.answer, s.far, s.badly, s.by = string(outside.NoCredit), true, true, "OpenRouter"
 			return s
 		},
 		"plug-off": func() *Screen { s := sample(false); s.plug.Ready = true; s.open(visit{page: "plug"}); return s },
