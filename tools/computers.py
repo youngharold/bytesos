@@ -55,9 +55,11 @@ class Computer:
             if m: return json.loads(m[-1])
             if self.q.poll() is not None: break
             time.sleep(0.5)
-        raise Exception(f"{self.kind}: no report from start {self.n}")
-    def reach(self, *do, wait=90):
-        p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/home", "-at", f"[{self.ip}%{self.card}]:4244", *do], capture_output=True, timeout=wait)
+        read = lambda f, n: open(f, "rb").read()[-n:].decode(errors="replace").strip() if os.path.exists(f) else ""
+        why = f"the virtual machine ended with {self.q.poll()}" if self.q.poll() is not None else f"it still runs after {time.time() - self.at:.0f} s"
+        raise Exception(f"{self.kind}: no report from start {self.n}, {why}. QEMU: {read(self.log + '.qemu', 300)!r}. Its last words: {read(self.log, 300)!r}")
+    def reach(self, *do, wait=90, key="home"):
+        p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/{key}", "-at", f"[{self.ip}%{self.card}]:4244", *do], capture_output=True, timeout=wait)
         return p.returncode, p.stdout.decode(errors="replace").strip(), p.stderr.decode(errors="replace").strip()
     def home(self, *do, key="home", wait=90):   # without the phone, by its name
         p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/{key}", *do], capture_output=True, timeout=wait)
@@ -89,14 +91,14 @@ class Computer:
                 except OSError: pass
                 time.sleep(random.uniform(0.1, 0.4))
         threading.Thread(target=talk, daemon=True).start()
-    def meet(self):
+    def meet(self, key="home"):
         u = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM); u.settimeout(1); i = socket.if_nametoindex(self.card)
         for _ in range(30):
             u.sendto(b"BytesOS?", ("ff02::1", 4242, 0, i))
             try: self.ip = u.recvfrom(64)[1][0].split("%")[0]; break
             except socket.timeout: pass
         for _ in range(20):
-            who = re.search(r"-phone (\S{43}) once", self.reach("hello")[2])
+            who = re.search(r"-phone (\S{43}) once", self.reach("hello", key=key)[2])
             if who: break
             time.sleep(0.5)
-        r = self.reach("-phone", who[1], "hello"); assert r[1] == "BytesOS", r
+        r = self.reach("-phone", who[1], "hello", key=key); assert r[1] == "BytesOS", r

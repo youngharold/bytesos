@@ -19,7 +19,7 @@ const (
 // alive winds the clock for as long as this program runs. go is asked each time.
 func alive(goes func() bool) {
 	var f *os.File
-	for range 20 { // its driver comes a little later than this program
+	for range 60 { // its driver comes a little later than this program
 		var err error
 		if f, err = os.OpenFile("/dev/watchdog0", os.O_WRONLY|syscall.O_CLOEXEC, 0); err == nil {
 			break

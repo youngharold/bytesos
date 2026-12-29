@@ -33,9 +33,13 @@ Any other job is a small file, sent with `work NAME JOB.json`. Paths are seen fr
 2. **It is locked in** before its first instruction.
 3. **Home speaks to it through one socket** in its folder, `/talk/door.sock`. The way there is the [same door](plug.md) as for everything else: one key, nothing else is open on the network.
 
-Everything runs from memory. A job with `keep` also lies on the disk from which the computer starts, behind the two places for systems: first a list, then the files as plain bytes, without a file system. The list is written last and in turns into two places, so a power cut leaves the old jobs or the new ones. After a start every file is read once and must have its sum, or the job does not begin. The disk is open for the moment of writing only, and home sees what is wrong in `work`.
+Everything runs from memory. A job with `keep` also lies on the disk from which the computer starts, behind the two places for systems: first a list, then the files as plain bytes, without a file system. The list is written last and in turns into two places, so a power cut leaves the old jobs or the new ones. After a start every file is read once and must have its sum, or the job does not begin. The disk is open only while a file or the list is written and read back, and once at a start that has jobs to begin again. A computer that keeps no job never opens it for them. Home sees what is wrong in `work`.
 
-A job could be the reason why a computer stops. So after three starts in a row that did not last five minutes, the jobs wait for one start. They also wait when the phone is on the cable, because then somebody is repairing something.
+The list also says whose jobs these are. When a computer gets a new home, the ones from before count for nothing, and until it has started again neither home can put anything on that disk over the network.
+
+A job could be the reason why a computer stops. So after two starts in a row that did not last until five minutes after the jobs had begun, they wait for one start. They also wait when the phone is on the cable, because then somebody is repairing something. A job that you send again without `keep` is taken off the disk.
+
+`end` stops a job first and takes it off the disk then. If the disk does not let itself be written, the job has ended all the same, and home hears that it will come back after a restart.
 
 ## The room of a program
 A program that home sends may be broken, or written in a hurry by a small model. So it is treated like a stranger. Four walls stand behind each other, and all of them are built into the kernel:
@@ -47,6 +51,6 @@ A program that home sends may be broken, or written in a hurry by a small model.
 | What it may ask | A list of about 160 questions to the kernel, for files, memory, time and threads. Everything else is refused: mounting, new worlds, other programs, modules, the network, the clock |
 | What it is | A user without any right, and it cannot get one. It can start only what home has sent, no file that it has written itself |
 
-`tools/work-test.sh` installs BytesOS on a virtual computer and sends it one good program and several bad ones. They try to get out in every way we know, eat all of the memory, have thousands of children, never rest, fill the folder that both sides see, or put a link where their socket should be. `tools/model-test.sh` lets a virtual computer with a processor of 2008 run a real model and asks it a question.
+`tools/work-test.sh` installs BytesOS on a virtual computer and sends it one good program and several bad ones. They try to get out in every way we know, eat all of the memory, have thousands of children, never rest, fill the folder that both sides see, or put a link where their socket should be. `tools/keep-test.sh` cuts the power and looks whether the right jobs come back, `tools/owner-test.sh` gives the computer to somebody else while the home before tries to leave something there. `tools/model-test.sh` lets a virtual computer with a processor of 2008 run a real model and asks it a question.
 
 What these walls do not stop: a mistake in the kernel itself, and programs that guess something from how long things take. That is why home sends only programs it wants, and why the disks stay locked in the kernel as well.

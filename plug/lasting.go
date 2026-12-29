@@ -2,7 +2,9 @@ package main
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"net"
 	"net/http"
@@ -28,6 +30,12 @@ func (o Own) lasting(d *doorway) (*doorway, error) {
 		return nil, errors.New("the disk does not say who this is")
 	}
 	return &doorway{root: d.root, next: d.next, key: ed25519.NewKeyFromSeed(seed), phone: home, stays: true}, nil
+}
+
+// mark names an installation without giving away its key
+func (o Own) mark() string {
+	s := sha256.Sum256([]byte("BytesOS jobs of " + o.Key))
+	return hex.EncodeToString(s[:16])
 }
 
 // answer says who this is when its home asks, and nothing to others.
@@ -108,6 +116,9 @@ func (d *doorway) atHome(name string, h http.Handler) error {
 				return
 			}
 			if a, err := ownAddress(name); err == nil && !a.IP.Equal(own.IP) {
+				return
+			}
+			if d.over != nil && d.over() { // this computer has got a new home
 				return
 			}
 		}

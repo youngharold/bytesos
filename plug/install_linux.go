@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -130,7 +131,8 @@ func (h *hardware) write(name, id string, do func(d disk, size int64) error) (wr
 }
 
 func plugged() bool {
-	return slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Kind == "plug" })
+	return slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Kind == "plug" }) ||
+		len(onlyDrives("/sys", "1d6b:0104", "BytesOS")) > 0 // for a picky BIOS it is only a drive at first
 }
 
 // decide runs at the start of an installed computer's first system: does a newer
@@ -140,13 +142,13 @@ func (h *hardware) decide() {
 	if plugged() {
 		return
 	}
-	name, own, err := ownHome("/sys", "/dev")
+	name, own, err := h.own()
 	if name == "" || err != nil {
 		return
 	}
 	n, now := own.next()
 	if now != own {
-		if err := h.remember(name, func(Own) Own { return now }); err != nil {
+		if err := h.remember(func(Own) Own { return now }); err != nil {
 			note("I stay the first system: %v", err)
 			return
 		}
@@ -176,26 +178,66 @@ func (h *hardware) decide() {
 	note("the system in place %d does not start, I stay: %v", n, err)
 }
 
-// shelf opens the disk with this computer's own system for its jobs
-func (h *hardware) shelf(do func(d disk, size, keep int64) error) error {
-	name, _, err := ownHome("/sys", "/dev")
-	if name == "" || err != nil {
-		return errors.New("its disk is not there")
+var errMoved = errors.New("this computer has got a new home. It has to start again first")
+
+// belongs says whether this computer still has the home it had when it started.
+// An installation for another one counts from the next start on. Until then
+// nobody changes anything there from afar, neither the old home nor the new one.
+func (h *hardware) belongs(own Own) bool {
+	return h.key.CompareAndSwap(nil, &own.Key) || *h.key.Load() == own.Key
+}
+
+// own finds the disk with this computer's own system
+func (h *hardware) own() (name string, own Own, err error) {
+	name, own, err = ownHome("/sys", "/dev")
+	if err == nil && name != "" && !h.belongs(own) {
+		return "", Own{}, errMoved
 	}
-	_, err = h.write(name, "", func(d disk, size int64) error {
+	return
+}
+
+// mine opens this disk for writing. What it says now decides whose it is, not
+// what it said a moment ago.
+func (h *hardware) mine(do func(d disk, size, keep int64, own Own) error) (wrote bool, name string, err error) {
+	if name, _, err = h.own(); err != nil {
+		return false, name, err
+	}
+	if name == "" {
+		return false, name, errors.New("its disk is not there")
+	}
+	wrote, err = h.write(name, "", func(d disk, size int64) error {
 		at, err := keepsAt(d)
 		if err != nil {
 			return err
 		}
-		return do(d, size, at)
+		own, err := getOwn(d, at)
+		if err != nil {
+			return err
+		}
+		if !h.belongs(own) {
+			return errMoved
+		}
+		return do(d, size, at, own)
 	})
+	return wrote, name, err
+}
+
+// shelf opens it for the jobs
+func (h *hardware) shelf(do func(d disk, size, keep int64) error) error {
+	wrote, name, err := h.mine(func(d disk, size, keep int64, _ Own) error { return do(d, size, keep) })
+	if wrote {
+		h.did.Store(&name)
+	}
 	return err
 }
 
 // shelfRead does the same, but the disk stays locked
 func (h *hardware) shelfRead(do func(d io.ReaderAt, size, keep int64) error) error {
-	name, _, err := ownHome("/sys", "/dev")
-	if name == "" || err != nil {
+	name, _, err := h.own()
+	if err != nil {
+		return err
+	}
+	if name == "" {
 		return errors.New("its disk is not there")
 	}
 	f, err := os.Open("/dev/" + name)
@@ -211,20 +253,15 @@ func (h *hardware) shelfRead(do func(d io.ReaderAt, size, keep int64) error) err
 	if err != nil {
 		return err
 	}
+	if own, err := getOwn(f, at); err != nil || !h.belongs(own) {
+		return cmp.Or(err, errMoved)
+	}
 	return do(f, size, at)
 }
 
 // remember changes what this computer keeps about itself
-func (h *hardware) remember(name string, change func(Own) Own) error {
-	_, err := h.write(name, "", func(d disk, _ int64) error {
-		at, err := keepsAt(d)
-		if err != nil {
-			return err
-		}
-		own, err := getOwn(d, at)
-		if err != nil {
-			return err
-		}
+func (h *hardware) remember(change func(Own) Own) error {
+	_, _, err := h.mine(func(d disk, _, at int64, own Own) error {
 		if now := change(own); now != own {
 			return putOwn(d, at, now)
 		}
@@ -236,7 +273,10 @@ func (h *hardware) remember(name string, change func(Own) Own) error {
 // keep puts a new system into the spare place. It is tried once. When home does
 // not reach it, the one before comes back.
 func (h *hardware) keep(kernel, system string) (place string, err error) {
-	name, own, err := ownHome("/sys", "/dev")
+	name, own, err := h.own()
+	if errors.Is(err, errMoved) {
+		return "", err
+	}
 	if name == "" || err != nil {
 		return "", errors.New("BytesOS is not installed here")
 	}
@@ -244,17 +284,10 @@ func (h *hardware) keep(kernel, system string) (place string, err error) {
 	if place = placeNow(); place == strconv.Itoa(n) {
 		return "", errors.New("the system that runs is not fine yet, restart it first")
 	}
-	_, err = h.write(name, "", func(d disk, size int64) error {
-		at, err := keepsAt(d)
-		if err != nil {
-			return err
-		}
-		return putPlace(d, size, at, n, kernel, system)
-	})
-	if err != nil {
+	if _, _, err = h.mine(func(d disk, size, at int64, _ Own) error { return putPlace(d, size, at, n, kernel, system) }); err != nil {
 		return "", err
 	}
-	return strconv.Itoa(n), h.remember(name, func(o Own) Own { return o.try(n) })
+	return strconv.Itoa(n), h.remember(func(o Own) Own { return o.try(n) })
 }
 
 // prove tells the first system whether the one that runs now is fine: when home
@@ -265,13 +298,13 @@ func (h *hardware) prove(reached <-chan bool) {
 	if err != nil {
 		return
 	}
-	name, own, err := ownHome("/sys", "/dev")
+	name, own, err := h.own()
 	for range 60 { // an old disk takes its time
 		if name != "" && err == nil {
 			break
 		}
 		time.Sleep(time.Second)
-		name, own, err = ownHome("/sys", "/dev")
+		name, own, err = h.own()
 	}
 	if name == "" || err != nil {
 		note("this system lies on a disk that is not there: %v", err)
@@ -289,7 +322,7 @@ func (h *hardware) prove(reached <-chan bool) {
 			leave(syscall.LINUX_REBOOT_CMD_RESTART)
 		}
 	}
-	err = h.remember(name, func(o Own) Own { return o.fine(n) })
+	err = h.remember(func(o Own) Own { return o.fine(n) })
 	note("the system in place %d is fine, written down: %v", n, err)
 }
 

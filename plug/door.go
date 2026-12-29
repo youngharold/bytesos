@@ -31,6 +31,8 @@ import (
 // compared the two. What home can do here: read what the kernel knows, and start
 // another BytesOS in the memory. The disks stay locked.
 type doorway struct {
+	over func() bool // says that this door is closed for good
+	old  bool        // of a home that was there before the phone came
 	key  ed25519.PrivateKey
 	root string
 	// next starts another system

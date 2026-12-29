@@ -114,7 +114,7 @@ func TestJobsStay(t *testing.T) {
 	// Whatever stops this computer again and again gets a rest
 	for i := range 9 {
 		s, all := next("")
-		if rests := (i+1)%4 == 0; rests != (len(s.all) == 0) || rests != strings.Contains(all, "last three starts") {
+		if rests := (i+1)%3 == 0; rests != (len(s.all) == 0) || rests != strings.Contains(all, "last two starts") {
 			t.Fatal(i, all)
 		}
 	}
@@ -151,6 +151,174 @@ func TestJobsStay(t *testing.T) {
 	}
 	if _, all := send(t, "GET", h.URL+"/work", ""); strings.Contains(all, "kept") || !strings.Contains(all, `"runs":true`) {
 		t.Fatal(all)
+	}
+}
+
+func untilTrue(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	for range 400 {
+		if is() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal(what)
+}
+
+// A disk that cannot be written must not keep a program running
+func TestEndWithoutADisk(t *testing.T) {
+	pretend := func(string, io.Writer) (func() error, func(), error) { return runs() }
+	const size = 2 << 30
+	f, left := bigPaper(t, size), 1<<30
+	s, h := shopOf(t, pretend)
+	onPaper(t, s, f, size, &left)
+	a, _ := partOf(t, h.URL, 5000, 1)
+	job := `{"files":{"p":"` + a + `"},"run":["p"],"memory_mb":9,"percent":5`
+	if c, x := send(t, "PUT", h.URL+"/work?name=one", job+`,"keep":true}`); c != 200 || !strings.Contains(x, "also after") {
+		t.Fatal(c, x)
+	}
+	left = 0
+	if c, x := send(t, "DELETE", h.URL+"/work?name=one", ""); c == 200 || !strings.Contains(x, "it has ended, but it comes back") {
+		t.Fatal(c, x)
+	}
+	s.mu.Lock()
+	n := len(s.all)
+	s.mu.Unlock()
+	if n != 0 {
+		t.Fatal("it still runs")
+	}
+	// The same without keep: home hears that the old one comes back
+	if c, x := send(t, "PUT", h.URL+"/work?name=one", job+`}`); c != 200 || !strings.Contains(x, "the one before comes back") {
+		t.Fatal(c, x)
+	}
+	left = 1 << 30
+	if c, x := send(t, "DELETE", h.URL+"/work?name=one", ""); c != 200 {
+		t.Fatal(c, x)
+	}
+	if k, err := keptOn(f, size, shelfTestKeep); err != nil || len(k.Jobs) != 0 {
+		t.Fatal(k, err)
+	}
+	// One bad spot in the list does not bring it back
+	for copy := range int64(2) {
+		f.WriteAt([]byte("damage"), placeAt(shelfTestKeep, 3)+copy*listRoom+40)
+		if k, err := keptOn(f, size, shelfTestKeep); err != nil || len(k.Jobs) != 0 {
+			t.Fatal(copy, k, err)
+		}
+		if err := listAt(shelfTestKeep).put(paper{f}, Kept{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := listAt(shelfTestKeep).put(paper{f}, Kept{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// While jobs come back from a slow disk, home can end one, send another with
+// its name, and start the computer again
+func TestWhileJobsComeBack(t *testing.T) {
+	pretend := func(string, io.Writer) (func() error, func(), error) { return runs() }
+	const size = 2 << 30
+	f, left := bigPaper(t, size), 1<<30
+	s, h := shopOf(t, pretend)
+	onPaper(t, s, f, size, &left)
+	var sums []string
+	for i, name := range []string{"a", "b", "c"} {
+		sum, _ := partOf(t, h.URL, 5000+i, int64(i))
+		sums = append(sums, sum)
+		if c, x := send(t, "PUT", h.URL+"/work?name="+name, `{"files":{"p":"`+sum+`"},"run":["p"],"memory_mb":9,"percent":5,"keep":true}`); c != 200 || !strings.Contains(x, "also after") {
+			t.Fatal(c, x)
+		}
+	}
+	s, h = shopOf(t, pretend)
+	onPaper(t, s, f, size, &left)
+	quick, slow, reads := s.read, make(chan bool), 0
+	s.read = func(do func(d io.ReaderAt, size, keep int64) error) error {
+		if reads++; reads == 2 { // the files of the first job
+			<-slow
+		}
+		return quick(do)
+	}
+	over := make(chan bool)
+	go func() { s.goOn(""); close(over) }()
+	untilTrue(t, "they do not wait", func() bool { return s.waits("a") && s.waits("b") && s.waits("c") })
+	if c, x := send(t, "DELETE", h.URL+"/work?name=b", ""); c != 200 {
+		t.Fatal(c, x)
+	}
+	other, _ := partOf(t, h.URL, 777, 9)
+	done := make(chan bool)
+	go func() { s.settled(); close(done) }() // a restart on purpose
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a restart has to wait")
+	}
+	if k, err := keptOn(f, size, shelfTestKeep); err != nil || k.Tries != 0 || len(k.Jobs) != 2 {
+		t.Fatal(k, err)
+	}
+	sent := make(chan string)
+	go func() {
+		_, x := send(t, "PUT", h.URL+"/work?name=c", `{"files":{"p":"`+other+`"},"run":["p"],"memory_mb":9,"percent":5,"keep":true}`)
+		sent <- x
+	}()
+	time.Sleep(50 * time.Millisecond)
+	close(slow)
+	if x := <-sent; !strings.Contains(x, "also after") {
+		t.Fatal(x)
+	}
+	<-over
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.all["a"] == nil || s.all["a"].job.Files["p"] != sums[0] || s.all["b"] != nil || s.all["c"] == nil || s.all["c"].job.Files["p"] != other {
+		t.Fatal(s.all, s.kept)
+	}
+}
+
+// A computer without jobs never unlocks its disk for them, and a list that
+// cannot be read is said
+func TestNothingToKeep(t *testing.T) {
+	pretend := func(string, io.Writer) (func() error, func(), error) { return runs() }
+	const size = 2 << 30
+	f, left, opened := bigPaper(t, size), 1<<30, 0
+	s, h := shopOf(t, pretend)
+	onPaper(t, s, f, size, &left)
+	write := s.disk
+	s.disk = func(do func(d disk, size, keep int64) error) error { opened++; return write(do) }
+	s.goOn("")
+	s.settled()
+	if opened != 0 {
+		t.Fatal("the disk was open", opened)
+	}
+	s.read = func(func(io.ReaderAt, int64, int64) error) error { return errors.New("the disk is broken") }
+	s.goOn("")
+	if _, all := send(t, "GET", h.URL+"/work", ""); !strings.Contains(all, "cannot be read: the disk is broken") {
+		t.Fatal(all)
+	}
+	if opened != 0 {
+		t.Fatal("the disk was open", opened)
+	}
+}
+
+// Whoever had this computer before cannot leave a job for the next one, also
+// not in the time between the new installation and the next start
+func TestJobsOfAnotherHome(t *testing.T) {
+	pretend := func(string, io.Writer) (func() error, func(), error) { return runs() }
+	const size = 2 << 30
+	f, left := bigPaper(t, size), 1<<30
+	for _, home := range []string{Own{Key: "old"}.mark(), Own{Key: "new"}.mark()} {
+		s, h := shopOf(t, pretend)
+		s.home = home
+		onPaper(t, s, f, size, &left)
+		s.goOn("")
+		if len(s.all) != 0 || len(s.kept) != 0 {
+			t.Fatal("a job of another home", s.kept)
+		}
+		a, _ := partOf(t, h.URL, 5000, 1)
+		if c, x := send(t, "PUT", h.URL+"/work?name=mine", `{"files":{"p":"`+a+`"},"run":["p"],"memory_mb":9,"percent":5,"keep":true}`); c != 200 || !strings.Contains(x, "also after") {
+			t.Fatal(c, x)
+		}
+		if k, err := keptOn(f, size, shelfTestKeep); err != nil || len(k.Jobs) != 1 || k.Home != home {
+			t.Fatal(k, err)
+		}
 	}
 }
 

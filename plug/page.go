@@ -118,6 +118,8 @@ func page(r Report, done, met bool, code, doing string) string {
 	switch {
 	case doing != "":
 		b.WriteString("  \x1b[1;35mHome puts BytesOS on the disk " + doing + ". Please leave it switched on.\x1b[0m\n")
+	case r.Writing:
+		b.WriteString("  Something for its home is being written to its own disk. Turn it off with O only.\n")
 	case r.Locked && r.Changed != "":
 		b.WriteString("  The disk " + r.Changed + " was changed. All disks are locked again.\n")
 	case r.Locked:

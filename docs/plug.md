@@ -156,7 +156,7 @@ This tool can start any computer it is plugged into and look into its disks. Tha
 - **Small.** The aim is less than 64 MB for everything, so that it starts quickly from a slow port and fits into a computer with 512 MB.
 
 ## On the disk
-Whatever started a computer from the plug starts it from its own disk too, so the disk gets the same bytes. Behind them is a small part for what this computer keeps: its own lasting key, and the key of the home it obeys. The rest of the disk is free for later.
+Whatever started a computer from the plug starts it from its own disk too, so the disk gets the same bytes. Behind them is a small part for what this computer keeps: its own lasting key, and the key of the home it obeys. Then come two places for newer systems, and the [jobs](work.md) that it keeps for its home.
 
 - **The first sector is the switch.** It is cleared before anything else, and written last, when everything behind it was read back and is right. After a power cut the disk either starts BytesOS or nothing at all, and the plug finishes the job.
 - **One disk, one job.** The kernel unlocks this disk and no other, and locks it again when the job is done or has failed.
@@ -166,7 +166,9 @@ Whatever started a computer from the plug starts it from its own disk too, so th
 
 **An update can go wrong without harm.** The system that the phone put on the disk is never changed from afar. A newer one goes into a place behind it and is tried once. If home does not reach it within 15 minutes, or it does not even start, the one before comes back by itself. A newer one that was fine and later fails three starts in a row makes room for the first system.
 
-**It comes back by itself.** When the kernel has a fault, the computer starts again after half a minute. When everything stands still, a small clock in the chipset does the same: most computers since about 2004 have one, and BytesOS winds it every five seconds. `tools/freeze-test.sh` stops a virtual computer in this way.
+**It comes back by itself.** When the kernel has a fault, the computer starts again after half a minute. When everything stands still, a small clock in the chipset does the same: most computers since about 2004 have one, and BytesOS winds it every five seconds. It stops winding when there is no first report ten minutes after the start, because then some part of the start hangs. `tools/freeze-test.sh` stops a virtual computer in this way.
+
+**A new owner begins with the phone.** While the phone that started a computer is on its cable, the home it had until then finds no open door. After an installation for another home the old door closes at once, its jobs end, and the new home can only say hello until the computer has started again.
 
 **Without the phone** it belongs to one home. Home asks on its own network who is there, and only a computer that belongs to it answers. It opens the door to this one key and stays silent to everybody else: no other port is open. It takes no address from the router and knows no way to the internet. The address that every network card gives itself is enough for two machines on the same network. Today this works over a network cable; Wi-Fi comes later.
 

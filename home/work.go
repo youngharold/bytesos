@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -84,7 +85,7 @@ func (w worker) String() string {
 	how := "has ended: " + w.Ended
 	switch {
 	case w.Kept && !w.Runs && w.Starts == 0:
-		how = "does not run: " + w.Ended
+		how = "does not run: " + cmp.Or(w.Ended, "it begins in a moment")
 	case w.Runs && w.Ready:
 		how = fmt.Sprintf("works and listens, %d MB, %.0f s of processor time", w.MemoryMB, w.Seconds)
 	case w.Runs:
@@ -94,7 +95,7 @@ func (w worker) String() string {
 		how += fmt.Sprintf(", started %d times", w.Starts)
 	}
 	if w.Kept {
-		how += ", kept on its disk"
+		how += " (kept on its disk)"
 	}
 	return w.Name + "  " + how
 }

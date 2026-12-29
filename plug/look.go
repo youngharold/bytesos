@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"bytesos/door"
 )
@@ -36,6 +37,7 @@ type Report struct {
 	Place    string   `json:"place,omitempty"`        // of the system that runs, see placeNow
 	Changed  string   `json:"changed_disk,omitempty"` // since this start
 	Works    []string `json:"-"`                      // the programs of home that run now
+	Writing  bool     `json:"-"`                      // a job is being put on its own disk
 }
 
 // ID says that a disk is still the same one, at the same start of this
@@ -187,7 +189,12 @@ func isDisk(sys, n string) bool {
 	return !hidden && !strings.Contains(n, "boot") && !strings.Contains(n, "rpmb") && number(sys, "block", n, "size") > 0
 }
 
-var thisStart = door.Random()[:12]
+var thisStart = sync.OnceValue(func() string {
+	if s := strings.ReplaceAll(text("/proc/sys/kernel/random/boot_id"), "-", ""); len(s) == 32 {
+		return s[:16]
+	}
+	return door.Random()[:12]
+})
 
 // diskID uses the number that the kernel gives to every disk that appears. It
 // gives none of them twice.
@@ -195,7 +202,7 @@ func diskID(number string) string {
 	if number == "" {
 		return ""
 	}
-	return number + "-" + thisStart
+	return number + "-" + thisStart()
 }
 
 func disks(root string) (list []Disk, locked bool) {

@@ -23,7 +23,7 @@ import (
 
 const (
 	listRoom  = 1 << 20         // for each of the two
-	mostTries = 3               // starts in a row that did not last
+	mostTries = 2               // starts in a row that did not last. Fewer than mostStarts: a bad job must not cost a good system its place
 	lasts     = 5 * time.Minute // a start that was good
 )
 
@@ -35,6 +35,7 @@ type lies struct {
 }
 
 type Kept struct {
+	Home  string          `json:"home"` // whose they are
 	Jobs  map[string]Job  `json:"jobs"`
 	Parts map[string]lies `json:"parts"` // by their sum
 	Tries int             `json:"tries,omitempty"`
@@ -119,13 +120,14 @@ func putPart(d disk, p lies, sum, file string) error {
 	return nil
 }
 
-// change changes the list, when do has done its part. The caller holds keeping
+// change changes the list, when do has done its part. The disk is open for one
+// change at a time, so two of them never mix.
 func (s *workshop) change(do func(d disk, k Kept, from, to int64) (Kept, error)) error {
 	if s.disk == nil {
 		return errors.New("it has no disk of its own")
 	}
 	return s.disk(func(d disk, size, keep int64) error {
-		k, err := keptOn(d, size, keep)
+		k, err := s.keptBy(d, size, keep)
 		if err != nil {
 			return err
 		}
@@ -137,51 +139,86 @@ func (s *workshop) change(do func(d disk, k Kept, from, to int64) (Kept, error))
 		if now, _ := json.Marshal(k); string(now) == string(before) {
 			return nil
 		}
+		// Twice, so that both copies say the same. Otherwise one bad spot on the disk
+		// could bring back a job that has been ended
+		if err := listAt(keep).put(d, k); err != nil {
+			return err
+		}
 		return listAt(keep).put(d, k)
 	})
 }
 
-// store puts a job and its files on the disk
+// keptBy is the list, as far as it is from this computer's home
+func (s *workshop) keptBy(d io.ReaderAt, size, keep int64) (Kept, error) {
+	k, err := keptOn(d, size, keep)
+	if err == nil && k.Home != s.home {
+		k = Kept{Jobs: map[string]Job{}, Parts: map[string]lies{}}
+	}
+	k.Home = s.home
+	return k, err
+}
+
+// store puts a job and its files on the disk, one file at a time, so that
+// others get their turn in between
 func (s *workshop) store(name string, j Job) error {
 	s.keeping.Lock()
 	defer s.keeping.Unlock()
-	err := s.change(func(d disk, k Kept, from, to int64) (Kept, error) {
-		for _, sum := range j.Files {
-			if p, ok := k.Parts[sum]; ok {
-				if p.good(d, sum) {
-					continue
-				}
-				delete(k.Parts, sum)
+	mine := map[string]lies{}
+	for _, sum := range j.Files {
+		if _, ok := mine[sum]; ok {
+			continue
+		}
+		if err := s.change(func(d disk, k Kept, from, to int64) (Kept, error) {
+			k.Tries = 0 // home is here, so this start is a good one
+			if p, ok := k.Parts[sum]; ok && p.good(d, sum) {
+				mine[sum] = p
+				return k, nil
 			}
 			file := filepath.Join(s.dir, "parts", sum)
 			i, err := os.Stat(file)
 			if err != nil {
 				return k, err
 			}
+			// What the list on the disk uses is not touched before the new one is written
+			held := Kept{Parts: maps.Clone(k.Parts)}
+			maps.Copy(held.Parts, mine)
 			p := lies{Size: i.Size()}
-			// What the old list still uses is not touched before the new one is written
-			if p.At, err = k.room(p.Size, from, to); err != nil {
+			if p.At, err = held.room(p.Size, from, to); err != nil {
 				return k, err
 			}
 			if err := putPart(d, p, sum, file); err != nil {
 				return k, err
 			}
-			k.Parts[sum] = p
+			mine[sum] = p
+			return k, nil
+		}); err != nil {
+			return err
 		}
-		k.Jobs[name], k.Tries = j, 0
+	}
+	begun := false
+	err := s.change(func(_ disk, k Kept, _, _ int64) (Kept, error) {
+		s.mu.Lock()
+		w := s.all[name]
+		s.mu.Unlock()
+		if w == nil {
+			return k, errors.New("it was ended meanwhile")
+		}
+		maps.Copy(k.Parts, mine)
+		k.Jobs[name] = j
 		k.tidy()
+		begun = true
 		return k, nil
 	})
 	if err == nil {
 		s.why(name, "")
+	} else if begun { // so that ending it also takes it off the disk
+		s.why(name, "it is not certain that it comes back: "+err.Error())
 	}
 	return err
 }
 
 // forget takes a job off the disk
 func (s *workshop) forget(name string) error {
-	s.keeping.Lock()
-	defer s.keeping.Unlock()
 	if !s.isKept(name) {
 		return nil
 	}
@@ -196,6 +233,30 @@ func (s *workshop) forget(name string) error {
 		s.mu.Unlock()
 	}
 	return err
+}
+
+const soon = "it begins again in a moment"
+
+// waits says whether a job still is to begin again. Home may have ended it
+// meanwhile, or sent another one with its name.
+func (s *workshop) waits(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.kept[name] == soon
+}
+
+// startNew starts what home has sent just now. It comes before an older one
+// with this name that is still on its way from the disk.
+func (s *workshop) startNew(name string, j Job) error {
+	s.starting.Lock()
+	defer s.starting.Unlock()
+	if err := s.start(name, j); err != nil {
+		return err
+	}
+	if s.waits(name) {
+		s.why(name, "")
+	}
+	return nil
 }
 
 // why notes that a job lies on the disk, and the reason when it does not run
@@ -217,41 +278,54 @@ func (s *workshop) isKept(name string) bool {
 
 // goOn begins the jobs on the disk again after a start, unless there is a
 // reason to wait. If a job is what stops this computer, it must not do so for
-// ever: after three starts in a row that did not last, the jobs wait for one.
+// ever: after two starts in a row that did not last, the jobs wait for one.
 func (s *workshop) goOn(wait string) {
-	s.keeping.Lock()
-	defer s.keeping.Unlock()
-	var k Kept
-	err := s.change(func(_ disk, now Kept, _, _ int64) (Kept, error) {
-		k = now
-		if wait != "" || len(k.Jobs) == 0 {
-			return now, nil
-		}
-		if now.Tries++; now.Tries > mostTries {
-			wait, now.Tries = "this computer has stopped soon after its last three starts. Send it again, or start the computer again", 0
-		}
-		return now, nil
-	})
-	names := slices.Sorted(maps.Keys(k.Jobs))
-	if err != nil && wait == "" { // nobody would count
-		wait = "its disk cannot be written: " + err.Error()
-	}
-	for _, name := range names {
-		if s.why(name, wait); wait == "" {
-			s.why(name, "it begins again in a moment")
-		}
+	if s.read == nil || s.disk == nil {
+		return
 	}
 	defer s.news()
-	if wait != "" || len(names) == 0 {
+	var k Kept
+	// Only to look, so that the disk stays locked when there is nothing to do
+	if err := s.read(func(d io.ReaderAt, size, keep int64) (err error) { k, err = s.keptBy(d, size, keep); return }); err != nil {
+		s.tell("the jobs on the disk cannot be read: %v", err)
+		s.mu.Lock()
+		s.unread = err.Error()
+		s.mu.Unlock()
+		return
+	}
+	if len(k.Jobs) == 0 {
+		return
+	}
+	if wait == "" {
+		if err := s.change(func(_ disk, now Kept, _, _ int64) (Kept, error) {
+			if now.Tries++; now.Tries > mostTries {
+				wait, now.Tries = "this computer has stopped soon after its last two starts. Send it again, or start the computer again", 0
+			}
+			k = now
+			return now, nil
+		}); err != nil { // nobody would count
+			wait = "its disk cannot be written: " + err.Error()
+		}
+	}
+	names := slices.Sorted(maps.Keys(k.Jobs))
+	for _, name := range names {
+		s.why(name, cmp.Or(wait, soon))
+	}
+	if wait != "" {
 		return
 	}
 	for _, name := range names {
+		if !s.waits(name) {
+			continue
+		}
 		reason := ""
 		if err := s.back(k, name); err != nil {
 			reason = err.Error()
 			s.tell("%s does not go on: %v", name, err)
 		}
-		s.why(name, reason)
+		if s.waits(name) {
+			s.why(name, reason)
+		}
 	}
 	time.AfterFunc(lasts, s.settled)
 }
@@ -278,13 +352,22 @@ func (s *workshop) back(k Kept, name string) error {
 	if err != nil {
 		return err
 	}
+	s.starting.Lock()
+	defer s.starting.Unlock()
+	if !s.waits(name) {
+		return nil
+	}
 	return s.start(name, j)
 }
 
 // settled says that this start was a good one, or that it ends on purpose
 func (s *workshop) settled() {
-	s.keeping.Lock()
-	defer s.keeping.Unlock()
+	s.mu.Lock()
+	none := len(s.kept) == 0
+	s.mu.Unlock()
+	if none {
+		return
+	}
 	if err := s.change(func(_ disk, k Kept, _, _ int64) (Kept, error) { k.Tries = 0; return k, nil }); err != nil {
 		s.tell("the jobs on the disk: %v", err)
 	}

@@ -90,10 +90,14 @@ type workshop struct {
 	disk func(do func(d disk, size, keep int64) error) error
 	read func(do func(d io.ReaderAt, size, keep int64) error) error
 
-	keeping sync.Mutex        // one at a time changes what lies there. It comes before mu
-	kept    map[string]string // the jobs there, and the reason when one does not run
+	home string // whose jobs these are
+
+	keeping  sync.Mutex // one at a time puts files there. It comes before all others
+	starting sync.Mutex // a job from the disk and a new one with its name do not meet
 
 	mu     sync.Mutex
+	kept   map[string]string // the jobs on the disk, and the reason when one does not run
+	unread string            // why nobody knows which these are
 	all    map[string]*work
 	coming int64 // bytes of parts that are on their way
 }
@@ -251,38 +255,48 @@ func (s *workshop) news() {
 	}
 }
 
+// end stops a job first and takes it off the disk then: a disk that fails must
+// not keep a program running
 func (s *workshop) end(name string) error {
 	kept := s.isKept(name)
-	if err := s.forget(name); err != nil {
-		return err
-	}
 	s.mu.Lock()
-	w := s.all[name]
-	if w == nil {
-		s.mu.Unlock()
-		if kept {
-			return nil
+	w, unread := s.all[name], s.unread
+	if w != nil {
+		select {
+		case <-w.stop:
+		default:
+			close(w.stop)
+		}
+	} else if kept {
+		s.kept[name] = "it is being ended" // and does not begin any more
+	}
+	s.mu.Unlock()
+	if w == nil && !kept {
+		if unread != "" {
+			return errors.New("there is none with this name, but its disk cannot be read: " + unread)
 		}
 		return errors.New("there is none with this name")
 	}
-	select {
-	case <-w.stop:
-	default:
-		close(w.stop)
+	var still error
+	if w != nil {
+		select {
+		case <-w.done:
+			s.mu.Lock()
+			if s.all[name] == w {
+				delete(s.all, name)
+				os.RemoveAll(w.in.Dir)
+			}
+			s.mu.Unlock()
+		case <-time.After(20 * time.Second):
+			still = errors.New("it does not end")
+		}
 	}
-	s.mu.Unlock()
-	select {
-	case <-w.done:
-	case <-time.After(20 * time.Second):
-		return errors.New("it does not end")
+	if err := s.forget(name); err != nil && still == nil {
+		return fmt.Errorf("it has ended, but it comes back when the computer starts again: %w", err)
+	} else if err != nil {
+		return fmt.Errorf("%w, and it stays on the disk: %w", still, err)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.all[name] == w {
-		delete(s.all, name)
-		os.RemoveAll(w.in.Dir)
-	}
-	return nil
+	return still
 }
 
 // names of those that run now, for the screen
@@ -448,6 +462,11 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 			http.Error(w, "there is none with this name", http.StatusNotFound)
 			return
 		}
+		s.mu.Lock()
+		if s.unread != "" {
+			all = append(all, Worker{Name: "(its disk)", Ended: "the jobs there cannot be read: " + s.unread})
+		}
+		s.mu.Unlock()
 		if all == nil {
 			all = []Worker{}
 		}
@@ -458,12 +477,13 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 		d := json.NewDecoder(io.LimitReader(r.Body, 256<<10))
 		d.DisallowUnknownFields()
 		name := r.URL.Query().Get("name")
-		if fail(w, d.Decode(&j)) || fail(w, s.start(name, j)) {
+		if fail(w, d.Decode(&j)) || fail(w, s.startNew(name, j)) {
 			return
 		}
 		if !j.Keep {
 			if err := s.forget(name); err != nil { // the one with this name that lies there
-				s.tell("%s: %v", name, err)
+				fmt.Fprintf(w, "it works, but the one before comes back when the computer starts again: %v\n", err)
+				return
 			}
 			io.WriteString(w, "it works\n")
 		} else if err := s.store(name, j); err != nil {

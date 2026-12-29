@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,6 +36,7 @@ const (
 	kdSetLed, tcgets  = 0x4b32, 0x5401
 	tcsets            = 0x5402
 	icanon, echoInput = 2, 8
+	ixon              = 0x400
 )
 
 func main() {
@@ -49,6 +51,7 @@ func main() {
 	defer func() { // the first program must never end
 		if e := recover(); e != nil {
 			fmt.Println("\n  BytesOS stopped with an error:", e, "\n  The computer restarts in one minute.")
+			beforeLeaving.Store(nil) // this was no good start, whatever caused it
 			time.Sleep(time.Minute)
 			leave(syscall.LINUX_REBOOT_CMD_RESTART)
 		}
@@ -61,21 +64,42 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT)
 	screen, _ := os.OpenFile("/dev/tty1", os.O_RDWR, 0)
-	show := func(s string) {
-		if screen != nil {
+	// One key can stop a console, and whoever writes there waits. So this program
+	// never does it itself, and only the newest page counts
+	pages := make(chan string, 1)
+	go func() {
+		for s := range pages {
 			// Our purple in place of the one the console came with
 			fmt.Fprint(screen, "\x1b]PDb07cf0\x1b[H\x1b[2J\x1b[?25l"+strings.ReplaceAll(s, "\n", "\r\n"))
 		}
+	}()
+	show := func(s string) {
+		if screen == nil {
+			return
+		}
+		select {
+		case <-pages:
+		default:
+		}
+		pages <- s
 	}
+	keys := make(chan byte)
+	go readKeys(screen, keys)
 	show(page(Report{}, false, false, "", ""))
+
+	// The clock first: a driver that never comes back would stop everything below.
+	// Without a report after ten minutes nobody winds it any more. That is long, but
+	// a dying disk may need minutes for its answers, and it is read before
+	var reported atomic.Bool
+	began, frozen := time.Now(), strings.Contains(" "+text("/proc/cmdline")+" ", " plug.freeze ") // for tools/freeze-test.sh
+	go alive(func() bool {
+		return (!frozen || time.Since(began) < 20*time.Second) && (reported.Load() || time.Since(began) < 10*time.Minute)
+	})
 
 	h := newHardware()
 	h.settle(12 * time.Second)
 	// Read only as well: from here on nobody can change what the BIOS starts next
 	syscall.Mount("efivarfs", "/sys/firmware/efi/efivars", "efivarfs", syscall.MS_RDONLY, "")
-
-	began, frozen := time.Now(), strings.Contains(" "+text("/proc/cmdline")+" ", " plug.freeze ") // for tools/freeze-test.sh
-	go alive(func() bool { return !frozen || time.Since(began) < 20*time.Second })
 
 	if placeNow() == "" {
 		h.decide()
@@ -83,8 +107,6 @@ func main() {
 	reached := make(chan bool, 1)
 	go h.prove(reached)
 
-	keys := make(chan byte)
-	go readKeys(screen, keys)
 	var now atomic.Pointer[[]byte]
 	var met atomic.Bool
 	first := make(chan bool, 1)
@@ -96,37 +118,87 @@ func main() {
 	}
 	h.redraw = fresh
 	d := &doorway{root: "/", next: startNext, seen: fresh, onDisk: h.onDisk}
-	if _, k, err := ed25519.GenerateKey(rand.Reader); err == nil { // another one at every start
-		d.key = k
-	}
 	d.takeOver()
 	var shop *workshop
 	var speed float64
+	had := false // it belonged to a home when it started
 	var lasting atomic.Pointer[doorway]
-	go cable(func() []byte { return *now.Load() }, func() {
-		if !met.Swap(true) {
-			fresh()
+	go func() {
+		// Not before the first report: an old computer may take a while to collect
+		// enough chance for a key
+		<-ready
+		if d.key == nil {
+			if _, k, err := ed25519.GenerateKey(rand.Reader); err == nil { // another one at every start
+				d.key = k
+			}
 		}
-	}, d, &lasting)
+		cable(func() []byte { return *now.Load() }, func() {
+			if !met.Swap(true) {
+				fresh()
+			}
+		}, d, &lasting)
+	}()
 	for {
 		r := look("/")
 		if speed == 0 { // once, it needs a lot of memory for a moment
 			speed = memorySpeed(r.MemoryMB)
 		}
 		r.ReadGBs = speed
-		r.Locked = r.Locked && h.refuse() == nil
+		if h.writing.TryLock() {
+			h.writing.Unlock()
+			r.Locked = r.Locked && h.refuse() == nil
+		} else { // a job is being put on its own disk. Look again when that is done
+			r.Writing = true
+			go func() {
+				h.writing.Lock()
+				h.writing.Unlock()
+				select {
+				case h.changed <- true:
+				default:
+				}
+			}()
+		}
 		r.Place = placeNow()
 		var own Own
-		if r.Own, own, _ = ownHome("/sys", "/dev"); r.Own != "" {
-			if l, err := own.lasting(d); err == nil {
-				l.keep = h.keep
+		r.Own, own, _ = ownHome("/sys", "/dev")
+		if o := h.did.Load(); o != nil {
+			r.Changed = *o
+		}
+		b := forPhone(r)
+		if now.Swap(&b) == nil {
+			had = r.Own != ""
+			close(ready)
+		}
+		tell(append(b, '\n'))
+		reported.Store(true)
+		if r.Own != "" {
+			h.home.Store(&own.Key)
+			l, err := own.lasting(d)
+			if err == nil {
+				l.over = func() bool { return *h.home.Load() != own.Key }
+			}
+			if err == nil && !h.belongs(own) {
+				// The door of the old home closes and the new one opens, but only to say
+				// hello and to restart this computer. What the old home had running ends
+				if o := lasting.Swap(l); o != nil && o.over() {
+					note("%v", errMoved)
+				}
+				if shop != nil {
+					go func() {
+						for _, n := range shop.names() {
+							shop.end(n)
+						}
+					}()
+				}
+			} else if err == nil {
+				l.keep, l.old = h.keep, had
 				if shop == nil {
 					var err error
 					if shop, err = newWorkshop(fresh); err != nil {
 						note("no programs for home: %v", err)
 						shop = nil
 					} else {
-						shop.disk, shop.read, shop.say = h.shelf, h.shelfRead, note
+						shop.disk, shop.read, shop.say, shop.home = h.shelf, h.shelfRead, note, own.mark()
 						wait := ""
 						if plugged() {
 							wait = "it waits, because the phone was on the cable when this computer started"
@@ -146,16 +218,8 @@ func main() {
 				lasting.Store(l)
 			}
 		}
-		if o := h.did.Load(); o != nil {
-			r.Changed = *o
-		}
-		b := forPhone(r)
-		if now.Swap(&b) == nil {
-			close(ready)
-		}
 		r.Works = shop.names()
 		show(page(r, true, met.Load(), d.code(), h.doing()))
-		tell(append(b, '\n'))
 	wait:
 		for {
 			select {
@@ -198,11 +262,12 @@ func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer
 	all := func(w io.Writer) error { return machine("/", w, report(), kernelLog()) }
 	gone := make(chan string)
 	for {
-		plugged := false
+		phone := plugged()
 		for _, c := range cards("/sys") {
-			plugged = plugged || c.Kind == "plug"
 			l := lasting.Load()
-			if busy[c.Name] || c.Kind != "plug" && (c.Kind != "cable" || l == nil) {
+			// Whoever starts a computer with the phone is alone with it: the home that it
+			// had until now waits outside
+			if busy[c.Name] || c.Kind != "plug" && (c.Kind != "cable" || l == nil || l.old && phone) {
 				continue
 			}
 			if err := up(c.Name); err != nil {
@@ -223,7 +288,7 @@ func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer
 				gone <- c.Name
 			}()
 		}
-		if !plugged {
+		if !slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Kind == "plug" }) {
 			takeOver(ejected)
 		}
 		select {
@@ -346,6 +411,7 @@ func readKeys(f *os.File, out chan<- byte) {
 	var t syscall.Termios
 	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), tcgets, uintptr(unsafe.Pointer(&t))); e == 0 {
 		t.Lflag &^= icanon | echoInput
+		t.Iflag &^= ixon // Ctrl+S would stop the screen
 		syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), tcsets, uintptr(unsafe.Pointer(&t)))
 	}
 	b := make([]byte, 1)
@@ -370,6 +436,8 @@ type hardware struct {
 	quiet    bool
 	opened   atomic.Pointer[string] // the one disk that may be written now
 	did      atomic.Pointer[string] // the last one that was
+	key      atomic.Pointer[string] // of the installation that was there when this computer started
+	home     atomic.Pointer[string] // of the one that is there now
 	writing  sync.Mutex
 	unlocked atomic.Pointer[string] // while its first bytes to its last are written
 	locks    sync.Mutex             // one locks or unlocks at a time
@@ -658,6 +726,8 @@ func health(dev string) (wear, bool) {
 	}
 	defer f.Close()
 	data := make([]byte, 512)
+	var pin runtime.Pinner // the kernel gets addresses, and Go may move what lies there
+	defer pin.Unpin()
 	if strings.Contains(dev, "nvme") {
 		var c struct {
 			op, flags    uint8
@@ -671,6 +741,7 @@ func health(dev string) (wear, bool) {
 			d14, d15     uint32
 			timeout, res uint32
 		}
+		pin.Pin(&data[0])
 		c.op, c.nsid, c.addr, c.len = 2, 0xffffffff, uint64(uintptr(unsafe.Pointer(&data[0]))), 512
 		c.d10, c.timeout = 127<<16|2, 3000
 		_, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), nvmeAdminCommand, uintptr(unsafe.Pointer(&c)))
@@ -681,7 +752,7 @@ func health(dev string) (wear, bool) {
 		return nvme(data)
 	}
 	// ATA "SMART READ DATA" (B0, D0) inside a SCSI command, PIO in, one block
-	cmd := [16]byte{0x85, 4 << 1, 0x0e, 0, 0xd0, 0, 1, 0, 0, 0, 0x4f, 0, 0xc2, 0, 0xb0, 0}
+	cmd := &[16]byte{0x85, 4 << 1, 0x0e, 0, 0xd0, 0, 1, 0, 0, 0, 0x4f, 0, 0xc2, 0, 0xb0, 0}
 	sense := make([]byte, 32)
 	var io struct {
 		id, dir            int32
@@ -700,11 +771,14 @@ func health(dev string) (wear, bool) {
 		duration, infoBits uint32
 	}
 	io.id, io.dir, io.cmdLen, io.senseLen, io.len, io.timeout = 'S', -3, 16, 32, 512, 5000
+	pin.Pin(&data[0])
+	pin.Pin(cmd)
+	pin.Pin(&sense[0])
 	io.data, io.cmd, io.sense = uintptr(unsafe.Pointer(&data[0])), uintptr(unsafe.Pointer(&cmd[0])), uintptr(unsafe.Pointer(&sense[0]))
 	_, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), sgIO, uintptr(unsafe.Pointer(&io)))
 	runtime.KeepAlive(data)
 	runtime.KeepAlive(sense)
-	runtime.KeepAlive(&cmd)
+	runtime.KeepAlive(cmd)
 	if e != 0 || io.host != 0 {
 		return wear{}, false
 	}
