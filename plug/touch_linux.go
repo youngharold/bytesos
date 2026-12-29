@@ -28,7 +28,7 @@ func (h *hardware) finger(dev string) {
 		return
 	}
 	defer f.Close()
-	const alone, fingers = 0x40044590, 0x8008450a
+	const alone, fingers = 0x40044590, 2<<30 | 4*(1+mostFingers)<<16 | 'E'<<8 | 0x0a
 	if e := call(syscall.SYS_IOCTL, f.Fd(), alone, 1); e != nil { // it is listened to already
 		return
 	}
@@ -41,22 +41,24 @@ func (h *hardware) finger(dev string) {
 		at := func(i int) int { return int(int32(binary.LittleEndian.Uint32(b[4*i:]))) }
 		return at(0), span{at(1), at(2)}
 	}
-	first := func(code uint32) int { // of the first finger, the kernel has a place for each of them
-		b := [2]uint32{code}
-		if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), fingers, uintptr(unsafe.Pointer(&b[0]))); e != 0 {
-			return 0
+	each := func(code uint32) (at [mostFingers]int) { // the kernel has a place for each finger
+		b := [1 + mostFingers]uint32{code}
+		if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), fingers, uintptr(unsafe.Pointer(&b[0]))); e == 0 {
+			for i := range at {
+				at[i] = int(int32(b[1+i]))
+			}
 		}
-		return int(int32(b[1]))
+		return
 	}
 	again := func() {
 		if p.torn = false; many {
 			p.slot, _ = see(mtSlot)
 			_, p.x = see(mtX)
 			_, p.y = see(mtY)
-			p.px, p.py = first(mtX), first(mtY)
+			p.px, p.py = each(mtX), each(mtY)
 		} else {
-			p.px, p.x = see(absX)
-			p.py, p.y = see(absY)
+			p.px[0], p.x = see(absX)
+			p.py[0], p.y = see(absY)
 		}
 	}
 	again()

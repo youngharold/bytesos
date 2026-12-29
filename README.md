@@ -47,7 +47,7 @@ The order is in the [roadmap](docs/roadmap.md).
 
 - **"Copy yourself"**: plug the phone into another machine, say it, and come back an hour later. Everything else leads there
 - **It learns every machine once**: it looks for itself, asks a larger model when it is stuck, and passes on what it found, if you want that. [How](docs/learning.md)
-- more widgets, and a keyboard on the screen
+- more widgets
 - a phone that leaves its cable and is carried around the house
 - an agent that does things, not only answers, and asks its owner first
 - BytesOS moves into the old computer: once it runs there by itself, you unplug the phone

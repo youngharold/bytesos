@@ -15,10 +15,13 @@ import (
 )
 
 func control(f *os.File, req uintptr, b []byte, arg uintptr) error {
-	if b != nil {
-		arg = uintptr(unsafe.Pointer(&b[0]))
+	fd, e := f.Fd(), syscall.Errno(0)
+	if b != nil { // the place of b has to be asked for in the call itself
+		_, _, e = syscall.Syscall(syscall.SYS_IOCTL, fd, req, uintptr(unsafe.Pointer(&b[0])))
+	} else {
+		_, _, e = syscall.Syscall(syscall.SYS_IOCTL, fd, req, arg)
 	}
-	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), req, arg); e != 0 {
+	if e != 0 {
 		return e
 	}
 	return nil
@@ -146,7 +149,23 @@ func openTouch(w, h int) (*os.File, *fingers, error) {
 				control(f, get(0x40+axis, 24), b, 0)
 				return int(int32(binary.LittleEndian.Uint32(b[8:])))
 			}
-			return f, &fingers{maxX: most(absX), maxY: most(absY), w: w, h: h}, nil
+			g := &fingers{maxX: most(absX), maxY: most(absY), w: w, h: h}
+			g.again = func() {
+				b := make([]byte, 24)
+				if control(f, get(0x40+absSlot, 24), b, 0) == nil {
+					g.slot = int(int32(binary.LittleEndian.Uint32(b)))
+				}
+				for code, at := range map[uint32]*[mostFingers]int{absX: &g.x, absY: &g.y} {
+					b := make([]byte, 4*(1+mostFingers)) // the kernel has a place for each finger
+					binary.LittleEndian.PutUint32(b, code)
+					if control(f, get(0x0a, uintptr(len(b))), b, 0) == nil {
+						for i := range at {
+							at[i] = int(int32(binary.LittleEndian.Uint32(b[4+4*i:])))
+						}
+					}
+				}
+			}
+			return f, g, nil
 		}
 		f.Close()
 	}

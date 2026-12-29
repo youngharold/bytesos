@@ -11,13 +11,15 @@ import (
 )
 
 var (
-	white  = rgb{236, 239, 243}
-	grey   = rgb{140, 149, 162}
-	faint  = rgb{38, 42, 49}
-	press  = rgb{30, 26, 46}
-	accent = rgb{167, 139, 250} // the dark purple of the name, light enough to read on black
-	deep   = rgb{76, 29, 149}
-	paint  = map[string]rgb{
+	white   = rgb{236, 239, 243}
+	grey    = rgb{140, 149, 162}
+	faint   = rgb{38, 42, 49}
+	press   = rgb{30, 26, 46}
+	keyGrey = rgb{38, 38, 47}
+	keyLoud = rgb{111, 69, 200}
+	accent  = rgb{167, 139, 250} // the dark purple of the name, light enough to read on black
+	deep    = rgb{76, 29, 149}
+	paint   = map[string]rgb{
 		"ok": {62, 207, 142}, "slow": {245, 183, 73}, "cert": {245, 183, 73},
 		"down": {255, 105, 105}, "new": {140, 149, 162},
 	}
@@ -33,7 +35,7 @@ type place struct {
 }
 
 type visit struct {
-	page  string // home, group, check, device, battery, plug, log, ask, and the pages of help
+	page  string // home, group, check, device, battery, plug, log, ask, words, and the pages of help
 	group string
 	check string
 	shift int    // the first line to show
@@ -74,6 +76,11 @@ type Screen struct {
 	switching time.Time    // since when it is becoming a plug, or itself again
 	helper    Helper       // the other thing it can be on the cable
 	help      help         // what it knows about the computer that it helps
+
+	typed string    // own words for the page "ask"
+	big   bool      // the next letter
+	drawn string    // the page that is on the screen
+	calm  time.Time // until then a press was meant for the page before it
 
 	asked    string
 	asking   time.Time // since when, zero when it is not
@@ -161,6 +168,8 @@ func (s *Screen) draw(c *canvas) {
 		s.log(c, v)
 	case "ask":
 		s.ask(c)
+	case "words":
+		s.words(c)
 	case "send":
 		s.sendPage(c)
 	case "help", "help-look", "help-plan", "help-work", "help-done", "help-did", "help-report":
@@ -540,7 +549,7 @@ func (s *Screen) device(c *canvas) {
 	add(o.Up > 0, "Running for", "%s", span(o.Up))
 	s.facts(c, y, f)
 	r := rect{margin - 40, c.h - 300, 800, 170}
-	s.touchable(c, r, func(s *Screen) { s.resting = true })
+	s.touchable(c, r, func(s *Screen) { s.resting, s.typed = true, "" })
 	c.text("title", r.x+40, r.y+116, accent, "Rest the screen")
 	if o.Battery >= 0 && o.Limit > 0 {
 		r = rect{r.x + r.w + 40, r.y, 460, r.h}
@@ -657,10 +666,19 @@ func (s *Screen) ask(c *canvas) {
 		say = "asked " + s.conf.Outside.Name
 	}
 	y := s.head(c, "Ask", say, grey) + 40
-	if s.asked == "" && s.pc != nil { // it has a keyboard
-		k, t := white, s.pc.typed+"_"
-		if s.pc.typed == "" {
+	field := rect{margin - 40, y, c.w - 2*margin + 80, 210}
+	if s.asked == "" {
+		if s.pressed != nil && *s.pressed == field {
+			c.fill(field, press)
+		}
+		k, t := white, s.typed+"_"
+		if s.typed == "" && s.pc != nil {
 			k, t = grey, "Type what you want, or choose one"
+		} else if s.typed == "" {
+			k, t = grey, "Type your own question, or choose one"
+		}
+		if s.typed == "" && c.width("title", t) > c.w-2*margin {
+			t, _, _ = strings.Cut(t, ",")
 		}
 		for c.width("title", t) > c.w-2*margin { // the end is what somebody is writing
 			_, n := utf8.DecodeRuneInString(t)
@@ -671,13 +689,16 @@ func (s *Screen) ask(c *canvas) {
 		y += 240
 	}
 	if s.asked == "" {
+		high := min(210, (c.h-240-y)/max(1, len(all)))
 		for _, q := range all {
-			r := rect{margin - 40, y, c.w - 2*margin + 80, 210}
+			r := rect{margin - 40, y, c.w - 2*margin + 80, high}
 			s.touchable(c, r, func(s *Screen) { s.put(q) })
-			c.text("title", margin, y+136, white, c.cut("title", q, c.w-2*margin-100))
-			c.right("title", c.w-margin, y+136, accent, "›")
-			y += 210
+			c.text("title", margin, y+high/2+31, white, c.cut("title", q, c.w-2*margin-100))
+			c.right("title", c.w-margin, y+high/2+31, accent, "›")
+			y += high
 		}
+		// Last, because Enter means the first question
+		s.places = append(s.places, place{rect: field, do: func(s *Screen) { s.open(visit{page: "words"}) }})
 		note := "It sees this board and answers at home. It cannot change anything."
 		if s.pc != nil {
 			note = "The small model on this computer reads it. When this computer can do what you want, it offers that, and you decide. Otherwise it answers, and it can be wrong."
@@ -777,13 +798,13 @@ func (s *Screen) put(q string) {
 		return
 	}
 	if s.conf.Agent == nil && s.conf.Own == nil {
-		s.asked, s.answer, s.badly, s.far = q, "", false, false
+		s.asked, s.answer, s.badly, s.far, s.typed = q, "", false, false, ""
 		s.write()
 		return
 	}
 	select {
 	case s.question <- q:
-		s.asked, s.answer, s.badly, s.far, s.asking = q, "", false, false, s.now
+		s.asked, s.answer, s.badly, s.far, s.asking, s.typed = q, "", false, false, s.now, ""
 	default:
 	}
 }

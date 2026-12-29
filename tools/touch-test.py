@@ -6,25 +6,10 @@ bad = 0
 def want(ok, what, more=""):
     global bad; say(("ok   " if ok else "FAIL ") + what + ("" if ok else f": {str(more)[:900]}")); bad |= not ok
 kind = sys.argv[1]; c = Computer(kind); e = Seen(c, kind)
-c.extra = ["-device", "virtio-multitouch-pci", "-qmp", f"unix:{c.d}/qmp,server,nowait"]
 # "Ready" is the only green on it, and the first program has looked at everything then
 ready = lambda p: sum(g > 180 and r < 100 and b < 170 for r, g, b in zip(p[2][::3], p[2][1::3], p[2][2::3])) > 100
 
-def qmp(*all):
-    u = socket.socket(socket.AF_UNIX); u.connect(f"{c.d}/qmp"); f = u.makefile("rw")
-    f.readline()
-    for x in ({"execute": "qmp_capabilities"}, *all):
-        f.write(json.dumps(x) + "\n"); f.flush()
-        while True:
-            a = json.loads(f.readline())
-            if "event" not in a: break
-        assert "error" not in a, a
-        time.sleep(0.15)
-    u.close()
-mtt = lambda kind, slot, axis="x", value=0: {"type": "mtt", "data": {"type": kind, "slot": slot, "tracking-id": -1 if kind == "end" else slot + 5, "axis": axis, "value": value}}
-send = lambda *ev: {"execute": "input-send-event", "arguments": {"events": list(ev)}}
-at = lambda slot, x, y: (mtt("begin", slot), mtt("data", slot, "x", int(x * 32767)), mtt("data", slot, "y", int(y * 32767)))
-def tap(x, y): qmp(send(*at(0, x, y)), send(mtt("end", 0)))
+f = Finger(c); qmp, mtt, send, at, tap = f.qmp, f.mtt, f.send, f.at, f.tap
 
 # Its other disk was joined with a second one, which is not there any more
 n = os.path.getsize(f"{c.d}/nvme")
@@ -32,8 +17,9 @@ with open(f"{c.d}/nvme", "r+b") as f: f.seek(n - 1024); f.write(b"Intel Raid ISM
 c.other = sums(f"{c.d}/nvme")
 c.on("bare"); home = e.until(ready, "home", 200); want(ready(home), "the start screen comes")
 W, H = home[:2]; same = lambda p: sum(a != b for a, b in zip(p[2][W * 3 * H // 4:], home[2][W * 3 * H // 4:])) < 200
-qmp(send(*at(0, 0.75, 0.9)), send(mtt("begin", 1), *at(1, 0.2, 0.2)[1:]), send(mtt("end", 1)))
-time.sleep(1); held = e.shot("held"); want(held != home, "a finger that lies on a line is seen")
+qmp(send(*at(0, 0.75, 0.9))); time.sleep(1); held = e.shot("held"); want(held[2] != home[2], "a finger that lies on a line is seen")
+qmp(send(*at(1, 0.75, 0.9)), send(mtt("end", 1))); time.sleep(1.5); want(same(e.shot("two")), "two fingers press nothing")
+qmp(send(mtt("end", 0))); time.sleep(1); qmp(send(*at(0, 0.75, 0.9)))
 qmp(send(mtt("update", 0), mtt("data", 0, "x", 3000), mtt("data", 0, "y", 16000)), send(mtt("end", 0))); time.sleep(1.5)
 want(same(e.shot("slid")), "one that slides off presses nothing")
 tap(0.75, 0.9); time.sleep(1.5); off = e.shot("off"); want(not same(off) and not e.ended(1), "a tap opens the last line, Switch off")

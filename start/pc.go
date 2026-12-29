@@ -67,7 +67,6 @@ type Order struct {
 
 type pc struct {
 	look   Look
-	typed  string
 	focus  int  // the place that Enter would press, counted from 0
 	keys   bool // somebody uses the keyboard, so the focus can be seen
 	moved  int  // so far the mouse has gone since then
@@ -76,8 +75,6 @@ type pc struct {
 	deaf   time.Time // until then keys were meant for what was on the screen before
 	offers []deed    // what it could do about the question on the page "ask"
 	sure   bool      // and that this is all that was meant
-	drawn  string    // the page that is on the screen
-	calm   time.Time // until then a press was meant for the page before it
 }
 
 func (p *pc) want(do string) { p.order(Order{Do: do}) }
@@ -168,6 +165,7 @@ type Touch struct {
 	Kind string `json:"kind"` // down, up or lost
 	X    int    `json:"x"`
 	Y    int    `json:"y"`
+	Two  bool   `json:"two"` // and there is another finger
 }
 
 // serve is the side of the first program. It waits until each piece of news is on
@@ -281,7 +279,7 @@ func (s *Screen) chosen() int {
 	switch n := len(s.way); {
 	case n < 2:
 		return 0
-	case s.at().page == "ask" && s.asked != "": // it thinks, or has offers from before
+	case s.at().page == "words", s.at().page == "ask" && s.asked != "": // it thinks, or has offers from before
 		return noPlace
 	case s.at().page == "off" && s.way[n-2].page == "ask": // a model has understood it that way
 		return 0
@@ -292,7 +290,7 @@ func (s *Screen) chosen() int {
 // stroke does what one key means on this page.
 func (s *Screen) stroke(k string) {
 	p, page := s.pc, s.at().page
-	typing := page == "ask" && s.asked == ""
+	typing := (page == "ask" || page == "words") && s.asked == ""
 	quick := s.now.Sub(p.last) < 700*time.Millisecond
 	p.last = s.now
 	if s.now.Before(p.deaf) {
@@ -311,11 +309,17 @@ func (s *Screen) stroke(k string) {
 	if page == "ask" && !typing && utf8.RuneCountInString(k) == 1 { // somebody writes on, and an Enter after it is no yes to an offer
 		if s.asking.IsZero() {
 			s.again()
-			p.typed, p.focus = strings.TrimSpace(k), 1
+			s.typed, p.focus = strings.TrimSpace(k), 1
 		} else {
 			p.focus, p.deaf = noPlace, s.now.Add(time.Second)
 		}
 		return
+	}
+	switch k {
+	case "up", "left", "down", "right":
+		if page == "words" { // whoever has these keys has the others too
+			return
+		}
 	}
 	switch k {
 	case "up", "left":
@@ -325,21 +329,23 @@ func (s *Screen) stroke(k string) {
 		p.focus = min(len(s.places)-1, max(0, p.focus)+1)
 		return
 	case "back":
-		s.back()
-		p.typed, p.focus = "", s.chosen()
+		if s.back(); page != "words" { // from there the words come along
+			s.typed = ""
+		}
+		p.focus = s.chosen()
 		return
 	case "erase":
-		if r := []rune(p.typed); typing && len(r) > 0 {
-			p.typed = string(r[:len(r)-1])
-		} else if page != "ask" { // there somebody wants to take back a letter
+		if r := []rune(s.typed); typing && len(r) > 0 {
+			s.typed = string(r[:len(r)-1])
+		} else if page != "ask" && page != "words" { // there somebody wants to take back a letter
 			s.back()
 			p.focus = s.chosen()
 		}
 		return
 	case "enter":
-		if typing && strings.TrimSpace(p.typed) != "" {
-			s.put(strings.TrimSpace(p.typed))
-			p.typed, p.focus = "", s.chosen()
+		if typing && strings.TrimSpace(s.typed) != "" {
+			s.askTyped()
+			p.focus = s.chosen()
 			return
 		}
 		if !seen { // with a mouse the frame is not there. Nobody says yes to what they cannot see
@@ -355,8 +361,8 @@ func (s *Screen) stroke(k string) {
 		return
 	}
 	if typing {
-		if len(p.typed) < 300 {
-			p.typed += k
+		if len(s.typed) < mostTyped {
+			s.typed += k
 		}
 		return
 	}
@@ -419,9 +425,7 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 		s.now = time.Now()
 		s.draw(c)
 		err := g.show(c.pix)
-		if at := fmt.Sprint(len(s.way), s.at().page); at != p.drawn { // the second tap of two quick ones must not press what lies there now
-			p.drawn, p.calm = at, time.Now().Add(500*time.Millisecond)
-		}
+		s.drawnNow()
 		return err
 	}
 	awake := func() (was bool) {
@@ -503,7 +507,7 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 			down = m.left
 			x, y := g.spot()
 			if p.keys = false; down {
-				if time.Now().After(p.calm) {
+				if time.Now().After(s.calm) {
 					s.hold(x, y)
 				}
 			} else {
@@ -546,7 +550,9 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 			if t := n.touch; t != nil {
 				woke, x, y := awake(), t.X*g.sw>>16, t.Y*g.sh>>16
 				switch p.keys = false; {
-				case t.Kind == "down" && !woke && time.Now().After(p.calm): // the first one only wakes it
+				case t.Two && !s.mayTwo():
+					s.held, s.pressed = place{}, nil
+				case t.Kind == "down" && !woke && time.Now().After(s.calm): // the first one only wakes it
 					s.hold(x, y)
 				case t.Kind == "up":
 					s.release(x, y)
@@ -588,7 +594,7 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 			}
 			if time.Since(last) >= time.Duration(s.conf.Rest)*time.Second && s.asking.IsZero() && p.look.Code == "" && p.look.Doing == "" {
 				s.drop()
-				s.resting, s.way, p.typed = true, s.way[:1], ""
+				s.resting, s.way, s.typed = true, s.way[:1], ""
 			}
 		}
 		if err := show(); err != nil {
@@ -625,12 +631,14 @@ func (s *Screen) pcDraw(c *canvas) {
 		s.pcOff(c)
 	case "ask":
 		s.ask(c)
+	case "words":
+		s.words(c)
 	default:
 		s.pcHome(c)
 	}
 	p := s.pc
 	p.focus = max(noPlace, min(p.focus, len(s.places)-1))
-	typing := s.at().page == "ask" && s.asked == "" && p.typed != ""
+	typing := (s.at().page == "ask" || s.at().page == "words") && s.asked == "" && s.typed != ""
 	if p.keys && !typing && len(s.places) > 0 && (p.focus > 0 || p.focus == 0 && len(s.way) == 1) { // the way back has its own sign
 		r := s.places[p.focus].rect
 		x0, y0, x1, y1 := max(12, r.x), max(12, r.y), min(c.w-12, r.x+r.w), min(c.h-12, r.y+r.h)

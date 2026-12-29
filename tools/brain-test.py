@@ -4,7 +4,7 @@ from seen import *
 bad = 0
 def want(ok, what, more=""):
     global bad; say(("ok   " if ok else "FAIL ") + what + ("" if ok else f": {str(more)[:900]}")); bad |= not ok
-kind = sys.argv[1]; c = Computer(kind, cpu="Nehalem", memory=2048); e = Seen(c, kind); plain, nice = lambda p: e.colours(p) <= 20, lambda p: e.colours(p) > 20
+kind = sys.argv[1]; c = Computer(kind, cpu="Nehalem", memory=2048); e = Seen(c, kind); f = Finger(c); plain, nice = lambda p: e.colours(p) <= 20, lambda p: e.colours(p) > 20
 before = sums(f"{c.d}/sata")
 def still(name, most, pause=5):                  # until the picture stays as it is. True when it does
     end, now = time.time() + most, e.shot(name)
@@ -15,7 +15,17 @@ def still(name, most, pause=5):                  # until the picture stays as it
 c.on("bare"); r = c.report(); p = e.until(nice, "asleep"); time.sleep(3); asleep = e.shot("asleep"); want(nice(asleep), "it shows the start screen, with an AI that sleeps")
 t = time.time(); e.keys("a"); time.sleep(3); p = e.shot("coming"); want(p[2] != asleep[2], "A brings it from the stick")
 awake = still("awake", 300); want(awake and awake[2] != asleep[2] and nice(awake), f"it is here after about {time.time() - t:.0f} s"); time.sleep(20)
-e.keys("a"); time.sleep(2); p = e.shot("ask"); want(p[2] != awake[2], "now A opens the page for questions"); e.keys("how much memory?"); time.sleep(1); typed = e.shot("typed"); e.keys("\n"); time.sleep(3); thinks = e.shot("thinks"); want(thinks[2] != typed[2], "it thinks")
+e.keys("a"); time.sleep(2); p = e.shot("ask"); want(p[2] != awake[2], "now A opens the page for questions"); 
+# The own words with a finger, see ../start/words.go. Two thumbs write, and a keyboard writes the same there
+W, H = p[:2]; tall = 2560 * H // W; high = min(200, (tall - 60 - 232 - 224 - 70) // 5); rows = ["1234567890", "qwertyuiop", "asdfghjkl'", "^zxcvbnm,<", "-.?    !!!"]
+def key(k): r, row = next((r, row) for r, row in enumerate(rows) if k in row); i = row.index(k) + (row.count(k) - 1) / 2; return (60 + (i + 0.5) * 244) / 2560, (tall - 60 - (5 - r) * high + high / 2) / tall
+f.tap(0.5, 377 / tall); time.sleep(2.5); empty = e.shot("words"); want(empty[2] != p[2], "a finger opens the keys for own words")
+for k in "how mu<uch ": f.tap(*key(k)); time.sleep(0.3)
+for i, k in enumerate("memory?"): f.qmp(f.send(*f.at(i % 2, *key(k))), *([f.send(f.mtt("end", 1 - i % 2))] if i else []))
+f.qmp(f.send(f.mtt("end", 0))); time.sleep(1.5); by = e.shot("by-finger"); want(by[2] != empty[2], "it writes")
+for _ in "how much memory?": e.keys("\b")
+time.sleep(1); want(e.shot("gone")[2] == empty[2], "the keyboard takes back every letter of it"); e.keys("how much memory?"); time.sleep(1.5); want(e.shot("typed")[2] == by[2], "and it had been the right ones")
+typed = e.shot("typed"); f.tap(*key("!")); time.sleep(3); thinks = e.shot("thinks"); want(thinks[2] != typed[2], "it thinks")
 t = time.time(); p = still("answer", 500, 7); want(p and p[2] != thinks[2], f"it has answered after about {time.time() - t:.0f} s"); want(sums(f"{c.d}/sata") == before, "no disk was changed")
 knows = re.findall(rb"the list of wishes already\? (\w+)", open(c.log, "rb").read()); want(knows == [b"true"], "it did not have to read the list of wishes", knows)
 

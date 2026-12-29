@@ -152,6 +152,25 @@ func TestPages(t *testing.T) {
 		"home-plug": func() *Screen { s := sample(false); s.plug = Plug{Ready: true, Card: "plug0"}; return s },
 		"log":       func() *Screen { s := sample(false); s.open(visit{page: "log"}); return s },
 		"ask":       func() *Screen { s := sample(false); s.open(visit{page: "ask"}); return s },
+		"words": func() *Screen {
+			s := sample(false)
+			s.open(visit{page: "ask"})
+			s.open(visit{page: "words"})
+			return s
+		},
+		"words-many": func() *Screen {
+			s := sample(false)
+			s.open(visit{page: "ask"})
+			s.open(visit{page: "words"})
+			s.typed, s.big = long[:300], true
+			return s
+		},
+		"ask-four": func() *Screen {
+			s := sample(false)
+			s.open(visit{page: "ask"})
+			s.conf.Agent.Questions, s.typed = append(s.conf.Agent.Questions, "Which lights are on?"), "Is the printer on"
+			return s
+		},
 		"thinking": func() *Screen {
 			s := sample(false)
 			s.open(visit{page: "ask"})
@@ -259,11 +278,42 @@ func TestFingers(t *testing.T) {
 		[3]int{evAbs, absX, 710}, [3]int{evSyn, 0, 0},
 		[3]int{evAbs, absSlot, 1}, [3]int{evAbs, absTracking, 8}, [3]int{evAbs, absX, 5}, [3]int{evSyn, 0, 0}, // a second finger
 		[3]int{evAbs, absSlot, 0}, [3]int{evAbs, absTracking, -1}, [3]int{evSyn, 0, 0}))
-	want := []finger{{"down", 700, 1200}, {"move", 710, 1200}, {"up", 710, 1200}}
+	want := []finger{{"down", 700, 1200, false}, {"move", 710, 1200, false}, {"up", 710, 1200, true}, {"down", 5, 0, true}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
+	got = f.read(events([3]int{evAbs, absSlot, 1}, [3]int{evAbs, absX, 9}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absTracking, -1}, [3]int{evSyn, 0, 0}, // it is followed now
+		[3]int{evAbs, absSlot, 11}, [3]int{evAbs, absTracking, 3}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absSlot, -1}, [3]int{evAbs, absX, 3}, [3]int{evSyn, 0, 0},
+		[3]int{evAbs, absSlot, 0}, [3]int{evAbs, absTracking, 9}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absSlot, 1}, [3]int{evAbs, absX, 700}, [3]int{evSyn, 0, 0}))
+	want = []finger{{"move", 9, 0, false}, {"up", 9, 0, false}, {"down", 710, 1200, false}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	// The kernel had to throw something away: nobody knows which fingers are there
+	asked := 0
+	f = &fingers{maxX: 1439, maxY: 2559, w: 1440, h: 2560, again: func() { asked++ }}
+	got = f.read(events([3]int{evAbs, absTracking, 7}, [3]int{evSyn, 0, 0}, [3]int{evSyn, synDropped, 0}, [3]int{evAbs, absTracking, 8}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absTracking, 9}, [3]int{evSyn, 0, 0}))
+	got = append(got, f.read(events([3]int{evAbs, absX, 5}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absTracking, -1}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absTracking, 9}, [3]int{evSyn, 0, 0}))...)
+	want = []finger{{"down", 0, 0, false}, {"lost", 0, 0, false}, {"down", 5, 0, false}}
+	if fmt.Sprint(got) != fmt.Sprint(want) || asked != 1 {
+		t.Errorf("got %v, want %v, asked %d", got, want, asked)
+	}
+	// A thumb rests somewhere, and another finger taps twice
+	f = &fingers{maxX: 1439, maxY: 2559, w: 1440, h: 2560}
+	one, two := [3]int{evAbs, absTracking, -1}, [3]int{evAbs, absTracking, 9}
+	for i, p := range f.read(events([3]int{evAbs, absTracking, 7}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absSlot, 1}, two, [3]int{evSyn, 0, 0}, one, [3]int{evSyn, 0, 0}, two, [3]int{evSyn, 0, 0}, one, [3]int{evSyn, 0, 0})) {
+		if p.two != (i > 0) {
+			t.Error(i, p)
+		}
+	}
 	var g gesture
+	if g.take("down", 100, 700); g.take("lost", 0, 0) != "let go" || g.take("up", 100, 700) != "" {
+		t.Error("lost")
+	}
+	g.take("down", 100, 700)
+	if g.off = true; g.take("move", 1000, 700) != "" || g.take("up", 1000, 700) != "" || g.take("down", 100, 700) != "press" || g.take("up", 100, 700) != "click" {
+		t.Error("off")
+	}
 	for _, c := range []struct {
 		dx, dy int
 		want   string
@@ -294,7 +344,7 @@ func TestWay(t *testing.T) {
 		x, y int
 		want string
 	}{{2000, 500, "group"}, {300, 400, "check"}, {100, 100, "group"}, {100, 100, "home"}, {2000, 900, "device"},
-		{100, 100, "home"}, {400, 800, "log"}, {100, 100, "home"}, {2000, 1250, "ask"}, {500, 400, "ask"}} {
+		{100, 100, "home"}, {400, 800, "log"}, {100, 100, "home"}, {2000, 1250, "ask"}, {500, 400, "words"}, {100, 100, "ask"}, {500, 600, "ask"}} {
 		click(step.x, step.y)
 		if s.at().page != step.want {
 			t.Fatalf("after %d, %d: %s, want %s", step.x, step.y, s.at().page, step.want)

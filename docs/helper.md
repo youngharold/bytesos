@@ -349,7 +349,7 @@ What the phone does on the cable is in one script, `helper/phone/gadget/helper`:
 ## The pages on the phone
 "Help a computer that runs" is a row on the start screen when the drive is there. "Be the helper" begins it. Then the pages follow: what to do at the computer; the six digits with yes and no; the thirteen looks with their states, all started by one tap; one look with what it says and the repairs that fit; what a repair would do, with "Yes, do it" and "No, leave it"; the work; the result with its way back; the report; goodbye.
 
-- **Yes is at a place where no other page has anything**, except the yes for the digits, and it does not count in its first second. A finger that touches one page and leaves the next one does nothing.
+- **Yes is at a place where no other page of the helper has anything**, except the yes for the digits, and it does not count in its first second. A finger that touches one page and leaves the next one does nothing.
 - **Yes comes only after the last page** of what a repair would do. Nothing in it is shortened: long lines go on below, and a script has numbers at its lines.
 - **Nobody gets many digits.** Each call counts, also one that breaks off at once. After eight the phone listens no more until a person taps "Again". While a computer is connected, nothing listens.
 - A repair that must not be left half done has no button to stop it. When the cable goes out in the middle, the page and the report say that the end is not known.

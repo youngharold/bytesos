@@ -184,6 +184,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		if err := p.show(c.pix); err != nil {
 			log.Fatal("screen: ", err)
 		}
+		s.drawnNow()
 		if d := time.Since(from); d > 300*time.Millisecond {
 			log.Printf("slow picture: %d ms to draw, %d ms to send", drawn.Sub(from).Milliseconds(), time.Since(drawn).Milliseconds())
 		}
@@ -226,14 +227,19 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 				}
 			}
 			what := g.take(t.kind, x, y)
+			if t.two && (!s.mayTwo() || what == "back") {
+				what, g.off = "let go", true
+			}
 			if skip {
 				continue
 			}
 			switch what {
 			case "press":
-				s.hold(x, y)
+				if s.held = (place{}); last.After(s.calm) {
+					s.hold(x, y)
+				}
 			case "let go":
-				s.pressed = nil
+				s.held, s.pressed = place{}, nil
 			case "back":
 				s.pressed = nil
 				s.back()
@@ -290,7 +296,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			show()
 		case <-time.After(wait):
 			if !s.resting && time.Since(last) >= rest && s.asking.IsZero() {
-				s.resting = true
+				s.resting, s.typed = true, ""
 				s.way = s.way[:1]
 			}
 			s.own = readOwn("/")

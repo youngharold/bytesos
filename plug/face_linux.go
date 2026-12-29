@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -271,8 +272,10 @@ func (f *face) belongs(l *line) bool {
 func (f *face) press(t touch) {
 	was, l := f.down, f.line
 	f.last, f.down = time.Now(), spot{}
-	// Of a page that is not on the screen yet, or only just, nobody can have meant a key
-	if f.belongs(l) && f.shown == f.board && time.Now().After(f.calm) {
+	// Of a page that is not on the screen yet, or only just, nobody can have meant a key. And
+	// two fingers write, but they do not press anything else
+	letters := slices.ContainsFunc(f.spots, func(s spot) bool { return s.name == "Space" })
+	if (letters || !t.Two) && f.belongs(l) && f.shown == f.board && time.Now().After(f.calm) {
 		at, points := turned(t, f.points, f.turn)
 		x, y := cell(at, points, f.room)
 		s, ok := hit(f.spots, x, y)
@@ -280,7 +283,7 @@ func (f *face) press(t touch) {
 		case !ok || !l.open:
 		case t.Kind == "down":
 			f.down = s
-		case t.Kind != "up" || s != was:
+		case t.Kind != "up" || s != was || t.Two && s.entry:
 		case s.entry:
 			if l.in = []rune(s.name); s.name != "0" { // that one forgets something, and no other page asks again
 				l.typed([]byte("\r"))

@@ -84,10 +84,10 @@ func TestComputerPages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, page := range []string{"home", "first", "meeting", "computer", "code", "off", "busy", "ask", "typing", "answer", "offer", "offers", "waits", "all"} {
+		for _, page := range []string{"home", "first", "meeting", "computer", "code", "off", "busy", "ask", "typing", "words", "answer", "offer", "offers", "waits", "all"} {
 			s := pcScreen(map[string]string{"first": "home", "meeting": "home", "busy": "off", "typing": "ask", "answer": "ask", "offer": "ask", "offers": "ask", "waits": "ask", "all": "home"}[page])
 			switch page {
-			case "home", "computer", "code", "off", "ask":
+			case "home", "computer", "code", "off", "ask", "words":
 				s = pcScreen(page)
 			case "first":
 				s.pc.look = Look{Name: "Dell Inc. OptiPlex 755", Safe: true}
@@ -107,7 +107,7 @@ func TestComputerPages(t *testing.T) {
 			case "busy":
 				s.pc.look.Doing = "Samsung HD161HJ"
 			case "typing":
-				s.pc.typed, s.pc.keys = strings.Repeat("Why is this computer so slow today ", 4), true
+				s.typed, s.pc.keys = strings.Repeat("Why is this computer so slow today ", 4), true
 			case "answer":
 				s.asked, s.answer, s.by = "How much memory does it have?", strings.Repeat("This computer has 3.8 GB of memory. ", 12), "this computer"
 			}
@@ -509,8 +509,8 @@ func TestEnterIsNoYes(t *testing.T) {
 	}
 	offer("files")
 	press(time.Second, "n", "o", "w")
-	if none("typing on"); s.pc.typed != "now" || s.asked != "" || len(s.pc.offers) != 0 {
-		t.Errorf("a letter begins a new question: %q %q", s.pc.typed, s.asked)
+	if none("typing on"); s.typed != "now" || s.asked != "" || len(s.pc.offers) != 0 {
+		t.Errorf("a letter begins a new question: %q %q", s.typed, s.asked)
 	}
 	if press(5*time.Second, "enter"); s.asked != "now" || len(s.question) != 1 {
 		t.Error("and Enter asks it")
@@ -590,7 +590,7 @@ func TestEnterIsNoYes(t *testing.T) {
 	}
 	s.pc.keys = true
 	with := frame()
-	if s.pc.typed = "half a ques"; frame() != with {
+	if s.typed = "half a ques"; frame() != with {
 		t.Error("the frame is gone")
 	}
 	offer("off")

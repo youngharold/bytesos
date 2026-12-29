@@ -34,3 +34,22 @@ class Seen:
     def ended(self, most=20):
         try: self.c.q.wait(most); return True
         except subprocess.TimeoutExpired: return False
+
+class Finger:                                    # on the screen of a computer that has not been switched on yet
+    def __init__(self, c):
+        self.c = c; c.extra = ["-device", "virtio-multitouch-pci", "-qmp", f"unix:{c.d}/qmp,server,nowait"]
+    def qmp(self, *all):
+        u = socket.socket(socket.AF_UNIX); u.connect(f"{self.c.d}/qmp"); f = u.makefile("rw")
+        f.readline()
+        for x in ({"execute": "qmp_capabilities"}, *all):
+            f.write(json.dumps(x) + "\n"); f.flush()
+            while True:
+                a = json.loads(f.readline())
+                if "event" not in a: break
+            assert "error" not in a, a
+            time.sleep(0.15)
+        u.close()
+    def mtt(self, kind, slot, axis="x", value=0): return {"type": "mtt", "data": {"type": kind, "slot": slot, "tracking-id": -1 if kind == "end" else slot + 5, "axis": axis, "value": value}}
+    def send(self, *ev): return {"execute": "input-send-event", "arguments": {"events": list(ev)}}
+    def at(self, slot, x, y): return (self.mtt("begin", slot), self.mtt("data", slot, "x", int(x * 32767)), self.mtt("data", slot, "y", int(y * 32767)))
+    def tap(self, x, y): self.qmp(self.send(*self.at(0, x, y)), self.send(self.mtt("end", 0)))

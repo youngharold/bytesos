@@ -296,4 +296,41 @@ func TestAnswerByFinger(t *testing.T) {
 		t.Error("no keys for it")
 	}
 	end()
+	// Two thumbs write. Without the board they press nothing
+	l, end = show(sheet("What do you call it?", "Type a name and press Enter. Esc goes back."))
+	tap("Keys")
+	f.calm = time.Time{}
+	a, b := at("a"), at("b")
+	do("down", a)
+	for _, t := range []touch{{Kind: "up", X: a.X, Y: a.Y, Two: true}, {Kind: "down", X: b.X, Y: b.Y, Two: true}, {Kind: "up", X: b.X, Y: b.Y}} {
+		f.touch(t)
+	}
+	drawn()
+	if string(l.in) != "ab" {
+		t.Errorf("two thumbs: %q", string(l.in))
+	}
+	tap("Hide")
+	f.calm = time.Time{}
+	x = at("Esc")
+	do("down", x)
+	f.touch(touch{Kind: "up", X: x.X, Y: x.Y, Two: true})
+	if s := said(l); s != "nothing" {
+		t.Errorf("two fingers: %q", s)
+	}
+	drawn()
+	end()
+	// The board of the question before is no reason to press Enter here
+	l, end = show(sheet("What do you call it?", "Type a name and press Enter. Esc goes back."))
+	tap("Keys")
+	end()
+	l, end = show(sheet("Something", "Press Enter to go on."))
+	f.calm = time.Time{}
+	x = at("Enter")
+	do("down", x)
+	f.touch(touch{Kind: "up", X: x.X, Y: x.Y, Two: true})
+	if s := said(l); s != "nothing" || f.board == noBoard {
+		t.Errorf("two fingers on a page without a board: %q %v", s, f.board)
+	}
+	drawn()
+	end()
 }

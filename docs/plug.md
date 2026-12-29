@@ -273,7 +273,7 @@ Write `out/plug.img` onto a stick as it is, with no name in it. The old computer
 | `S` | **It asks the stronger AI,** after it has shown you all of what would be sent. |
 | `H` | **It lets a home in.** For ten minutes it answers whoever types `reach new` in the same network. Both sides show six digits, and both have to say yes. |
 
-**With a finger** you choose the same things on the start screen. Under each question there are keys on the screen, and a tap on a line of a list chooses it. The word `erase` has to be typed with a finger, too. A key counts when the finger leaves it, so you can still slide away, and the second of two quick taps does nothing on the page that follows.
+**With a finger** you choose the same things on the start screen. Under each question there are keys on the screen, and a tap on a line of a list chooses it. The word `erase` has to be typed with a finger, too. A key counts when the finger leaves it, or when the next one lands on the keys. So two thumbs can write, you can still slide away, and the second of two quick taps does nothing on the page that follows.
 
 The order is up to you. A computer without a home is nobody's: no door is open, and nobody on the network hears from it.
 
