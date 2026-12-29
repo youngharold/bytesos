@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,6 +142,40 @@ func TestHeardUnderAFinger(t *testing.T) {
 	s.release(x, y)
 	if s.asked != "old words something nobody has read" {
 		t.Errorf("and later it does not ask: %q", s.asked)
+	}
+}
+
+// A finger on Stop when it ends by itself must not switch the microphone on again.
+func TestStopAtTheEnd(t *testing.T) {
+	c, err := newCanvas(1440, 2560, topLeft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, h := range map[string]heard{"nobody spoke": {over: true}, "no sound": {over: true, err: errors.New("x")}} {
+		s := earsOf(t, "sleep 5")
+		s.ears = &hearing{stop: func() {}}
+		s.draw(c)
+		var stop rect
+		for _, p := range s.places {
+			if p.y < 230 && p.x > 1440/2 {
+				stop = p.rect
+			}
+		}
+		x, y := stop.x+stop.w/2, stop.y+stop.h/2
+		s.hold(x, y)
+		if s.pressed == nil {
+			t.Fatal("this is not the sign")
+		}
+		s.hears(h)
+		s.draw(c)
+		s.release(x, y)
+		if s.ears != nil {
+			s.quiet()
+			t.Error(name, ": it listens again")
+		}
+		if !time.Now().Before(s.calm) {
+			t.Error(name, ": a tap right after it would count")
+		}
 	}
 }
 

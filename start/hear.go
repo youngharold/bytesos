@@ -136,6 +136,10 @@ func (s *Screen) hears(h heard) {
 		return
 	}
 	s.ears = nil
+	// A finger that is down, or comes down right now, means the page of before: it must
+	// not send words that nobody has read, and not switch the microphone on again
+	s.held, s.pressed = place{}, nil
+	s.calm = time.Now().Add(700 * time.Millisecond)
 	var ended *exec.ExitError
 	switch {
 	case h.text != "":
@@ -152,10 +156,6 @@ func (s *Screen) hears(h heard) {
 			text = text[:len(text)-1]
 		}
 		s.typed, s.big = string(text), false
-		// A finger that is down, or comes down right now, means the page of before:
-		// it must not send words that nobody has read
-		s.held, s.pressed = place{}, nil
-		s.calm = time.Now().Add(700 * time.Millisecond)
 	case h.err == nil || errors.As(h.err, &ended) && ended.ExitCode() == nobodySpoke:
 		s.deaf = noSpeech
 	default:
