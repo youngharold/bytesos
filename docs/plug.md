@@ -135,10 +135,10 @@ Home can ask for the same: `out/reach windows`. The small AI on the computer kno
 - **Whatever lies on the disk is a stranger.** So the first program does not read it. A helper does, that belongs to nobody, sees no files, no network and no other program, gets this one part of the disk, and has limits for memory and time. If a damaged disk makes it fall over, the computer goes on.
 - **Damage does not stop it.** What can still be read is told, and what cannot is named. A disk that hardly answers is given up after two minutes, with the advice to save the files first.
 - **Nothing about people.** It opens no documents and no folder of a user, and reads neither names nor passwords. The names of the programs that start for everybody are in the text, so read them before you send it.
-- **What it cannot do:** look into a disk that BitLocker has encrypted (it says so), read the logs of Windows XP, see what only one user has chosen to start, or see changes that Windows had not yet written to the registry itself when it stopped. It can repair [two things](#two-repairs) so far.
+- **What it cannot do:** look into a disk that BitLocker has encrypted (it says so), read the logs of Windows XP, see what only one user has chosen to start, or see changes that Windows had not yet written to the registry itself when it stopped. It can repair [three things](#three-repairs) so far.
 
-### Two repairs
-Both come after the pages of the check, and only when they are needed. Each says first what it would write and where, and does it when somebody at the computer types the word `repair`. Nobody can do it from afar.
+### Three repairs
+They come after the pages of the check, and only when they are needed. Each says first what it would write and where, and does it when somebody at the computer types the word `repair`. Nobody can do it from afar.
 
 **The first sector is gone.** A disk says "You need to format the disk before you can use it", or Windows does not start any more, and all the files are still there. Often only the very first sector of that part of the disk is gone. Windows cannot open it without that one, but keeps a copy at the very end.
 
@@ -162,7 +162,18 @@ BytesOS can put it back:
 
 `tools/setup-test.sh new list` does it on a virtual computer, which then starts the file of Windows by itself.
 
-**No real Windows has been repaired yet.** Next come asking Windows to check its own disk at the next start, and start files that are gone.
+**The file system has errors.** Files or folders cannot be opened any more, and Windows writes down that its file system is damaged. Nobody can mend that better than Windows itself, and it does so before it starts, when it finds a certain mark on the disk. BytesOS can set this mark when a folder is damaged, or when the log says that this very disk had errors and not that it is well since then:
+
+- **One bit is written,** and the same one in the copy that Windows keeps of that place. Nothing else is changed.
+- **Two look at the place.** The helper finds it. The first program writes only when all that lies around it is what belongs there.
+- **Not while any Windows on that computer sleeps.** When it was not shut down completely, it remembers all disks as they were, and a change from outside would do harm. When BytesOS cannot look into a part or a whole disk, because it is encrypted, damaged or of a kind that it does not know, nobody knows whether one sleeps there. Then the mark is not offered either.
+- **Not on a dying disk,** because such a check reads and writes a lot. A disk that has lost places and does not tell how well it is counts as one.
+- **Windows has to get that far.** It checks early in its start. When it does not even come to that, nothing is checked.
+- **Save the files first.** Windows may remove what it cannot mend, and it can take hours.
+
+`tools/setup-test.sh old mark` does it on a virtual computer and compares every byte of the disk. `tools/windows-test.sh awake` asks the driver of the kernel, which we have not written: it sees the mark, too.
+
+**No real Windows has been repaired yet.** Next come start files that are gone.
 
 ### Saving the files first
 When a disk is dying, or before you erase one, get what people have on it. There are two ways, and both need no Windows that starts.

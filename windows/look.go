@@ -23,7 +23,11 @@ type Report struct {
 	Size      int64     `json:"size"`
 	Free      int64     `json:"free"`               // -1: nobody knows
 	Asleep    bool      `json:"asleep,omitempty"`   // it was not switched off but put to sleep
+	Unsure    bool      `json:"unsure,omitempty"`   // nobody could find out whether it is asleep
 	Check     bool      `json:"check,omitempty"`    // it wants to check its disk
+	Errors    bool      `json:"errors,omitempty"`   // its own file system had some, and it has not said since then that all is well
+	Frail     bool      `json:"frail,omitempty"`    // places on a disk could not be read
+	Torn      bool      `json:"torn,omitempty"`     // the description of a folder is damaged
 	Headless  bool      `json:"headless,omitempty"` // the first sector is gone, so it cannot start
 	Behind    bool      `json:"behind,omitempty"`   // the newest changes to its settings are not in here
 	Newest    time.Time `json:"newest,omitzero"`    // the last entry in its log
@@ -32,6 +36,8 @@ type Report struct {
 	Troubles  []Trouble `json:"troubles,omitempty"`
 	Starts    []string  `json:"starts,omitempty"` // programs that start by themselves for everybody
 	Unread    []string  `json:"unread,omitempty"` // what could not be read, and why
+
+	drive string // the letter that it gives to its own disk, such as C:
 }
 
 // Crash is a blue screen
@@ -50,23 +56,27 @@ type Trouble struct {
 	Last  time.Time `json:"last"`
 }
 
+// NeedsCheck says whether this Windows has a reason to check its disk and has not noted that
+// it will. While it sleeps, it remembers the disk as it was, so nobody may change anything there.
+func (r Report) NeedsCheck() bool {
+	if r.Check || r.Asleep || r.Unsure || r.Headless || len(r.Troubles) > 0 && r.Troubles[0].Rank == dying {
+		return false
+	}
+	return r.Torn || r.Errors
+}
+
 const (
 	month   = 30 * 24 * time.Hour
 	forLog  = 40 * time.Second // a log can be long, and somebody can have made it longer
 	dying   = 0                // the rank of a disk that knows that it will fail
+	frail   = 2                // up to this one a disk has lost something
 	ofDisks = 5                // and up to this one it is about a disk
+	ofFiles = 6                // the file system itself
 )
 
 // Look reads what is worth knowing
 func Look(d *Disk) (r Report, err error) {
 	defer sound(&err)
-	folder, err := d.Find("Windows/System32/config")
-	if err != nil {
-		return r, err
-	} else if !folder.Folder {
-		return r, ErrMissing
-	}
-	r.Headless = d.spared
 	// Each part for itself: one that makes no sense does not take the others with it
 	part := func(what string, do func() error) {
 		err := func() (err error) {
@@ -77,6 +87,20 @@ func Look(d *Disk) (r Report, err error) {
 			r.Unread = append(r.Unread, what+" ("+err.Error()+")")
 		}
 	}
+	// First of all, because an old Windows can lie in another folder and sleep all the same
+	r.Unsure = true
+	part("whether it sleeps", func() (err error) {
+		r.Asleep, err = d.asleep()
+		r.Unsure = err != nil && !errors.Is(err, ErrMissing)
+		return
+	})
+	folder, err := d.Find("Windows/System32/config")
+	if err != nil {
+		return r, err
+	} else if !folder.Folder {
+		return r, ErrMissing
+	}
+	r.Headless = d.spared
 	r.Size, r.Free = d.Size, -1
 	part("how much is free", func() error {
 		n, err := d.Free()
@@ -86,13 +110,13 @@ func Look(d *Disk) (r Report, err error) {
 		return err
 	})
 	part("whether it wants to check its disk", func() (err error) { r.Check, err = d.Check(); return })
-	part("whether it sleeps", func() (err error) { r.Asleep, err = d.asleep(); return })
 	part("which one it is", func() error { return r.software(d) })
 	part("its log", func() error { return r.log(d) })
 	part("its records of blue screens", func() error { return r.dumps(d) })
-	if len(d.hurt) > 0 {
+	if r.Torn = len(d.hurt) > 0; r.Torn {
 		r.Unread = append(r.Unread, "all of its folders, because some are damaged")
 	}
+	r.Frail = d.blind || slices.ContainsFunc(r.Troubles, func(t Trouble) bool { return t.Rank <= frail })
 	slices.SortFunc(r.Crashes, func(a, b Crash) int { return b.When.Compare(a.When) })
 	r.Stops = len(r.Crashes)
 	r.Crashes = r.Crashes[:min(len(r.Crashes), 10)]
@@ -103,7 +127,8 @@ func Look(d *Disk) (r Report, err error) {
 }
 
 // asleep: at its end Windows keeps its memory in this file, and goes on from there.
-// Newer ones do half of that each time somebody chooses to switch off.
+// Newer ones do half of that each time somebody chooses to switch off. When it has come
+// back, the file begins with another word or is empty.
 func (d *Disk) asleep() (bool, error) {
 	s, err := d.Content("hiberfil.sys")
 	if err != nil {
@@ -113,7 +138,13 @@ func (d *Disk) asleep() (bool, error) {
 	if n, err := s.ReadAt(b, 0); n < len(b) && err != io.EOF {
 		return false, err
 	}
-	return strings.EqualFold(string(b), "hibr"), nil
+	switch strings.ToLower(string(b)) {
+	case "hibr", "rstr": // the second one: it wanted to come back and did not get there
+		return true, nil
+	case "wake", "\x00\x00\x00\x00":
+		return false, nil
+	}
+	return false, errors.New("its file for that begins with something that I do not know")
 }
 
 func (d *Disk) hive(name string) (*Hive, error) {
@@ -173,6 +204,9 @@ func (r *Report) software(d *Disk) error {
 	k, err := h.Key(`Microsoft\Windows NT\CurrentVersion`)
 	if err != nil {
 		return err
+	}
+	if root := k.Text("SystemRoot"); len(root) > 2 && root[1] == ':' {
+		r.drive = root[:2]
 	}
 	r.Name = strings.TrimPrefix(plain(k.Text("ProductName"), 60), "Microsoft ")
 	r.Build = plain(cmp.Or(k.Text("CurrentBuildNumber"), k.Text("CurrentBuild")), 20)
@@ -251,7 +285,7 @@ var troubles = []struct {
 	{[]string{"disk"}, []int{11, 51}, 3, "a disk or its cable made errors"},
 	{[]string{"storahci", "stornvme", "iaStor", "iaStorA", "iaStorAC", "iaStorAV", "iaStorAVC", "iaStorV", "iaStorVD", "nvstor", "nvstor64", "amdsata", "amd_sata", "atapi", "msahci", "LSI_SAS"}, []int{129}, 4, "a disk did not answer any more and was started again"},
 	{[]string{"disk"}, []int{153}, 5, "a disk had to be asked again"},
-	{[]string{"Ntfs"}, []int{55, 98}, 6, "the file system had errors"},
+	{[]string{"Ntfs"}, []int{55, 98}, ofFiles, "the file system had errors"},
 	{[]string{"WHEA-Logger"}, []int{1, 17, 18, 19, 20, 46, 47}, 7, "the hardware reported an error"},
 	{[]string{"EventLog"}, []int{6008}, 8, "it went off without being switched off"},
 	{[]string{"Display"}, []int{4101}, 9, "the graphics driver stopped and came back"},
@@ -280,42 +314,82 @@ func (r *Report) log(d *Disk) error {
 }
 
 func (r *Report) entries(log io.ReaderAt, size int64) error {
-	type found struct {
-		kind int
-		when time.Time
+	n := notes{r: r, last: -1, well: -1}
+	broken, err := Events(log, size, time.Now().Add(forLog), n.hear)
+	n.sum()
+	slices.SortFunc(r.Troubles, func(a, b Trouble) int { return a.Rank - b.Rank })
+	if errors.Is(err, errEndless) {
+		return errors.New("only a part of it, there is too much in it")
+	} else if err != nil {
+		return fmt.Errorf("only a part of it, then: %w", err)
 	}
-	var all []found
-	last := int64(-1)
-	broken, err := Events(log, size, time.Now().Add(forLog), func(e Event) {
-		if e.No > last { // the clock may have been wrong once, but the numbers go on
-			last, r.Newest = e.No, e.When
+	if broken > 0 {
+		return fmt.Errorf("%d pieces of it are damaged", broken)
+	}
+	return nil
+}
+
+// notes is what stays in mind of a log while it is read
+type notes struct {
+	r    *Report
+	all  []found
+	last int64 // the newest entry
+	well int64 // and the newest one that says that the file system of this Windows is well
+}
+
+type found struct {
+	kind int
+	when time.Time
+	no   int64
+	own  bool // it names the drive of this Windows
+}
+
+func (n *notes) hear(e Event) {
+	r := n.r
+	if e.No > n.last { // the clock may have been wrong once, but the numbers go on
+		n.last, r.Newest = e.No, e.When
+	}
+	source := strings.TrimPrefix(e.Source, "Microsoft-Windows-")
+	if (source == "WER-SystemErrorReporting" || source == "BugCheck") && e.ID == 1001 {
+		if code, ok := bugCheck(e); ok {
+			r.crash(e.When, code, byReport)
 		}
-		source := strings.TrimPrefix(e.Source, "Microsoft-Windows-")
-		if (source == "WER-SystemErrorReporting" || source == "BugCheck") && e.ID == 1001 {
-			if code, ok := bugCheck(e); ok {
-				r.crash(e.When, code, byReport)
-			}
-			return
-		} else if source == "Kernel-Power" && e.ID == 41 {
-			if code, err := strconv.ParseInt(e.Get("BugcheckCode"), 0, 64); err == nil && code != 0 {
-				r.crash(e.When, code, byPower)
-			}
-			return
+		return
+	} else if source == "Kernel-Power" && e.ID == 41 {
+		if code, err := strconv.ParseInt(e.Get("BugcheckCode"), 0, 64); err == nil && code != 0 {
+			r.crash(e.When, code, byPower)
 		}
-		for i, t := range troubles {
-			if !slices.Contains(t.ids, e.ID) || !slices.ContainsFunc(t.source, func(s string) bool { return strings.EqualFold(s, source) }) || len(all) >= 100000 {
-				continue
-			}
-			if e.ID == 98 { // mostly it only says that all is well
-				if n, err := strconv.ParseInt(e.Get("CorruptionActionState"), 0, 64); err != nil || n == 0 {
-					return
-				}
-			}
-			all = append(all, found{i, e.When})
-			return
-		}
+		return
+	}
+	// The log tells about every drive that was ever plugged in
+	own := r.drive != "" && slices.ContainsFunc(e.Data, func(f Field) bool {
+		return (f.Name == "" || f.Name == "DriveName") && strings.EqualFold(strings.TrimRight(f.Text, `\`), r.drive)
 	})
-	for _, f := range all {
+	for i, t := range troubles {
+		if !slices.Contains(t.ids, e.ID) || !slices.ContainsFunc(t.source, func(s string) bool { return strings.EqualFold(s, source) }) {
+			continue
+		}
+		if e.ID == 98 { // mostly it only says that all is well
+			if does, err := strconv.ParseInt(e.Get("CorruptionActionState"), 0, 64); err != nil {
+				return
+			} else if does == 0 {
+				if own {
+					n.well = max(n.well, e.No)
+				}
+				return
+			}
+		}
+		if len(n.all) < 100000 {
+			n.all = append(n.all, found{i, e.When, e.No, own})
+		}
+		return
+	}
+}
+
+// sum puts the last thirty days into the report
+func (n *notes) sum() {
+	r := n.r
+	for _, f := range n.all {
 		if age := r.Newest.Sub(f.when); age > month || age < -24*time.Hour {
 			continue
 		}
@@ -328,17 +402,8 @@ func (r *Report) entries(log io.ReaderAt, size int64) error {
 		if o.Times++; f.when.After(o.Last) {
 			o.Last = f.when
 		}
+		r.Errors = r.Errors || t.rank == ofFiles && f.own && f.no > n.well
 	}
-	slices.SortFunc(r.Troubles, func(a, b Trouble) int { return a.Rank - b.Rank })
-	if errors.Is(err, errEndless) {
-		return errors.New("only a part of it, there is too much in it")
-	} else if err != nil {
-		return fmt.Errorf("only a part of it, then: %w", err)
-	}
-	if broken > 0 {
-		return fmt.Errorf("%d pieces of it are damaged", broken)
-	}
-	return nil
 }
 
 // bugCheck finds the number in words like "0x0000009f (0x03, 0x08, ...)"

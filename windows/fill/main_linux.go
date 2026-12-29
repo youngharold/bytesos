@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io/fs"
 	"math/rand"
@@ -38,6 +39,22 @@ func main() {
 		if _, _, e := syscall.Syscall(313, f.Fd(), uintptr(unsafe.Pointer(&none[0])), 0); e != 0 { // finit_module
 			must(fmt.Errorf("%s: %w", m, e))
 		}
+	}
+	if os.Getenv("marked") != "" { // the driver must see the mark that ours has set, and then it writes nothing
+		if err := syscall.Mount("/dev/vda", "/d", "ntfs3", 0, ""); err == nil {
+			must(errors.New("the driver does not see the mark"))
+		}
+		b := make([]byte, 1<<20)
+		n, err := syscall.Klogctl(3, b)
+		must(err)
+		if !strings.Contains(string(b[:n]), "volume is dirty") {
+			must(errors.New("the driver has another reason"))
+		}
+		must(syscall.Mount("/dev/vda", "/d", "ntfs3", syscall.MS_RDONLY, ""))
+		_, err = os.ReadFile("/d/Windows/System32/config/SOFTWARE")
+		must(err)
+		fmt.Println("ok   the driver of the kernel sees the mark too, and reads the files")
+		end()
 	}
 	must(syscall.Mount("/dev/vda", "/d", "ntfs3", 0, ""))
 	fmt.Println("STEP mounted")

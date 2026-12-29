@@ -2,6 +2,7 @@ package windows
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -116,7 +117,7 @@ func software() folder {
 	return folder{name: "ROOT", keys: []folder{many, {name: "Microsoft", keys: []folder{
 		{name: "Windows", keys: []folder{{name: "CurrentVersion", keys: []folder{{name: "Run", values: []Value{words("Updater", `C:\x.exe`), words("Tray\x07\x1b[2J", "y"), words("Old Helper", "z"), words(`C:\Users\Ann\x.exe`, "z")}},
 			{name: "Explorer", keys: []folder{{name: "StartupApproved", keys: []folder{{name: "Run", values: []Value{{"Updater", 3, []byte{2, 0, 0, 0}}, {"Old Helper", 3, []byte{3, 0, 0, 0}}}}}}}}}}}},
-		{name: "Windows NT", keys: []folder{{name: "CurrentVersion", values: []Value{words("ProductName", "Windows 10 Pro"), words("EditionID", "Professional"), words("CurrentBuildNumber", "22631"), words("DisplayVersion", "23H2"),
+		{name: "Windows NT", keys: []folder{{name: "CurrentVersion", values: []Value{words("SystemRoot", `C:\Windows`), words("ProductName", "Windows 10 Pro"), words("EditionID", "Professional"), words("CurrentBuildNumber", "22631"), words("DisplayVersion", "23H2"),
 			number32("UBR", 4602), number32("InstallDate", 1700000000), {"Large", 3, bytes.Repeat([]byte("0123456789"), 5000)}, {"Eight", 11, le.AppendUint64(nil, 1<<40)}}}}},
 	}}}}
 }
@@ -354,6 +355,10 @@ func ill() map[string][]byte {
 	} {
 		all[name] = []byte(s)
 	}
+	if os.Getenv("AWAKE") != "" { // it was switched off as it should be, and its file system has errors
+		all["hiberfil.sys"] = make([]byte, 4096)
+		all["Windows/System32/winevt/Logs/System.evtx"] = logFile(append(log, entry{day.Add(17 * time.Hour), "Ntfs", 55, []string{"", "C:"}})...)
+	}
 	return all
 }
 
@@ -415,6 +420,94 @@ func TestIll(t *testing.T) {
 	r, err = look()
 	if all := strings.Join(r.Words(time.Now()), "\n"); err != nil || r.Free != -1 || len(r.Unread) != 1 || r.Stops != 2 || strings.Contains(all, "free.") || !strings.Contains(all, "how much is free") {
 		t.Error("one damaged record:", err, all)
+	}
+
+	// How the file for its sleep begins says whether it sleeps
+	sleep := bytes.Index(b, append([]byte("HIBR"), make([]byte, 500)...))
+	if sleep < 0 {
+		t.Fatal("it does not sleep")
+	}
+	for word, is := range map[string][2]bool{"hibr": {true}, "RSTR": {true}, "wake": {}, "WAKE": {}, "\x00\x00\x00\x00": {}, "what": {false, true}} {
+		copy(b[sleep:], word)
+		if r, err := look(); err != nil || r.Asleep != is[0] || r.Unsure != is[1] {
+			t.Errorf("%q: %v %v %v", word, r.Asleep, r.Unsure, err)
+		}
+	}
+	// That file can be in the damaged part of the topmost folder
+	d, err = Open(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.List(""); err != nil || len(d.seen[5]) < 2 {
+		t.Fatal(d.seen, err)
+	}
+	d.seen[5] = slices.DeleteFunc(d.seen[5], func(e Entry) bool { return strings.EqualFold(e.Name, "hiberfil.sys") })
+	if r, err := Look(d); err != nil || r.Asleep || r.Unsure || r.Torn {
+		t.Error("without such a file it cannot sleep:", r, err)
+	}
+	if d, err = Open(bytes.NewReader(b), int64(len(b))); err != nil { // one that lives in another folder
+		t.Fatal(err)
+	}
+	if _, err = d.List(""); err != nil {
+		t.Fatal(err)
+	}
+	copy(b[sleep:], "hibr")
+	at := slices.IndexFunc(d.seen[5], func(e Entry) bool { return e.Name == "Windows" })
+	whole := slices.Clone(d.seen[5])
+	d.seen[5] = slices.Delete(d.seen[5], at, at+1)
+	if r, err := Look(d); !errors.Is(err, ErrMissing) || !r.Asleep || r.Unsure {
+		t.Error("it sleeps in another folder:", r, err)
+	}
+	d.seen[5] = slices.DeleteFunc(whole, func(e Entry) bool { return strings.EqualFold(e.Name, "hiberfil.sys") })
+	d.hurt[5] = true
+	if r, err := Look(d); err != nil || !r.Torn || !r.Unsure || r.NeedsCheck() {
+		t.Error("nobody knows whether it sleeps:", r, err)
+	}
+}
+
+// Only errors of its own disk are a reason to check it, and only as long as nobody has
+func TestOwnErrors(t *testing.T) {
+	day := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	about := func(id int, drive, does string) Event {
+		return Event{Source: "Microsoft-Windows-Ntfs", ID: id, Data: []Field{{"DriveName", drive}, {"DeviceName", `\Device\HarddiskVolume3`}, {"CorruptionActionState", does}}}
+	}
+	old := func(drive string) Event { // as Windows 7 says it
+		return Event{Source: "Ntfs", ID: 55, Data: []Field{{"", ""}, {"", drive}}}
+	}
+	some, wrong, well, scan := Event{Source: "Somebody"}, about(55, "C:", ""), about(98, "C:", "0"), about(98, "C:", "1")
+	for _, c := range []struct {
+		what  string
+		drive string
+		log   []Event
+		times int
+		want  bool
+	}{
+		{"its own", "C:", []Event{wrong}, 1, true}, {"with other letters", "c:", []Event{wrong, some}, 1, true}, {"of Windows 7", "C:", []Event{old("C:")}, 1, true},
+		{"a USB drive", "C:", []Event{about(55, "E:", ""), old("E:")}, 2, false}, {"a shadow copy", "C:", []Event{about(55, `\\?\Volume{1}`, "")}, 1, false},
+		{"nobody knows its letter", "", []Event{wrong, old("")}, 2, false}, {"it wants a scan", "C:", []Event{well, scan}, 1, true},
+		{"it is well since then", "C:", []Event{wrong, some, well}, 1, false}, {"it was well before", "C:", []Event{well, wrong}, 1, true},
+		{"another one is well", "C:", []Event{wrong, about(98, "D:", "0")}, 1, true}, {"always well", "C:", []Event{well, well}, 0, false},
+	} {
+		for _, turned := range []bool{false, true} { // the pieces of a log are in no order
+			r := Report{drive: c.drive}
+			n := notes{r: &r, last: -1, well: -1}
+			for i := range c.log {
+				if turned {
+					i = len(c.log) - 1 - i
+				}
+				e := c.log[i]
+				e.No, e.When = int64(i+1), day.Add(time.Duration(i)*time.Hour)
+				n.hear(e)
+			}
+			n.sum()
+			times := 0
+			for _, o := range r.Troubles {
+				times += o.Times
+			}
+			if r.Errors != c.want || r.NeedsCheck() != c.want || times != c.times {
+				t.Errorf("%s: %v, %+v", c.what, turned, r)
+			}
+		}
 	}
 }
 

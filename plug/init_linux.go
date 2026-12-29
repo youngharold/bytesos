@@ -691,6 +691,7 @@ type hardware struct {
 	noted     atomic.Pointer[time.Duration] // and what is written down about it
 	noting    atomic.Bool                   // it is being written down
 	broken    atomic.Pointer[[]string]      // parts without their first sector, see mend.go
+	ill       atomic.Pointer[[]ailing]      // and each Windows that should check its disk
 	made      atomic.Pointer[string]        // of the one that was made since this computer started
 	shelved   atomic.Pointer[string]        // of the one whose disk can keep jobs
 	job       sync.Mutex                    // one disk at a time gets BytesOS, and none while its files are being saved

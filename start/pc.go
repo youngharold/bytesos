@@ -274,10 +274,13 @@ func (s *Screen) stroke(k string) {
 	quick := s.now.Sub(p.last) < 700*time.Millisecond
 	p.last = s.now
 	if s.now.Before(p.deaf) {
-		if letter := utf8.RuneCountInString(k) == 1; letter && page == "ask" && !typing { // somebody still writes, so nothing is chosen
-			p.focus, p.deaf = noPlace, s.now.Add(time.Second)
-		} else if letter {
-			p.deaf = s.now.Add(time.Second)
+		if utf8.RuneCountInString(k) == 1 { // somebody still writes
+			if t := s.now.Add(time.Second); t.After(p.deaf) {
+				p.deaf = t
+			}
+			if page == "ask" && !typing {
+				p.focus = noPlace
+			}
 		}
 		return
 	}

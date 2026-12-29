@@ -145,6 +145,20 @@ func TestPlacesOf(t *testing.T) {
 	if !slices.Equal(got.other, []string{"Part sda3 of a disk, 943 MB (FAT)", "Part sdb5 of a disk, 734 MB"}) {
 		t.Errorf("%q", got.other)
 	}
+	for _, c := range []struct { // where a Windows can be that nobody finds
+		what string
+		part portion
+		want bool
+	}{
+		{"nothing special", portion{401, 9000, "07", "NTFS"}, false}, {"a small FAT", portion{401, 900, "0c", "FAT"}, false}, {"never used", portion{401, 9000, "07", ""}, false},
+		{"for repairs", portion{401, 9000, "27", "junk"}, false}, {"a large FAT", portion{401, 9000, "0c", "FAT"}, true}, {"an unknown kind", portion{401, 9000, "07", "junk"}, true},
+	} {
+		p := pretended{t, t.TempDir(), t.TempDir()}
+		p.disk("sda", false, 500000, 512, false, portion{1, 400, "07", "NTFS"}, c.part)
+		if got := placesOf(p.sys, p.dev); got.strange != c.want {
+			t.Errorf("%s: %+v", c.what, got)
+		}
+	}
 }
 
 // Whatever a table says, reading it ends well

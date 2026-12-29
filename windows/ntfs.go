@@ -71,6 +71,7 @@ type Disk struct {
 	mft     *Stream // the list of all files
 	seen    map[int64][]Entry
 	hurt    map[int64]bool // folders of which a part is damaged
+	blind   bool           // and a part of one could not even be read
 	spared  bool           // its first sector is gone, and the spare one has served
 }
 
@@ -581,7 +582,7 @@ func (d *Disk) names(ref int64) (names []Entry, err error) {
 	sign, bad := make([]byte, 1), 0
 	for i := int64(0); (i+1)*int64(block) <= rest.Size; i++ {
 		if n, err := used.ReadAt(sign, i/8); err != nil && err != io.EOF { // nobody knows whether this one counts
-			d.hurt[ref] = true
+			d.hurt[ref], d.blind = true, true
 			continue
 		} else if n == 0 || sign[0]>>(i%8)&1 == 0 {
 			continue
@@ -590,6 +591,8 @@ func (d *Disk) names(ref int64) (names []Entry, err error) {
 		_, err := rest.ReadAt(b, i*int64(block))
 		if err == nil || err == io.EOF {
 			err = mend(b, "INDX")
+		} else {
+			d.blind = true
 		}
 		if err == nil {
 			names, err = entries(b[24:], names)

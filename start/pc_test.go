@@ -548,9 +548,15 @@ func TestEnterIsNoYes(t *testing.T) {
 	s = pcScreen("home")
 	s.pc.deaf, s.pc.last = s.now.Add(time.Second), s.now
 	for range 9 {
-		press(400*time.Millisecond, "o")
+		press(900*time.Millisecond, "o")
 	}
 	none("writing on when the code is gone")
+	s.pc.deaf = s.now.Add(2 * time.Second)
+	if until := s.pc.deaf; true {
+		if press(300*time.Millisecond, "x"); s.pc.deaf.Before(until) {
+			t.Error("a letter makes the pause shorter")
+		}
+	}
 	if press(2*time.Second, "o"); len(s.pc.orders) != 1 || (<-s.pc.orders).Do != "off" {
 		t.Error("later the letters work again")
 	}

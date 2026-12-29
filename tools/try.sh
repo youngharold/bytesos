@@ -9,7 +9,7 @@
 # ONLINE=1 lets it into your network and the internet, so it can ask a stronger AI. A key
 # that you type on that page goes through your house without a lock: use one with a limit.
 # WINDOWS=1 puts a pretended Windows with troubles on its disk, and a USB drive beside it:
-# check that Windows, and save its files.
+# check that Windows, save its files, and let it mend its disk.
 set -eu
 cd "$(dirname "$0")/.."
 [ "${1:-}" != --help ] && [ $# -le 1 ] || { sed -n '2,13s/^# *//p' "$0"; exit 2; }
@@ -19,8 +19,8 @@ stick=${1:-out/plug.img}; disk=${DISK:-build/try/disk.img}; mkdir -p "$(dirname 
 usb=()
 if [ -n "${WINDOWS:-}" ]; then
     disk=build/try/windows.img; stock=build/try/usb.img
-    [ -s build/windows/ill.img ] || tools/windows-test.sh ill
-    [ -f "$disk" ] || python3 - build/windows/ill.img "$disk" <<'END'
+    [ -s build/windows/awake.img ] || tools/windows-test.sh awake
+    [ -f "$disk" ] || python3 - build/windows/awake.img "$disk" <<'END'
 import os, struct, sys
 b = open(sys.argv[1], "rb").read()
 with open(sys.argv[2], "wb") as f: # one part, from the first megabyte on
