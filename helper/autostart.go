@@ -85,9 +85,15 @@ func (h *helper) guards(ctx context.Context) (all []string, err error) {
 		err = errors.New("nothing protects this computer")
 	}
 	for _, p := range r {
-		s := strings.ToLower(programOf(p.text("pathToSignedProductExe")))
+		path := strings.ToLower(p.text("pathToSignedProductExe"))
+		if strings.HasPrefix(path, "windowsdefender:") { // a part of Windows, see SecurityHealth
+			continue
+		}
+		s := strings.ToLower(programOf(path))
 		if i := strings.LastIndexByte(s, '\\'); i > 3 && !strings.HasPrefix(s, "%") {
 			all = append(all, s[:i+1])
+		} else if err == nil {
+			err = errors.New("it is not clear where a scanner lies")
 		}
 	}
 	return

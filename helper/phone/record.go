@@ -49,6 +49,7 @@ const (
 	open       = ".jsonl"
 	packed     = ".jsonl.gz"
 	mostSize   = 1 << 20  // of one visit, before packing
+	mostUndo   = 3 << 19  // so far there is room for taking back what was done
 	mostAll    = 16 << 20 // of all visits together, packed. The oldest go first
 	mostVisits = 1000
 )
@@ -77,12 +78,16 @@ func (r *Record) note(e entry) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	most := mostSize
+	if e.Name == "undo" {
+		most = mostUndo
+	}
 	switch {
 	case r.f == nil:
 		return os.ErrClosed
 	case r.err != nil:
 		return r.err
-	case r.size > mostSize && e.What != "done" && e.What != "end":
+	case r.size > most && e.What != "done" && e.What != "end":
 		return errors.New("the record is full")
 	}
 	e.Time = time.Now().UTC().Format(time.RFC3339)

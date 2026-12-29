@@ -130,6 +130,13 @@
  },
  "history": [
   {
+   "id": "44444444-dddd",
+   "title": "2026-12 Security Update (KB5099999) (26200.7462)",
+   "when": "2026-12-09T18:00:00Z",
+   "result": 2,
+   "code": 0
+  },
+  {
    "id": "22222222-bbbb",
    "title": "Security Intelligence Update",
    "when": "2026-12-27T18:00:00Z",

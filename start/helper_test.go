@@ -770,6 +770,18 @@ func TestHelpAllOfIt(t *testing.T) {
 	}
 }
 
+// A repair that was not begun is not called one whose end nobody knows
+func TestHelpNotBegun(t *testing.T) {
+	for _, err := range []error{phone.NotBegun{Why: errors.New("full")}, errors.New("gone")} {
+		var w work
+		w.failed(err)
+		never := err.Error() == "full"
+		if state, say := w.noResult(); (state == "not begun") != never || strings.Contains(say, "nothing was changed") != never || !strings.Contains(say, err.Error()) {
+			t.Error(err, state, say)
+		}
+	}
+}
+
 // Turned, the pages begin elsewhere. Whoever has seen the first ones of the other
 // kind has not seen everything.
 func TestHelpTurned(t *testing.T) {

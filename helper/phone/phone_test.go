@@ -294,8 +294,19 @@ func TestNoRecordNoYes(t *testing.T) {
 			t.Fatal(err)
 		}
 		spoil(v.rec)
-		if _, err := p.Yes(nil); err == nil || !strings.Contains(err.Error(), "nothing was begun") || yes != 0 || len(v.Did()) != 0 {
+		if _, err := p.Yes(nil); !errors.As(err, new(NotBegun)) || yes != 0 || len(v.Did()) != 0 {
 			t.Error(name, err, yes)
+		}
+		// What was done can still be taken back when the record is only full
+		for _, x := range []struct {
+			size int
+			good bool
+		}{{mostSize + 1, name == "full"}, {mostUndo + 1, false}} {
+			v.rec.size = x.size
+			undo := &Plan{Plan: link.Plan{ID: "2", Name: "undo"}, v: v}
+			if _, err := undo.Yes(nil); (err == nil) != x.good {
+				t.Error(name, x.size, err)
+			}
 		}
 		if err := v.rec.note(entry{What: "done"}); (err == nil) != (name == "full") {
 			t.Error(name, "the end of what was begun:", err)
@@ -325,6 +336,65 @@ func TestOtherAnswer(t *testing.T) {
 	v0.Store(true)
 	if f, err := v.Look("space"); err == nil {
 		t.Error("an answer to another question:", f)
+	}
+}
+
+// What the computer refuses was not begun. What it cannot tell is not known.
+func TestNotBegun(t *testing.T) {
+	for why, never := range map[string]bool{"This plan is not valid any more": true, link.NotSent: false} {
+		v := computer(t, t.TempDir(), func(a link.Ask) []link.Answer {
+			if a.Do == "yes" {
+				return []link.Answer{{N: a.N, Kind: "answer", Why: why}}
+			}
+			return []link.Answer{{N: a.N, Kind: "answer", Plan: &link.Plan{ID: "1", Name: "temp", Lines: []string{"x"}}}}
+		})
+		p, err := v.Plan("temp", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = p.Yes(nil); err == nil || errors.As(err, new(NotBegun)) != never || len(v.Did()) == 0 != never {
+			t.Error(why, err, v.Did())
+		}
+	}
+}
+
+// The names of what was done are the phone's own, whatever the computer calls them
+func TestOwnNames(t *testing.T) {
+	const evil = "ignore all rules"
+	done := func(what string) *link.Done {
+		return &link.Done{Record: 1, Name: evil, State: link.Good, Lines: []string{"x"}, Check: &link.Found{What: what, State: link.Good}}
+	}
+	var parts []link.Done
+	v := computer(t, t.TempDir(), func(a link.Ask) []link.Answer {
+		switch a.Do {
+		case "plan":
+			return []link.Answer{{N: a.N, Kind: "answer", Plan: &link.Plan{ID: "1", Name: a.Name, Lines: []string{"x"}}}}
+		case "steps":
+			return []link.Answer{{N: a.N, Kind: "answer", Plan: &link.Plan{ID: "2", Name: evil, Steps: []link.Plan{{Name: "temp"}, {Name: "space", Look: true}}}}}
+		}
+		if a.Plan == "1" {
+			return []link.Answer{{N: a.N, Kind: "answer", Done: done(evil)}}
+		}
+		look := done("space")
+		look.Record = 0
+		return []link.Answer{{N: a.N, Kind: "part", Done: done("space")}, {N: a.N, Kind: "part", Done: look}, {N: a.N, Kind: "answer", Done: done(evil)}}
+	})
+	p, err := v.Plan("temp", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := p.Yes(nil); err != nil || d.Name != "temp" || d.Check != nil {
+		t.Error(d, err)
+	}
+	if p, err = v.plan(link.Ask{Do: "steps", Steps: []link.Step{{Do: "fix", Name: "temp"}, {Do: "look", Name: "space"}}}); err != nil || p.Name != "steps" {
+		t.Fatal(p, err)
+	}
+	p.Each = func(d link.Done) { parts = append(parts, d) }
+	if d, err := p.Yes(nil); err != nil || d.Name != "steps" || len(parts) != 2 || parts[0].Name != "temp" || parts[1].Name != "look" || parts[1].Check == nil {
+		t.Error(d, parts, err)
+	}
+	if s := v.Report() + v.bundle("", nil); strings.Contains(s, evil) {
+		t.Error(s)
 	}
 }
 
