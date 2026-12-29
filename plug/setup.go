@@ -212,15 +212,7 @@ func (l *line) page() string {
 		}
 		in = append(in, string(r[:wide-2]))
 	}
-	tap := ""
-	if l.taps {
-		does := "goes on, too."
-		if strings.Contains(l.text, "Esc ") {
-			does = "does the same as Esc."
-		}
-		tap = "  " + strings.Join(wrap("A finger that stays on the screen for two seconds "+does, wide), "\n  ") + "\n"
-	}
-	return l.text + tap + "\n  > " + strings.Join(in, "\n    ") + "\x1b[1;35m_\x1b[0m\n"
+	return l.text + "\n  > " + strings.Join(in, "\n    ") + "\x1b[1;35m_\x1b[0m\n"
 }
 
 // title is the first thing that a page says

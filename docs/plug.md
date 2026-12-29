@@ -262,7 +262,7 @@ The computer joins, waits there for its home, and stays in this Wi-Fi when Bytes
 The line on the stick is no secret, it is only the name of your home. The computer has another key at every start, so the digits have to be compared each time, until BytesOS is on its disk. What a stick cannot do is press the keys: you choose it in the start menu of the computer yourself. Take the stick out after the installation: as long as it is in and starts first, the computer is a stranger again. `tools/stick-test.sh` does all of it with a virtual computer.
 
 ### At its own screen, without a second computer
-Write `out/plug.img` onto a stick as it is, with no name in it. The old computer starts from it and does the rest itself, with a keyboard:
+Write `out/plug.img` onto a stick as it is, with no name in it. The old computer starts from it and does the rest itself, with a keyboard, or with a finger where the screen feels one:
 
 | Key | What happens |
 | --- | --- |
@@ -272,6 +272,8 @@ Write `out/plug.img` onto a stick as it is, with no name in it. The old computer
 | `K` | **It gets a stronger AI,** of a company or at home, with your own key. [More about it](#a-stronger-ai-with-your-own-key). |
 | `S` | **It asks the stronger AI,** after it has shown you all of what would be sent. |
 | `H` | **It lets a home in.** For ten minutes it answers whoever types `reach new` in the same network. Both sides show six digits, and both have to say yes. |
+
+**With a finger** you choose the same things on the start screen. Under each question there are keys on the screen, and a tap on a line of a list chooses it. The word `erase` has to be typed with a finger, too. A key counts when the finger leaves it, so you can still slide away, and the second of two quick taps does nothing on the page that follows.
 
 The order is up to you. A computer without a home is nobody's: no door is open, and nobody on the network hears from it.
 

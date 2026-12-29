@@ -42,8 +42,17 @@ type face struct {
 	last  time.Time     // when a key was pressed
 	deaf  time.Time     // until then keys were meant for the start screen
 	taps  bool          // there is a touch screen
-	since time.Time     // a finger lies on it
-	where string        // on the page with this title
+	board board         // which keys are on it under a question
+	down  spot          // a finger lies on this one
+
+	// What the console shows now
+	of     *line     // this question
+	shown  board     // with these keys
+	spots  []spot    // here
+	room   [2]int    // so many letters beside each other, and lines
+	points [2]int    // of the picture
+	turn   string    // which lies on its side
+	calm   time.Time // until then a finger was meant for the page before
 }
 
 type asked struct {
@@ -53,21 +62,48 @@ type asked struct {
 
 // leaf is a page of text. asks says that it has a question
 type leaf struct {
-	text string
-	asks bool
+	text  string
+	asks  bool
+	of    *line
+	keys  [][]key // under it, for a finger
+	few   [][]key // when there is no room for those
+	board board
+	down  spot
 }
 
 func newFace(tty *os.File, keys *presses) *face {
-	f := &face{tty: tty, keys: keys, texts: make(chan leaf, 1), news: make(chan struct{}, 1)}
+	f := &face{tty: tty, keys: keys, texts: make(chan leaf, 1), news: make(chan struct{}, 1), points: picture("/dev/fb0")}
+	prove := strings.Contains(" "+text("/proc/cmdline")+" ", " plug.prove ")
 	// One key can stop a console, and whoever writes there waits. So this program
 	// never does it itself, and only the newest page counts
 	go func() {
 		size := letters{tty: tty}
 		for p := range f.texts {
-			if s := p.text; tty != nil {
-				size.size(p.asks, wide+4, strings.Count(s, "\n")+1)
-				// Our purple in place of the one the console came with
-				fmt.Fprint(tty, "\x1b]PDb07cf0\x1b[H\x1b[2J\x1b[?25l"+strings.ReplaceAll(s, "\n", "\r\n"))
+			if tty == nil {
+				continue
+			}
+			need := strings.Count(p.text, "\n") + 1 + lowest*len(p.keys)
+			if len(p.keys) > 0 {
+				if _, most := size.most(); need > most { // its letters should stay large
+					p.text = tight(p.text)
+					if need = strings.Count(p.text, "\n") + 1 + lowest*len(p.keys); need < most {
+						p.text = "\n" + p.text
+						need++
+					}
+				}
+			}
+			size.size(p.asks, wide+4, need)
+			c, r := size.room()
+			all := spotsOf(p, [2]int{c, r})
+			// Our purple in place of the one the console came with, and two for the keys
+			fmt.Fprint(tty, "\x1b]PDb07cf0\x1b]P42c2c36\x1b]P56f45c8\x1b[H\x1b[2J\x1b[?25l"+strings.ReplaceAll(p.text, "\n", "\r\n")+draw(all, p.down))
+			f.drawn(p, all, [2]int{c, r})                    // not before it can be seen
+			if prove && len(all) > 0 && p.down == (spot{}) { // a test has to know where to press
+				s := ""
+				for _, k := range all {
+					s += fmt.Sprintf(" %s,%d,%d,%d,%d", k.name, k.x, k.y, k.w, k.h)
+				}
+				note("keys of %d x %d:%s", c, r, s)
 			}
 		}
 	}()
@@ -135,7 +171,10 @@ func (f *face) hold(what string) (end func()) { return f.take(&line{text: what})
 func (f *face) take(l *line) (end func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.line, l.open, l.taps = l, !f.live, f.taps
+	f.line, l.open, l.taps, f.board = l, !f.live, f.taps, min(f.board, lowerCase)
+	if !f.belongs(l) {
+		f.down = spot{}
+	}
 	if f.live {
 		f.fail(errAway)
 	} else {
@@ -159,7 +198,7 @@ var errAway = errors.New("it makes room for a question")
 func (f *face) write() {
 	page := leaf{text: f.page}
 	if f.line != nil {
-		page = leaf{f.line.page(), true}
+		page = leaf{f.line.page(), true, f.line, f.line.keys(f.board), f.line.keys(noBoard), f.board, f.down}
 	}
 	select {
 	case <-f.texts:
@@ -196,28 +235,19 @@ func (f *face) typed(b []byte) {
 	}
 }
 
-// longTouch: a hand that brushes the screen must not stop a copy that has run for hours, and
-// a second quick tap belongs to the page before.
-const longTouch = 1500 * time.Millisecond
-
-// touch hands a finger on to the start screen. On a page with a question a long touch is
-// Esc: nothing else there can be done without a keyboard. A page that shows how far
-// something is comes again and again, so the finger may lie there meanwhile.
-// "here" says that there is a touch screen.
+// touch hands a finger on to the start screen, or presses the keys under a question, see
+// board.go. "here" says that there is a touch screen.
 func (f *face) touch(t touch) {
 	f.mu.Lock()
 	h, fail := f.start, f.fail
 	if t.Kind == "here" {
-		f.taps, h = true, nil
-	} else if f.line != nil {
-		if h = nil; t.Kind == "down" {
-			f.since, f.where = time.Now(), f.line.title()
-		} else {
-			if t.Kind == "up" && !f.since.IsZero() && time.Since(f.since) >= longTouch && f.where == f.line.title() && len(f.line.in) == 0 {
-				f.line.typed([]byte{0x1b})
-			}
-			f.since = time.Time{}
+		if f.taps, h = true, nil; f.line != nil && !f.line.taps {
+			f.line.taps = true
+			f.write()
 		}
+	} else if f.line != nil {
+		f.press(t)
+		h = nil
 	}
 	f.mu.Unlock()
 	if h == nil {
@@ -227,6 +257,85 @@ func (f *face) touch(t touch) {
 	if err := put(h, "/touch", b); err != nil {
 		fail(err)
 	}
+}
+
+// belongs says whether what the console shows is this question. A page that shows how far
+// something is comes again and again, and a finger may lie on its Esc meanwhile. Where
+// Enter counts, the same title can be a new question. f.mu is locked.
+func (f *face) belongs(l *line) bool {
+	return f.of == l || f.of != nil && f.of.title() == l.title() && !l.says("Enter")
+}
+
+// press takes a finger on a question. What it went down on is what it has to leave, so
+// somebody can still slide away. f.mu is locked.
+func (f *face) press(t touch) {
+	was, l := f.down, f.line
+	f.last, f.down = time.Now(), spot{}
+	// Of a page that is not on the screen yet, or only just, nobody can have meant a key
+	if f.belongs(l) && f.shown == f.board && time.Now().After(f.calm) {
+		at, points := turned(t, f.points, f.turn)
+		x, y := cell(at, points, f.room)
+		s, ok := hit(f.spots, x, y)
+		switch {
+		case !ok || !l.open:
+		case t.Kind == "down":
+			f.down = s
+		case t.Kind != "up" || s != was:
+		case s.entry:
+			if l.in = []rune(s.name); s.name != "0" { // that one forgets something, and no other page asks again
+				l.typed([]byte("\r"))
+			}
+		default:
+			switch s.name {
+			case "Keys", "abc":
+				f.board = lowerCase
+			case "ABC":
+				f.board = upperCase
+			case "#+=":
+				f.board = signs
+			case "Hide":
+				f.board = noBoard
+			case "Enter":
+				l.typed([]byte("\r"))
+			case "Esc":
+				l.typed([]byte(escape))
+			case "Del":
+				l.typed([]byte{0x7f})
+			case "Space":
+				l.typed([]byte(" "))
+			default:
+				l.typed([]byte(s.name))
+			}
+		}
+	}
+	if f.down != was {
+		f.write()
+	}
+}
+
+// spotsOf says where everything of a page lies that a finger can press
+func spotsOf(p leaf, room [2]int) []spot {
+	lines := strings.Count(p.text, "\n") + 1
+	all := lay(p.keys, lines, room[0], room[1])
+	if all == nil { // the page is too long for so many
+		all = lay(p.few, lines, room[0], room[1])
+	}
+	if len(p.keys) > 0 && lines <= room[1] { // else the page has moved up
+		all = append(all, entries(p.text, room[0])...)
+	}
+	return all
+}
+
+// drawn notes where the keys of a page are, as soon as it can be seen
+func (f *face) drawn(p leaf, all []spot, room [2]int) {
+	turn := text("/sys/class/graphics/fbcon/rotate")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// The second of two quick taps was not meant for what lies there now
+	if p.of != nil && !f.belongs(p.of) || (p.board == noBoard) != (f.shown == noBoard) {
+		f.calm = time.Now().Add(500 * time.Millisecond)
+	}
+	f.of, f.shown, f.spots, f.room, f.turn = p.of, p.board, all, room, turn
 }
 
 const faceMB = 160

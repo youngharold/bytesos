@@ -67,3 +67,25 @@ func (l *letters) room() (columns, rows int) {
 	}
 	return int(s[1]), int(s[0])
 }
+
+// most is the room for large letters
+func (l *letters) most() (columns, rows int) {
+	if columns, rows = l.room(); l.large || columns < 2*(wide+4) {
+		return
+	}
+	return columns / 2, rows / 2
+}
+
+// picture is how many points a screen has. A computer without it says nothing.
+func picture(name string) (points [2]int) {
+	f, err := os.Open(name)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	var v [40]uint32
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), 0x4600, uintptr(unsafe.Pointer(&v))); e == 0 { // FBIOGET_VSCREENINFO
+		points = [2]int{int(v[0]), int(v[1])}
+	}
+	return
+}

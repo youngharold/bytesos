@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestJoined(t *testing.T) {
@@ -64,70 +63,5 @@ func TestJoinedOnADyingDisk(t *testing.T) {
 	d.dead = 1<<20 - 63*512
 	if !joined(d, 1<<20, 512) {
 		t.Error("it is not seen")
-	}
-}
-
-// A long touch can leave a page with a question, a short one cannot, and nobody loses a word
-func TestLongTouchGoesBack(t *testing.T) {
-	f := &face{texts: make(chan leaf, 1), news: make(chan struct{}, 1)}
-	lie := func(long time.Duration, end string) {
-		f.touch(touch{Kind: "down"})
-		f.since = f.since.Add(-long)
-		f.touch(touch{Kind: end})
-	}
-	f.touch(touch{Kind: "here"})
-	var l *line
-	show := func(title, text string) func() {
-		l = &line{text: sheet(title, "Something", text), done: make(chan string, 1)}
-		return f.take(l)
-	}
-	left := func() bool {
-		select {
-		case s := <-l.done:
-			return s == escape
-		default:
-			return false
-		}
-	}
-	end := show("Which one?", "Esc goes back.")
-	flat := func(p string) string { return strings.Join(strings.Fields(p), " ") }
-	if !strings.Contains(flat(l.page()), "for two seconds does the same as Esc.") {
-		t.Error(l.page())
-	}
-	f.touch(touch{Kind: "up"}) // it began on the page before
-	lie(100*time.Millisecond, "up")
-	lie(5*time.Second, "lost")
-	f.touch(touch{Kind: "up"})
-	f.typed([]byte("a"))
-	lie(5*time.Second, "up")
-	if left() {
-		t.Error("a short touch, or one in the middle of a word")
-	}
-	f.typed([]byte("\b"))
-	if lie(2*time.Second, "up"); !left() {
-		t.Error("it stays")
-	}
-	f.touch(touch{Kind: "down"})
-	f.since = f.since.Add(-2 * time.Second)
-	end()
-	end = show("Which one?", "Esc goes back.") // the same page, with another number on it
-	if f.touch(touch{Kind: "up"}); !left() {
-		t.Error("a page that comes again and again")
-	}
-	f.touch(touch{Kind: "down"})
-	f.since = f.since.Add(-2 * time.Second)
-	end()
-	end = show("Something else", "Press Enter to go on.")
-	if f.touch(touch{Kind: "up"}); left() {
-		t.Error("that was for the page before")
-	}
-	if !strings.Contains(flat(l.page()), "for two seconds goes on, too.") {
-		t.Error(l.page())
-	}
-	end()
-	defer f.take(&line{text: "Only to read\n"})()
-	lie(2*time.Second, "up")
-	if l := (&line{text: "x\n", done: make(chan string, 1)}); strings.Contains(l.page(), "finger") {
-		t.Error("nobody can touch here")
 	}
 }

@@ -21,3 +21,16 @@ func TestDoubled(t *testing.T) {
 		t.Errorf("the step: %016b %016b %016b %016b", row(0), row(1), row(2), row(3))
 	}
 }
+
+// The keys on the screen are such blocks
+func TestDoubledBlock(t *testing.T) {
+	from := make([]byte, letterRows)
+	for y := range 8 {
+		from[y] = 0xff
+	}
+	for i, b := range doubled(from, 1) {
+		if want := byte(0xff); i < 32 && b != want || i >= 32 && b != 0 {
+			t.Fatalf("a notch in row %d: %x", i/2, b)
+		}
+	}
+}

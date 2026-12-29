@@ -1,5 +1,7 @@
 package main
 
+import "slices"
+
 // A question on the page of text has only a few lines, and somebody stands in front
 // of it. So its letters are twice as large as those of the console, where the
 // screen has room for that.
@@ -13,12 +15,14 @@ func doubled(from []byte, count int) []byte {
 	to := make([]byte, count*letterRows*2)
 	for c := range count {
 		one := from[c*letterRows : c*letterRows+16]
+		// The keys on the screen are made of blocks, which lie side by side without notches
+		block := !slices.ContainsFunc(one, func(b byte) bool { return b != 0 && b != 0xff })
 		at := func(x, y int) bool { return x >= 0 && x < 8 && y >= 0 && y < 16 && one[y]>>(7-x)&1 == 1 }
 		for y := range 16 {
 			for x := range 8 {
 				p, up, down, left, right := at(x, y), at(x, y-1), at(x, y+1), at(x-1, y), at(x+1, y)
 				four := [4]bool{p, p, p, p}
-				if up != down && left != right {
+				if up != down && left != right && !block {
 					if left == up {
 						four[0] = up
 					}
