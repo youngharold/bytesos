@@ -37,9 +37,10 @@ func (b *button) take(s *Screen, down bool, now time.Time) {
 	switch {
 	case down:
 		b.since, b.used = now, s.resting
-		s.resting = false
+		s.resting, s.dark = false, false
 	case !b.since.IsZero():
 		if !b.used {
+			s.dark = true
 			s.sleep()
 		}
 		b.since = time.Time{}
@@ -51,7 +52,7 @@ func (b *button) long(now time.Time) <-chan time.Time {
 	if b.since.IsZero() || b.since.Add(longPress).Before(now.Add(-time.Minute)) {
 		return nil
 	}
-	return time.After(b.since.Add(longPress).Sub(now))
+	return alarm(b.since.Add(longPress))
 }
 
 func (b *button) held(s *Screen) {

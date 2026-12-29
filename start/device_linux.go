@@ -65,8 +65,10 @@ func openPanel(dev, tty string) (*panel, error) {
 
 // show sends only the lines that have changed. The screen keeps its picture by
 // itself, so the rest costs nothing.
-func (p *panel) show(c *canvas) error {
-	for _, l := range c.changes(p.old) {
+func (p *panel) show(c *canvas) error { return p.send(c, c.changes(p.old)) }
+
+func (p *panel) send(c *canvas, all [][2]int) error {
+	for _, l := range all {
 		if err := p.write(c.pix, l[0], l[1]); err != nil {
 			return err
 		}

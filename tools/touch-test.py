@@ -25,6 +25,7 @@ if kind == "tall":                               # the kernel does not know that
         while said(n) == was and time.time() < end: time.sleep(0.5)
         want(said(n) > was, f"a tap on Turn the picture turns it by {n}"); e.turn = f.turn = n; time.sleep(4); home = e.until(ready, "home", 60)
     want(ready(home), "the start screen is back")
+time.sleep(1.5); home = e.shot("home")            # "Ready" can be there before the lines below it are
 W, H = home[:2]; want(W > H, "the picture is as wide as somebody holds it", (W, H)); same = lambda p: sum(a != b for a, b in zip(p[2][W * 3 * H // 4:], home[2][W * 3 * H // 4:])) < 200
 qmp(send(*at(0, 0.75, 0.9))); time.sleep(1); held = e.shot("held"); want(held[2] != home[2], "a finger that lies on a line is seen")
 qmp(send(*at(1, 0.75, 0.9)), send(mtt("end", 1))); time.sleep(1.5); want(same(e.shot("two")), "two fingers press nothing")

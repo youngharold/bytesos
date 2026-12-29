@@ -8,6 +8,7 @@ require (
 	bytesos/outside v0.0.0
 	bytesos/phone v0.0.0
 	bytesos/programs v0.0.0
+	bytesos/view v0.0.0
 )
 
 require go.starlark.net v0.0.0 // indirect
@@ -18,5 +19,6 @@ replace (
 	bytesos/outside => ../outside
 	bytesos/phone => ../helper/phone
 	bytesos/programs => ../programs
+	bytesos/view => ../view
 	go.starlark.net => ../programs/starlark-go
 )

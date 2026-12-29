@@ -40,7 +40,7 @@ The table below has all steps, also those far away.
 | 7k | **Plugged into a running Windows**: say on the phone what is wrong. It looks, explains, asks, fixes and reports. [The plug](plug.md#while-windows-is-running) | planned |
 | 7l | **A model on the device itself** answers when nothing stronger can be reached. Next it is taught the work of BytesOS. [Small models](small-models.md) | answers on the Nexus 6P |
 | 7m | **Speak to it**: the phone's own microphones, and speech that becomes text on the phone itself. Nothing is sent anywhere, and the screen shows when it listens | built: a microphone to touch on the page for your own words, [on the phone itself](voice.md). It understood recordings there, and its microphone hears the room. No person has spoken to it yet |
-| 8 | [A server's screen](https://github.com/youngharold/second-shift/blob/main/docs/server.md), and an extra display for another computer | the first one works on a real phone, with a Mac, a Linux and a copy of the files of an Unraid server. The second one is planned |
+| 8 | [A server's screen](https://github.com/youngharold/second-shift/blob/main/docs/server.md), and [an extra display for another computer](display.md) | both work on a real phone. The server's screen with a Mac, a Linux and a copy of the files of an Unraid server, the [display](display.md) with virtual computers |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |
 | 11 | **"Copy yourself"**: plug the phone into another machine, say it, go away. An hour later BytesOS runs there, drivers included, only where its owner wants it | what everything leads to |
@@ -50,7 +50,6 @@ The table below has all steps, also those far away.
 ## Open questions
 - How do we measure useful AI work per watt so that a phone and a computer can be compared? First idea: energy for one finished task, from the question to the answer, including the machine that runs the model.
 - How much memory does a browser leave on a phone with 3 GB?
-- How smooth is an extra display over Wi-Fi on four small cores?
 - Which model is good enough for simple commands and small enough for the phone itself? The first measurements are in [small models](small-models.md).
 - What does an agent need to look after a whole machine, and what must it never be allowed to do?
 - Which programs do people need before they can leave their old system?

@@ -320,14 +320,14 @@ func TestFingers(t *testing.T) {
 		[3]int{evAbs, absX, 710}, [3]int{evSyn, 0, 0},
 		[3]int{evAbs, absSlot, 1}, [3]int{evAbs, absTracking, 8}, [3]int{evAbs, absX, 5}, [3]int{evSyn, 0, 0}, // a second finger
 		[3]int{evAbs, absSlot, 0}, [3]int{evAbs, absTracking, -1}, [3]int{evSyn, 0, 0}))
-	want := []finger{{"down", 700, 1200, false}, {"move", 710, 1200, false}, {"up", 710, 1200, true}, {"down", 5, 0, true}}
+	want := []finger{{"down", 700, 1200, false, false}, {"move", 710, 1200, false, false}, {"up", 710, 1200, true, false}, {"down", 5, 0, true, false}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 	got = f.read(events([3]int{evAbs, absSlot, 1}, [3]int{evAbs, absX, 9}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absTracking, -1}, [3]int{evSyn, 0, 0}, // it is followed now
 		[3]int{evAbs, absSlot, 11}, [3]int{evAbs, absTracking, 3}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absSlot, -1}, [3]int{evAbs, absX, 3}, [3]int{evSyn, 0, 0},
 		[3]int{evAbs, absSlot, 0}, [3]int{evAbs, absTracking, 9}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absSlot, 1}, [3]int{evAbs, absX, 700}, [3]int{evSyn, 0, 0}))
-	want = []finger{{"move", 9, 0, false}, {"up", 9, 0, false}, {"down", 710, 1200, false}}
+	want = []finger{{"move", 9, 0, false, false}, {"up", 9, 0, false, false}, {"down", 710, 1200, false, false}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
@@ -336,7 +336,7 @@ func TestFingers(t *testing.T) {
 	f = &fingers{maxX: 1439, maxY: 2559, w: 1440, h: 2560, again: func() { asked++ }}
 	got = f.read(events([3]int{evAbs, absTracking, 7}, [3]int{evSyn, 0, 0}, [3]int{evSyn, synDropped, 0}, [3]int{evAbs, absTracking, 8}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absTracking, 9}, [3]int{evSyn, 0, 0}))
 	got = append(got, f.read(events([3]int{evAbs, absX, 5}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absTracking, -1}, [3]int{evSyn, 0, 0}, [3]int{evAbs, absTracking, 9}, [3]int{evSyn, 0, 0}))...)
-	want = []finger{{"down", 0, 0, false}, {"lost", 0, 0, false}, {"down", 5, 0, false}}
+	want = []finger{{"down", 0, 0, false, false}, {"lost", 0, 0, false, false}, {"down", 5, 0, false, false}}
 	if fmt.Sprint(got) != fmt.Sprint(want) || asked != 1 {
 		t.Errorf("got %v, want %v, asked %d", got, want, asked)
 	}
@@ -385,7 +385,7 @@ func TestWay(t *testing.T) {
 	for _, step := range []struct {
 		x, y int
 		want string
-	}{{2000, 500, "group"}, {300, 400, "check"}, {100, 100, "group"}, {100, 100, "home"}, {2000, 900, "device"},
+	}{{2000, 500, "group"}, {300, 400, "check"}, {100, 100, "group"}, {100, 100, "home"}, {2000, 700, "device"},
 		{100, 100, "home"}, {400, 800, "log"}, {100, 100, "home"}, {2000, 1250, "ask"}, {500, 400, "words"}, {100, 100, "ask"}, {500, 600, "ask"}} {
 		click(step.x, step.y)
 		if s.at().page != step.want {

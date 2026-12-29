@@ -91,7 +91,7 @@ func (e *Ears) listen() (*hearing, error) {
 }
 
 // canHear says whether there is a button to speak
-func (s *Screen) canHear() bool { return s.conf.Listen != nil && s.pc == nil }
+func (s *Screen) canHear() bool { return s.conf.Listen != nil && s.pc == nil && !s.writesFar() }
 
 // speak starts to listen, or ends it
 func (s *Screen) speak() {

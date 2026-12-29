@@ -8,6 +8,7 @@ type finger struct {
 	kind string // down, move, up, or lost when nobody knows how it went on
 	x, y int
 	two  bool // and there is another one
+	more bool // which has come down in the same moment, and is told next
 }
 
 // Numbers from the kernel's input-event-codes.h
@@ -74,7 +75,7 @@ func (f *fingers) read(b []byte) (out []finger) {
 // news is what has changed since the last report
 func (f *fingers) news() (out []finger) {
 	at := func(kind string, two bool) {
-		out = append(out, finger{kind, scale(f.x[f.one], f.maxX, f.w), scale(f.y[f.one], f.maxY, f.h), two})
+		out = append(out, finger{kind: kind, x: scale(f.x[f.one], f.maxX, f.w), y: scale(f.y[f.one], f.maxY, f.h), two: two})
 	}
 	held, two, more := f.was[f.one], false, 0
 	for i, on := range f.on {
@@ -90,6 +91,9 @@ func (f *fingers) news() (out []finger) {
 	for i := range f.on {
 		if f.on[i] && !f.was[i] {
 			if held {
+				if n := len(out) - 1; n >= 0 && out[n].kind == "down" {
+					out[n].more = true
+				}
 				at("up", true)
 			}
 			f.one = i

@@ -133,6 +133,7 @@ const (
 	tile   = 64 // points, both ways
 	inked  = 1  // it is not black
 	unsent = 2  // it may not be what the screen shows
+	blind  = 4  // nobody has noted what the screen shows there, see straight
 )
 
 var black = func() (l [tile]uint32) {
@@ -187,15 +188,41 @@ func (c *canvas) clear() {
 // each pair to just before the second, and makes old the same.
 func (c *canvas) changes(old []uint32) (all [][2]int) {
 	other := make([]bool, c.nh)
+	c.each(blind, func(y, from, to int) {
+		copy(old[from:to], c.pix[from:to])
+		other[y] = true
+	})
 	c.each(unsent, func(y, from, to int) {
 		if a, b := c.pix[from:to], old[from:to]; string(raw(a)) != string(raw(b)) { // faster than one after the other
 			copy(b, a)
 			other[y] = true
 		}
 	})
-	for y := 0; y < c.nh; y++ {
+	return ranges(other)
+}
+
+// straight is the same for a picture that moves: all that was drawn on has to be sent, and
+// comparing it first would take longer than that.
+func (c *canvas) straight() [][2]int {
+	other := make([]bool, c.nh)
+	for ty, i := 0, 0; ty < tilesOf(c.nh); ty++ {
+		for range tilesOf(c.nw) {
+			if c.tiles[i]&unsent != 0 {
+				c.tiles[i] = c.tiles[i]&^unsent | blind
+				for y := ty * tile; y < min(c.nh, (ty+1)*tile); y++ {
+					other[y] = true
+				}
+			}
+			i++
+		}
+	}
+	return ranges(other)
+}
+
+func ranges(other []bool) (all [][2]int) {
+	for y := 0; y < len(other); y++ {
 		if from := y; other[y] {
-			for y < c.nh && other[y] {
+			for y < len(other) && other[y] {
 				y++
 			}
 			all = append(all, [2]int{from, y})

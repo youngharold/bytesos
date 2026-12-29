@@ -59,10 +59,10 @@ func (s *Screen) can() (all []act) {
 					name += " (" + g.Name + ")"
 				}
 				// How it is stands there in our words. What a server says about itself is on its page
-				each("show", name, "Show "+name, map[string]string{"ok": "All is well there", "down": "It has a problem", "slow": "It wants a look"}[r.State], "show the page of one of the checks of the house", func(s *Screen) { s.open(v) })
+				each("show", name, "Show "+name, map[string]string{"ok": "All is well there", "down": "It has a problem", "slow": "It wants a look"}[r.State], "show the page of one check of the house, a server or a website, whenever the owner wants to see it; NAME is any name from the checks of the house", func(s *Screen) { s.open(v) })
 				all[len(all)-1].also = also
 				if r.Health != nil && (s.keep.group != v.group || s.keep.check != v.check) {
-					each("keep", name, "Keep "+name+" on the screen", "Also while the screen rests", "let the page of this server stay on the screen all the time", func(s *Screen) {
+					each("keep", name, "Keep "+name+" on the screen", "Also while the screen rests", "let the page of this server stay on the screen all the time, only when the owner wants it to stay and not just to see it", func(s *Screen) {
 						s.open(v)
 						s.leaveOn(v)
 					})
@@ -71,14 +71,25 @@ func (s *Screen) can() (all []act) {
 		}
 		add("news", "Show what happened", "", "show the list of all that happened lately", func(s *Screen) { s.open(visit{page: "log"}) })
 	}
-	if s.kept() != nil {
-		add("clock", "Let the clock come back", "The server's page goes when the screen rests", "end that a server's page stays on the screen all the time", func(s *Screen) {
+	add("screen", "Add another computer", "Its address and its password are needed", "add a computer that is not known here yet, one that runs already, so that this device can show its screen and the owner can work there; never to start, repair or install one", func(s *Screen) { s.addFar(Far{}) })
+	for _, f := range s.conf.Screens {
+		v := visit{page: "view", check: f.Name}
+		each("see", f.Name, "See the screen of "+f.Name, "You can also work there", "show the screen of another computer on this device, to look at it or to work there with a finger", func(s *Screen) { s.open(v) })
+		if s.keep != v {
+			each("display", f.Name, "Be a display of "+f.Name, "It stays on while something happens there", "let this device be one more display of that computer all the time", func(s *Screen) {
+				s.open(v)
+				s.leaveOn(v)
+			})
+		}
+	}
+	if s.kept() != nil || s.keptView() {
+		add("clock", "Let the clock come back", "Nothing else stays when the screen rests", "end that a server's page or the screen of another computer stays here all the time", func(s *Screen) {
 			s.leaveOn(visit{})
 			s.way = s.way[:1]
 		})
 	}
 	if s.plug.Ready {
-		add("computer", "Start a computer", "Plug me into an old one", "start another computer from this device over a cable, to look at it, to repair its Windows, to save its files or to put BytesOS on it", func(s *Screen) { s.open(visit{page: "plug"}) })
+		add("computer", "Start a computer", "Plug me into an old one", "start a computer from this device over a cable, any one, also when it does not start by itself any more: to find out what is wrong, to repair its Windows, to save its files or to put BytesOS on it; not for seeing the screen of one that runs", func(s *Screen) { s.open(visit{page: "plug"}) })
 	}
 	if o := s.own; o.Battery >= 0 && o.Limit > 0 {
 		care := func(ready bool) func(*Screen) {
@@ -95,7 +106,7 @@ func (s *Screen) can() (all []act) {
 		}
 	}
 	add("off", "Switch off or start again", "I ask once more", "open the page on which the owner can switch this device itself off or start it again; never for a light or another thing", func(s *Screen) { s.open(visit{page: "off", group: "asked"}) })
-	add("rest", "Rest the screen", "", "make the screen dark now", func(s *Screen) { s.sleep() })
+	add("rest", "Rest the screen", "", "make the screen dark now", func(s *Screen) { s.dark = true; s.sleep() })
 	return
 }
 
@@ -115,7 +126,7 @@ func inWords(all []act) map[string]string {
 		}
 	}
 	if len(twice) > 0 {
-		m["show NAME"] += "; some names are there more than once, and these are the exact ones: " + strings.Join(twice, ", ")
+		m["show NAME"] += "; only these names are there more than once and need their group: " + strings.Join(twice, ", ")
 	}
 	for k, n := range names {
 		m[k] += "; NAME is one of: " + strings.Join(n, ", ")
@@ -141,6 +152,16 @@ func named(answer string, all []act) (text string, do []string) {
 			rest = append(rest, l)
 		} else if len(do) < mostOffers && !slices.Contains(do, a.do) {
 			do = append(do, a.do)
+		}
+	}
+	if len(do) == 1 { // a model takes "show me" for "leave it there" now and then, so the smaller thing is there too
+		for more, less := range map[string]string{"keep ": "show ", "display ": "see "} {
+			if name, ok := strings.CutPrefix(do[0], more); ok {
+				if a, ok := match(all, less+name); ok {
+					do = append(do, a.do)
+				}
+				break
+			}
 		}
 	}
 	return strings.TrimSpace(strings.Join(rest, "")), do

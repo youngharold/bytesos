@@ -66,7 +66,7 @@ func memory(mb int64) string {
 // sleep rests the screen. Only a server that was asked to stay is still there afterwards.
 func (s *Screen) sleep() {
 	s.resting, s.typed, s.way = true, "", s.way[:1]
-	if s.kept() != nil {
+	if s.kept() != nil || s.keptView() {
 		s.open(s.keep)
 	}
 }
@@ -84,6 +84,7 @@ func (s *Screen) kept() *Row {
 const stays = kept + "/screen.json"
 
 type staying struct {
+	View  string `json:"view,omitempty"` // the screen of another computer
 	Group string `json:"group,omitempty"`
 	Check string `json:"check,omitempty"`
 }
@@ -102,7 +103,11 @@ func (s *Screen) writeKept() error {
 	if _, err := os.Stat(filepath.Dir(name)); err != nil {
 		return nil
 	}
-	b, err := json.Marshal(staying{s.keep.group, s.keep.check})
+	k := staying{Group: s.keep.group, Check: s.keep.check}
+	if s.keep.page == "view" {
+		k = staying{View: s.keep.check}
+	}
+	b, err := json.Marshal(k)
 	if err != nil {
 		return err
 	}
@@ -111,6 +116,7 @@ func (s *Screen) writeKept() error {
 
 // recall reads that, once: the storage can be there a little later than the screen
 func (s *Screen) recall() {
+	s.readScreens()
 	if s.recalled {
 		return
 	}
@@ -120,13 +126,20 @@ func (s *Screen) recall() {
 	}
 	s.recalled = true
 	var k staying
-	if b, err := os.ReadFile(name); err == nil && json.Unmarshal(b, &k) == nil && k.Check != "" {
+	if b, err := os.ReadFile(name); err != nil || json.Unmarshal(b, &k) != nil {
+		return
+	}
+	if k.Check != "" {
 		s.keep = visit{page: "check", group: k.Group, check: k.Check}
+	} else if k.View != "" {
+		if s.keep = (visit{page: "view", check: k.View}); s.keptView() && len(s.way) == 1 { // a display shows it at once
+			s.open(s.keep)
+		}
 	}
 }
 
 func writeSafely(name string, b []byte) error {
-	f, err := os.Create(name + ".new")
+	f, err := os.OpenFile(name+".new", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
@@ -178,7 +191,7 @@ func (s *Screen) server(c *canvas, v *visit, w Row) {
 		y += 20
 	}
 
-	kept := s.keep.group == v.group && s.keep.check == v.check
+	kept := s.keep.page == v.page && s.keep.group == v.group && s.keep.check == v.check
 	facts := [][2]string{{"Busy", fmt.Sprintf("%d %%", h.Busy)}}
 	if h.MemAll > 0 {
 		facts = append(facts, [2]string{"Memory, of " + memory(h.MemAll), memory(h.Mem)})

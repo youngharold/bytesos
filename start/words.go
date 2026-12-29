@@ -17,7 +17,7 @@ type key struct {
 
 const mostTyped = 300 // more does not help a small model
 
-func keyRows(big bool, enter string) [][]key {
+func keyRows(big, signs bool, enter string) [][]key {
 	row := func(signs string) (all []key) {
 		if big {
 			signs = strings.ToUpper(signs)
@@ -31,6 +31,16 @@ func keyRows(big bool, enter string) [][]key {
 	if big {
 		shift = "abc"
 	}
+	if signs { // for addresses and passwords
+		big = false
+		return [][]key{row("!@#$%^&*()"), row(`-_=+[]{}\|`), row(`;:'",.<>/?`), append(row("`~"), key{"Del", 2}),
+			{{"Letters", 2}, {":", 1}, {".", 1}, {"Space", 3}, {enter, 3}}}
+	}
+	if enter == "Done" {
+		return [][]key{row("1234567890"), row("qwertyuiop"), row("asdfghjkl:"),
+			append(append([]key{{shift, 1}}, row("zxcvbnm-")...), key{"Del", 1}),
+			{{"Signs", 2}, {"_", 1}, {".", 1}, {"Space", 3}, {enter, 3}}}
+	}
 	return [][]key{row("1234567890"), row("qwertyuiop"), row("asdfghjkl'"),
 		append(append([]key{{shift, 1}}, row("zxcvbnm,")...), key{"Del", 1}),
 		{{"-", 1}, {".", 1}, {"?", 1}, {"Space", 4}, {enter, 3}}}
@@ -39,7 +49,7 @@ func keyRows(big bool, enter string) [][]key {
 // typeKey does what one of them says
 func (s *Screen) typeKey(name string) {
 	s.quiet()
-	s.deaf = ""
+	s.deaf, s.readable = "", false
 	switch name {
 	case "ABC", "abc":
 		s.big = !s.big
@@ -49,6 +59,12 @@ func (s *Screen) typeKey(name string) {
 			s.typed = string(r[:len(r)-1])
 		}
 		return
+	case "Signs", "Letters":
+		s.signs = !s.signs
+		return
+	case "Done":
+		s.farTyped()
+		return
 	case "Ask", "Enter":
 		s.askTyped()
 		return
@@ -57,6 +73,7 @@ func (s *Screen) typeKey(name string) {
 	}
 	if len(s.typed) < mostTyped {
 		s.typed += name
+		s.readable = true
 	}
 	s.big = false // for one letter
 }
@@ -65,6 +82,10 @@ func (s *Screen) typeKey(name string) {
 func (s *Screen) askTyped() {
 	q := strings.TrimSpace(s.typed)
 	if q == "" {
+		return
+	}
+	if s.writesFar() {
+		s.farTyped()
 		return
 	}
 	if s.typedWords(q) {
@@ -89,6 +110,15 @@ func (s *Screen) words(c *canvas) {
 		}
 	case "field":
 		title, hint, enter = s.fieldName(v.check), "Type it here", "Enter"
+	case "far":
+		for _, l := range farLines {
+			if l.id == v.check {
+				title, hint, enter = l.name, upper(l.hint), "Done"
+				if l.id == "password" && s.draft != nil && s.draft.Password != "" {
+					hint = "Type a new one. Going back keeps the old one."
+				}
+			}
+		}
 	}
 	if s.canHear() {
 		sign, _ := s.earSign()
@@ -101,7 +131,14 @@ func (s *Screen) words(c *canvas) {
 	const line, below, gap = 112, 60, 14
 	high := min(200, (c.h-below-y-2*line-70)/5)
 	top := c.h - below - 5*high
-	all := c.wrap("title", s.typed+"_", c.w-2*margin)
+	typed := s.typed
+	if s.writesFar() && s.at().check == "password" && typed != "" { // only the last one can be read
+		r := []rune(typed)
+		if typed = dots(typed); s.readable {
+			typed = typed[1:] + string(r[len(r)-1:])
+		}
+	}
+	all := c.wrap("title", typed+"_", c.w-2*margin)
 	if n := max(1, (top-y-70)/line); len(all) > n { // the end is what somebody is writing
 		all = all[len(all)-n:]
 	}
@@ -115,7 +152,7 @@ func (s *Screen) words(c *canvas) {
 		c.text("title", margin, y+(i+1)*line, k, l)
 	}
 	one := (c.w - 2*below) / 10
-	for i, row := range keyRows(s.big, enter) {
+	for i, row := range keyRows(s.big, s.signs && s.writesFar(), enter) {
 		x := (c.w - 10*one) / 2
 		for _, k := range row {
 			r := rect{x, top + i*high, k.wide * one, high}
@@ -125,7 +162,7 @@ func (s *Screen) words(c *canvas) {
 			switch {
 			case s.pressed != nil && *s.pressed == r:
 				in = accent
-			case k.name == enter && strings.TrimSpace(s.typed) != "":
+			case k.name == enter && enter == "Done", k.name == enter && strings.TrimSpace(s.typed) != "":
 				in = keyLoud
 			case k.name == enter:
 				ink = grey
@@ -158,5 +195,5 @@ func (s *Screen) drawnNow() {
 // mayTwo says whether two fingers at once mean something here. They write on the keys,
 // and they press nothing else.
 func (s *Screen) mayTwo() bool {
-	return s.at().page == "words" && (len(s.places) == 0 || s.held.rect != s.places[0].rect)
+	return (s.at().page == "words" || s.at().page == "view") && (len(s.places) == 0 || s.held.rect != s.places[0].rect)
 }

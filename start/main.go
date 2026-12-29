@@ -14,6 +14,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 	_ "time/tzdata"
@@ -21,6 +22,7 @@ import (
 	"bytesos/door"
 	"bytesos/outside"
 	"bytesos/programs/keep"
+	"bytesos/view"
 )
 
 type Config struct {
@@ -40,6 +42,8 @@ type Config struct {
 	Programs string `json:"programs"` // the folder for small programs that an AI writes, see shelf.go
 
 	Outside *outside.Model `json:"outside"` // the one of a company, for what the others do not know
+
+	Screens []Far `json:"screens"` // of other computers, see view.go
 }
 
 func readConfig(file string) (Config, error) {
@@ -64,6 +68,9 @@ func readConfig(file string) (Config, error) {
 			return c, err
 		}
 	}
+	if err := farReady(c.Screens); err != nil {
+		return c, err
+	}
 	if a := c.asks(); a != nil {
 		if a.URL == "" || a.Model == "" {
 			return c, fmt.Errorf("the agent needs a url and a model")
@@ -85,6 +92,9 @@ func turnOf(s string) int {
 
 func main() {
 	log.SetFlags(0)
+	if os.Getenv("GOMEMLIMIT") == "" { // pictures of other computers come and go quickly
+		debug.SetMemoryLimit(300 << 20)
+	}
 	inRoom()
 	file := flag.String("config", "", "configuration file")
 	dev := flag.String("panel", "/dev/fb0", "the screen")
@@ -155,7 +165,7 @@ func main() {
 			}
 		}()
 	}
-	run(conf, p, c, touches, turns, power)
+	run(newScreen("/", conf), p, c, touches, turns, power)
 }
 
 // outliveLog keeps this going when the program that writes the log down has ended first. That
@@ -192,12 +202,25 @@ type reply struct {
 	can      []act // what the model could name, when it was told
 }
 
-func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan string, power <-chan bool) {
-	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1), outgoing: make(chan string, 1)}
-	s.readCable("/")
+func newScreen(root string, conf Config) *Screen {
+	return &Screen{conf: conf, root: root, now: time.Now(), way: []visit{{page: "home"}}, question: make(chan string, 1), outgoing: make(chan string, 1)}
+}
+
+// They are shorter in tests
+var (
+	often   = 15 * time.Second // between two rounds of the regular work
+	filmFor = 30 * time.Minute // as long as nobody touches it
+	barFor  = 12 * time.Second // the buttons over a picture
+)
+
+// run is all that happens. It ends only in tests, when no more touches can come.
+func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan string, power <-chan bool) {
+	conf, root := s.conf, s.root
+	s.own = readOwn(root)
+	s.readCable(root)
 	var err error
 	door.WaitForChance() // before the first key
-	if s.door, err = newWay("/", conf.Door); err != nil {
+	if s.door, err = newWay(root, conf.Door); err != nil {
 		log.Print("no door: ", err)
 	}
 	why, tried := "", time.Now()
@@ -213,6 +236,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 	}
 	programs()
 	s.recall()
+	s.nears = make(chan []view.Near, 1)
 	house, answers := make(chan news, 1), make(chan reply, 1)
 	found, finding, missed := make(chan *Computer, 1), false, 0
 	asking := false
@@ -224,6 +248,8 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 	}
 	show := func() {
 		s.tendEars()
+		s.tendWindow()
+		s.tendNear()
 		s.now = time.Now()
 		from := time.Now()
 		s.draw(c)
@@ -240,6 +266,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 	worked, touched, woken := last, last, last // the regular work, a finger, a program that has opened by itself
 	var g gesture
 	skip := false // the touch that wakes the screen does nothing else
+	late := false // a finger has moved the picture of another computer, and it is not drawn yet
 	var side button
 	look()
 	show()
@@ -255,37 +282,67 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		if s.plug.Card != "" || s.helper.Card != "" { // somebody is walking to a computer and back
 			rest = max(rest, 10*time.Minute)
 		}
+		if s.keptView() && s.at().page == "view" { // a display goes dark when nothing happens there
+			rest = max(rest, 10*time.Minute)
+		}
 		usual := time.Minute // between two rounds of the regular work
 		if !s.resting {
-			usual = 15 * time.Second
-		}
-		wait := now.Truncate(time.Minute).Add(time.Minute + 20*time.Millisecond).Sub(now)
-		if !s.resting {
-			wait = min(wait, usual)
-			wait = min(wait, max(time.Millisecond, time.Until(last.Add(rest))))
-		}
-		if !s.asking.IsZero() || s.at().page == "making" && !s.resting && s.making.busy() {
-			wait = min(wait, time.Second)
-		}
-		if ticks {
-			wait = min(wait, max(10*time.Millisecond, time.Until(due)))
+			usual = often
 		}
 		if s.plug.Card != "" || s.helper.Card != "" || s.plug.Off && !s.resting || time.Since(s.switching) < 8*time.Second {
 			usual = 2 * time.Second
-			wait = min(wait, usual)
+		}
+		// These are points in time, and not waits: a film from another computer comes in between
+		// all the time, and must not push them away.
+		next := worked.Truncate(time.Minute).Add(time.Minute + 20*time.Millisecond)
+		sooner := func(t time.Time) {
+			if t.Before(next) {
+				next = t
+			}
+		}
+		sooner(worked.Add(usual))
+		if !s.resting && s.asking.IsZero() {
+			sooner(last.Add(rest))
+		}
+		if g := s.window; !s.resting && g.seen() && g.drawn && !g.stays {
+			sooner(g.bar)
+		}
+		if !s.asking.IsZero() || s.at().page == "making" && !s.resting && s.making.busy() {
+			sooner(worked.Add(time.Second))
+		}
+		if ticks {
+			sooner(due)
 		}
 		select {
-		case t := <-touches:
+		case t, ok := <-touches:
+			if !ok {
+				return
+			}
 			x, y := c.seen(t.x, t.y)
 			last = time.Now()
 			touched = last
 			if t.kind == "down" {
 				skip = s.resting
 				if skip {
-					s.resting = false
-					s.own = readOwn("/")
+					s.resting, s.dark = false, false
+					s.own = readOwn(root)
+					worked = last // that was the regular work
 					look()
 					show()
+				}
+			}
+			if s.at().page == "view" && s.window.seen() && !skip {
+				if t.kind == "down" {
+					s.window.mine = s.under(x, y).do == nil
+				}
+				if s.window.mine {
+					g = gesture{off: true}
+					late = s.window.finger(t, x, y, last) || late
+					if late && len(touches) == 0 { // not for each step of a fast finger
+						late = false
+						show()
+					}
+					continue
 				}
 			}
 			what := g.take(t.kind, x, y)
@@ -329,10 +386,35 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			last = time.Now()
 			touched = last
 			s.held, s.pressed, g, skip = place{}, nil, gesture{off: true}, true
+			s.window.lost(last)
 			if side.take(s, down, last); !s.resting {
-				s.own = readOwn("/")
+				s.own = readOwn(root)
 				look()
 			}
+			show()
+		case e := <-s.window.news():
+			now = time.Now()
+			was := s.resting
+			all, alive := s.glimpsed(e, now, touched)
+			if alive {
+				last = now
+			}
+			if e.err == nil { // after an error nobody waits for that
+				s.window.shown(s.resting)
+			}
+			if s.resting { // the next one can come while this one is drawn
+				continue
+			}
+			if all || was {
+				show()
+				continue
+			}
+			s.window.paint(c, e.where)
+			if err := p.send(c, c.straight()); err != nil {
+				log.Fatal("screen: ", err)
+			}
+		case <-s.window.hold():
+			s.window.isHeld()
 			show()
 		case <-side.long(now):
 			last = time.Now()
@@ -343,10 +425,11 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 				continue
 			}
 			log.Printf("turned %s", t)
-			c.face(turnOf(t))
 			// Somebody holds it. A finger that is still down belongs to the
 			// old picture.
 			last = time.Now()
+			s.window.lost(last)
+			c.face(turnOf(t))
 			s.resting, s.pressed, g, skip = false, nil, gesture{}, true
 			show()
 		case n := <-house:
@@ -358,6 +441,10 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 				s.house, s.trouble = n.house, ""
 			}
 			show()
+		case all := <-s.nears:
+			if s.nearby(all) {
+				show()
+			}
 		case h := <-s.ear():
 			last = time.Now()
 			s.hears(h)
@@ -388,7 +475,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			}
 			last = time.Now()
 			show()
-		case <-time.After(wait):
+		case <-alarm(next):
 			if t, ok := s.due(); ok && !time.Now().Before(t) {
 				s.now = time.Now()
 				s.little.next = s.now.Add(10 * time.Second) // if no answer comes
@@ -405,13 +492,13 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			if !s.resting && time.Since(last) >= rest && s.asking.IsZero() {
 				s.sleep()
 			}
-			s.own = readOwn("/")
+			s.own = readOwn(root)
 			if q := s.door.asks(); q != nil && q != s.told {
 				last, s.resting, s.told = time.Now(), false, q
 				s.way = []visit{{page: "home"}, {page: "plug"}}
 			}
 			before, card := s.plug, s.helper.Card
-			if s.readCable("/"); s.plug.Card != before.Card || s.plug.Off != before.Off || s.helper.Card != card {
+			if s.readCable(root); s.plug.Card != before.Card || s.plug.Off != before.Off || s.helper.Card != card {
 				s.switching = time.Time{}
 			}
 			s.tend()
@@ -444,7 +531,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			show()
 		case o := <-found:
 			finding = false
-			if s.readCable("/"); s.plug.Card == "" { // an answer from before it was stopped
+			if s.readCable(root); s.plug.Card == "" { // an answer from before it was stopped
 				continue
 			}
 			if o == nil {
@@ -472,4 +559,15 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			show()
 		}
 	}
+}
+
+// alarm rings at this time. When that has passed already it rings at once, so that it has the same
+// chance as everything else that is waiting.
+func alarm(at time.Time) <-chan time.Time {
+	if d := time.Until(at); d > 0 {
+		return time.After(d)
+	}
+	now := make(chan time.Time, 1)
+	now <- at
+	return now
 }

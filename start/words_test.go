@@ -37,7 +37,7 @@ func TestWords(t *testing.T) {
 			t.Helper()
 			for _, n := range names {
 				i := 1 // after the way back
-				for _, row := range keyRows(s.big, "Ask") {
+				for _, row := range keyRows(s.big, false, "Ask") {
 					for _, k := range row {
 						if k.name == n {
 							tap(s.places[i])
@@ -142,7 +142,7 @@ func TestKeyLabels(t *testing.T) {
 		c, _ := newCanvas(w, h, upright)
 		one := (c.w - 120) / 10
 		for _, big := range []bool{false, true} {
-			for _, row := range keyRows(big, "Ask") {
+			for _, row := range keyRows(big, false, "Ask") {
 				all := 0
 				for _, k := range row {
 					all += k.wide

@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"bytesos/view"
 )
 
 var (
@@ -57,9 +59,20 @@ type Screen struct {
 	places   []place
 	pressed  *rect
 	resting  bool
-	leaving  leaving // the device is being switched off
-	keep     visit   // the server that stays on the screen when it rests
-	recalled bool    // that was read from the storage
+	leaving  leaving     // the device is being switched off
+	keep     visit       // the server that stays on the screen when it rests, or the computer that this is a display of
+	dark     bool        // somebody has put the screen to rest, so only somebody here wakes it
+	window   *window     // through which the screen of another computer is seen, see view.go
+	recalled bool        // that was read from the storage
+	draft    *draft      // another computer that somebody is adding, see far.go
+	around   []view.Near // those that say that they are here
+	nears    chan []view.Near
+	seeking  bool
+	sought   time.Time
+	typing   bool // one line of it
+	signs    bool // the keys show signs instead of letters
+	readable bool // the last letter of a password, because it was typed just now
+	farFile  farFile
 
 	plug      Plug
 	computer  *Computer    // the one that was started from here
@@ -153,6 +166,10 @@ func (s *Screen) back() {
 func (s *Screen) draw(c *canvas) {
 	c.clear()
 	s.places = nil
+	s.notMixed()
+	if s.window != nil {
+		s.window.whole = false
+	}
 	if s.pc != nil {
 		s.pcDraw(c)
 		return
@@ -181,6 +198,12 @@ func (s *Screen) draw(c *canvas) {
 		s.plugPage(c)
 	case "log":
 		s.log(c, v)
+	case "view":
+		s.viewPage(c, v)
+	case "views":
+		s.viewList(c, v)
+	case "far":
+		s.farPage(c)
 	case "ask":
 		s.ask(c)
 	case "words":
@@ -348,22 +371,25 @@ func (s *Screen) rows(c *canvas, x, y, w, h int) {
 			all = append(all, helper)
 		}
 	}
+	if s.pc == nil {
+		all = append(all, row{visit{page: "views"}, func(r rect) { s.viewsRow(c, r) }})
+	}
 	if s.shelf != nil {
 		all = append(all, row{visit{page: "programs"}, func(r rect) { s.programsRow(c, r) }})
 	}
 	if s.conf.asks() != nil || s.conf.Outside != nil {
 		all = append(all, row{visit{page: "ask"}, func(r rect) { s.askRow(c, r) }})
 	}
-	if len(all) > 7 {
-		all = all[:7] // more pages come when somebody needs them
-	}
-	lines := min(len(all), 6) // the last two stand beside each other when there are more
+	all = all[:min(len(all), 12)] // more pages come when somebody needs them
+	lines := min(len(all), 6)     // the last ones stand beside each other when there are more
 	each := min(h/lines, 340)
 	y += (h - each*lines) / 2
+	alone := 2*lines - len(all)
 	for i, a := range all {
-		r := rect{x, y + min(i, 5)*each, w, each}
-		if len(all) > lines && i >= 5 {
-			r.x, r.w = x+(i-5)*w/2, w/2
+		r := rect{x, y + i*each, w, each}
+		if i >= alone && len(all) > lines {
+			n := i - alone
+			r = rect{x + n%2*w/2, y + (alone+n/2)*each, w / 2, each}
 		}
 		s.touchable(c, r, func(s *Screen) { s.open(a.do) })
 		if i > 0 {
@@ -598,7 +624,7 @@ func (s *Screen) device(c *canvas) {
 	add(o.Up > 0, "Running for", "%s", span(o.Up))
 	s.facts(c, y, f)
 	r := rect{margin - 40, c.h - 300, 800, 170}
-	s.touchable(c, r, func(s *Screen) { s.sleep() })
+	s.touchable(c, r, func(s *Screen) { s.dark = true; s.sleep() })
 	c.text("title", r.x+40, r.y+116, accent, "Rest the screen")
 	if o.Battery >= 0 && o.Limit > 0 {
 		r = rect{r.x + r.w + 40, r.y, 460, r.h}

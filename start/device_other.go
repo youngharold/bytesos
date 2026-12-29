@@ -11,12 +11,17 @@ import (
 )
 
 // Elsewhere this program only draws pictures, for tests.
-type panel struct{ w, h int }
+type panel struct {
+	w, h int
+	old  []uint32
+	seen func(*canvas, [][2]int) // each picture that is sent
+}
 
 var errNotHere = errors.New("this runs on Linux only")
 
 func openPanel(dev, tty string) (*panel, error)      { return nil, errNotHere }
-func (p *panel) show(*canvas) error                  { return errNotHere }
+func (p *panel) show(c *canvas) error                { return p.send(c, c.changes(p.old)) }
+func (p *panel) send(c *canvas, l [][2]int) error    { p.seen(c, l); return nil }
 func (p *panel) close()                              {}
 func lines(program string, take func(string)) error  { return errNotHere }
 func openTouch(w, h int) (*os.File, *fingers, error) { return nil, nil, errNotHere }

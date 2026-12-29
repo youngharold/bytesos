@@ -9,5 +9,6 @@ mkdir -p out; cd start
 [ -z "$(gofmt -l .)" ] || { echo "not formatted: $(gofmt -l . | tr '\n' ' ')"; exit 1; }
 go vet ./... && GOOS=linux GOARCH=arm64 go vet ./...
 go test -count=1 ./...
+(cd ../view; [ -z "$(gofmt -l .)" ] || { echo "view is not formatted"; exit 1; }; go vet ./... && go test -count=1 ./...)
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../out/start .
 ls -l ../out/start

@@ -34,7 +34,7 @@ Measured on a Nexus 6P. The details are in the [results of Second Shift](https:/
 | Its first job | watches 37 machines and websites, and shows them on its screen |
 | Power when idle, screen off | 0.8 W, at the first start 1.2 W |
 | After a crash or a freeze | back at work by itself |
-| Start screen | works by finger, turns with the phone, 6 MB, no other software |
+| Start screen | works by finger, turns with the phone, 9 MB, no other software |
 | Battery | charges only to the limit you set, so that it lasts for years |
 | [The plug](docs/plug.md) | the phone shows itself to a computer as a drive, a keyboard and a network card. Virtual computers start BytesOS from the same drive in about 15 seconds, and their disks stay locked. No real old computer has tried it yet |
 | [Work for an old computer](docs/work.md) | a computer that runs BytesOS from its own disk takes programs from your home and runs them locked in. A virtual one with a processor of 2008 answers questions with a small AI model, also [straight from a stick](docs/plug.md#at-its-own-screen-without-a-second-computer) |
@@ -42,6 +42,7 @@ Measured on a Nexus 6P. The details are in the [results of Second Shift](https:/
 | [Save the files of a computer that does not start](docs/plug.md#saving-the-files-first) | BytesOS reads the disk of a broken Windows without changing it, says in plain words [what is wrong with that Windows](docs/plug.md#checking-a-windows-that-does-not-start), and copies what people have there onto a USB drive or to your home, after a yes at that computer. Tested with virtual computers and disks that we made and broke ourselves, not yet with a real one |
 | [Programs that an AI writes for you](docs/programs.md) | say what you need, and a few minutes later it is on the screen of the phone, or of an old computer. The program runs in a locked room and sees nothing of the device. Works on a real phone, tested with virtual computers. The phone can give its programs to the computer that it has started |
 | [A server's screen](https://github.com/youngharold/second-shift/blob/main/docs/server.md) | the phone beside your server shows how busy and warm it is, and each of its disks: how full, how warm, and what is wrong with it. It can stay on. Works on a real phone, with a Mac, a Linux and a copy of what an Unraid server writes down. Not yet on a real Unraid server |
+| [The screen of another computer](docs/display.md) | look at it, work there with a finger, or leave the phone beside your keyboard as one more display. Encrypted when the other side can. A page of text scrolls with about 20 pictures a second. Works on a real phone, with virtual computers, not yet with a Mac or a real Linux desktop |
 | Agent | first step: answers questions about the house with a language model on another computer at home. It can only look |
 
 ## What is planned
@@ -55,7 +56,7 @@ The order is in the [roadmap](docs/roadmap.md).
 - BytesOS moves into the old computer: once it runs there by itself, you unplug the phone
 - your TV, your console, your router: locked by their maker or given up, they are still yours
 - agents that work across all devices, with a yes from their owner on the phone
-- an extra display for another computer, later the smart home
+- the smart home
 - more phones
 
 ## Read more
@@ -64,6 +65,7 @@ The order is in the [roadmap](docs/roadmap.md).
 - [How it fits together](docs/architecture.md)
 - [How it learns a machine](docs/learning.md)
 - [Small programs that an AI writes for you](docs/programs.md)
+- [The screen of another computer](docs/display.md), or one more display for it
 - [Roadmap](docs/roadmap.md)
 - [Small models on the device itself](docs/small-models.md): what an old phone can do, measured
 - [Devices](devices/README.md): what runs where, and how to add one
