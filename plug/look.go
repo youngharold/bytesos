@@ -38,6 +38,7 @@ type Report struct {
 	Changed  string   `json:"changed_disk,omitempty"` // since this start
 	Works    []string `json:"-"`                      // the programs of home that run now
 	Writing  bool     `json:"-"`                      // a job is being put on its own disk
+	Stick    bool     `json:"-"`                      // it was started from a stick that says whose it is
 }
 
 // ID says that a disk is still the same one, at the same start of this

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"bytesos/door"
@@ -44,6 +45,19 @@ func (d *doorway) answer(question string) string {
 		return ""
 	}
 	return door.Name(door.Public(d.key))
+}
+
+// guestOf is the home whose name lies on the stick that started this computer,
+// see tools/make-stick.sh. The start menu passes it on.
+func guestOf(line string) ed25519.PublicKey {
+	for _, w := range strings.Fields(line) {
+		if s, ok := strings.CutPrefix(w, "plug.home="); ok {
+			if k, err := base64.RawURLEncoding.DecodeString(s); err == nil && len(k) == ed25519.PublicKeySize {
+				return k
+			}
+		}
+	}
+	return nil
 }
 
 // ownHome finds the disk on which BytesOS is installed. One that can be taken

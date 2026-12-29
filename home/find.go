@@ -80,6 +80,16 @@ func reachOne(home ed25519.PublicKey, some []one, say string, wait time.Duration
 	return one{}, fmt.Errorf("%d computers that are called %q answer, see reach find", n, say)
 }
 
+// knock asks on every network of this machine who belongs to this home
+func knock(u *net.UDPConn, home ed25519.PublicKey) {
+	cards, _ := net.Interfaces()
+	for _, c := range cards {
+		if c.Flags&net.FlagUp != 0 && c.Flags&net.FlagMulticast != 0 && c.Flags&net.FlagLoopback == 0 {
+			u.WriteToUDP([]byte(door.Question(home)), &net.UDPAddr{IP: net.ParseIP("ff02::1"), Zone: c.Name, Port: 4242})
+		}
+	}
+}
+
 // find asks on every network of this machine which computers belong to it, and
 // says for each one in the book where it is. Who answers is no proof yet: that
 // comes with the key, when it is spoken to. With soon it does not wait long for
@@ -90,15 +100,10 @@ func find(home ed25519.PublicKey, all []one, wait time.Duration, soon bool) []on
 		return all
 	}
 	defer u.Close()
-	cards, _ := net.Interfaces()
 	end := time.Now().Add(wait)
 	b := make([]byte, 128)
 	for missing := len(all); missing > 0 && time.Now().Before(end); {
-		for _, c := range cards {
-			if c.Flags&net.FlagUp != 0 && c.Flags&net.FlagMulticast != 0 && c.Flags&net.FlagLoopback == 0 {
-				u.WriteToUDP([]byte(door.Question(home)), &net.UDPAddr{IP: net.ParseIP("ff02::1"), Zone: c.Name, Port: 4242})
-			}
-		}
+		knock(u, home)
 		u.SetReadDeadline(time.Now().Add(time.Second))
 		for {
 			n, from, err := u.ReadFromUDP(b)

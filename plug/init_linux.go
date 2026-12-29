@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"bytesos/door"
 )
 
 const (
@@ -119,14 +121,23 @@ func main() {
 	h.redraw = fresh
 	d := &doorway{root: "/", next: startNext, seen: fresh, onDisk: h.onDisk}
 	d.takeOver()
+	var lasting atomic.Pointer[doorway]
+	guest := guestOf(text("/proc/cmdline"))
+	if guest != nil && d.phone == nil {
+		d.phone = guest
+		d.over = func() bool { // the installation of this home has its own door
+			l := lasting.Load()
+			return l != nil && !l.old
+		}
+	}
 	var shop *workshop
 	var speed float64
 	had := false // it belonged to a home when it started
-	var lasting atomic.Pointer[doorway]
 	go func() {
 		// Not before the first report: an old computer may take a while to collect
 		// enough chance for a key
 		<-ready
+		door.WaitForChance()
 		if d.key == nil {
 			if _, k, err := ed25519.GenerateKey(rand.Reader); err == nil { // another one at every start
 				d.key = k
@@ -136,7 +147,7 @@ func main() {
 			if !met.Swap(true) {
 				fresh()
 			}
-		}, d, &lasting)
+		}, d, &lasting, guest != nil)
 	}()
 	for {
 		r := look("/")
@@ -158,7 +169,7 @@ func main() {
 				}
 			}()
 		}
-		r.Place = placeNow()
+		r.Place, r.Stick = placeNow(), guest != nil
 		var own Own
 		r.Own, own, _ = ownHome("/sys", "/dev")
 		if o := h.did.Load(); o != nil {
@@ -201,7 +212,7 @@ func main() {
 						shop.disk, shop.read, shop.say, shop.home = h.shelf, h.shelfRead, note, own.mark()
 						wait := ""
 						if plugged() {
-							wait = "it waits, because the phone was on the cable when this computer started"
+							wait = "it waits, because the phone or a stick started this computer"
 						}
 						last := shop.settled
 						beforeLeaving.Store(&last)
@@ -255,7 +266,9 @@ var ready = make(chan bool) // there is a first report
 
 // cable serves the phone on every network card that is a plug. On the others an
 // installed computer listens to its home, see lasting.go.
-func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway]) {
+// With a stick that says whose it is, they listen to that home until there is an
+// installation.
+func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], stick bool) {
 	<-ready
 	busy := map[string]bool{}
 	ejected := map[string]int{}
@@ -267,7 +280,12 @@ func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer
 			l := lasting.Load()
 			// Whoever starts a computer with the phone is alone with it: the home that it
 			// had until now waits outside
-			if busy[c.Name] || c.Kind != "plug" && (c.Kind != "cable" || l == nil || l.old && phone) {
+			if c.Kind == "cable" && stick && d.key != nil && (l == nil || l.old) {
+				l = d
+			} else if l != nil && l.old && phone {
+				l = nil
+			}
+			if busy[c.Name] || c.Kind != "plug" && (c.Kind != "cable" || l == nil) {
 				continue
 			}
 			if err := up(c.Name); err != nil {

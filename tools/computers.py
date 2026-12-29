@@ -41,6 +41,10 @@ class Computer:
         if plug:
             shutil.copy(f"{w}/plug.img", f"{self.d}/plug.img"); os.truncate(f"{self.d}/plug.img", 1 << 30)
             a += f"-drive if=none,id=plug,format=raw,file={self.d}/plug.img -device usb-storage,drive=plug,bootindex=1,removable=on".split()
+        if plug == "stick":                      # only a drive, and one line in it says whose it is
+            open(f"{self.d}/home.cfg", "w").write("set whose=plug.home=" + self.home("name")[1] + "\n")
+            run("mcopy", "-o", "-i", f"{self.d}/plug.img@@1M", f"{self.d}/home.cfg", "::/")
+        elif plug:
             a += f"-netdev tap,id=c,ifname={self.card},script=no,downscript=no -device usb-net,netdev=c".split()
         self.lan = f"lan{self.kind[:4]}{self.n}"; card(self.lan)  # its own network card, in the house's network
         a += f"-netdev tap,id=l,ifname={self.lan},script=no,downscript=no -device {'e1000' if self.kind == 'old' else 'e1000e'},netdev=l".split()
@@ -61,8 +65,8 @@ class Computer:
     def reach(self, *do, wait=90, key="home"):
         p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/{key}", "-at", f"[{self.ip}%{self.card}]:4244", *do], capture_output=True, timeout=wait)
         return p.returncode, p.stdout.decode(errors="replace").strip(), p.stderr.decode(errors="replace").strip()
-    def home(self, *do, key="home", wait=90):   # without the phone, by its name
-        p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/{key}", *do], capture_output=True, timeout=wait)
+    def home(self, *do, key="home", wait=90, types=""):   # without the phone, by its name
+        p = subprocess.run(["/w/build/plug/reach", "-key", f"{self.d}/{key}", *do], capture_output=True, timeout=wait, input=types.encode())
         return p.returncode, p.stdout.decode(errors="replace").strip(), p.stderr.decode(errors="replace").strip()
     def silent(self, *questions):               # nobody else gets an answer in the house's network
         u = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM); u.settimeout(2); i = socket.if_nametoindex(self.lan)

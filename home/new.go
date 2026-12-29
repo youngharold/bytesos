@@ -1,0 +1,118 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"bytesos/door"
+)
+
+// A computer that was started from a stick opens its door to the home whose
+// name is on that stick. Home does not know it yet: it has a new key at every
+// start. So a person compares six digits, as with the phone.
+
+// strangers are the computers that answer to this home and are not in the book
+func strangers(home ed25519.PublicKey, known []one, wait time.Duration) (all []one) {
+	u, err := net.ListenUDP("udp6", nil)
+	if err != nil {
+		return nil
+	}
+	defer u.Close()
+	seen := map[string]bool{}
+	for _, o := range known {
+		seen[o.name] = true
+	}
+	b := make([]byte, 128)
+	for end := time.Now().Add(wait); time.Now().Before(end); {
+		knock(u, home)
+		u.SetReadDeadline(time.Now().Add(time.Second))
+		for {
+			n, from, err := u.ReadFromUDP(b)
+			if err != nil {
+				break
+			}
+			name, ok := strings.CutPrefix(string(b[:n]), "BytesOS ")
+			if ok && len(name) == 43 && !seen[name] && from.IP.IsLinkLocalUnicast() {
+				seen[name] = true
+				all = append(all, one{name: name, at: net.JoinHostPort(from.IP.String()+"%"+from.Zone, fmt.Sprint(door.Port))})
+			}
+		}
+	}
+	return all
+}
+
+// meetNew makes the code with the one new computer, asks the person, and
+// remembers it for as long as it runs
+func meetNew(out io.Writer, in io.Reader, key ed25519.PrivateKey, known []one, guest string, wait time.Duration) error {
+	me := door.Public(key)
+	all := strangers(me, known, wait)
+	if len(all) != 1 {
+		return fmt.Errorf("%d new computers answer. One must run from your stick, with a network cable in it, and only one at a time", len(all))
+	}
+	o := all[0]
+	var who ed25519.PublicKey
+	conf, err := door.Config(key, func(k ed25519.PublicKey) bool { who = k; return door.Name(k) == o.name })
+	if err != nil {
+		return err
+	}
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: conf}
+	c := door.Straight(func(ctx context.Context) (net.Conn, error) { return d.DialContext(ctx, "tcp", o.at) })
+	c.Timeout = 30 * time.Second
+	ask := func(what string, most int64) (string, error) {
+		r, err := c.Get("https://plug" + what)
+		if err != nil {
+			return "", err
+		}
+		defer r.Body.Close()
+		b, err := io.ReadAll(io.LimitReader(r.Body, most))
+		if err == nil && r.StatusCode != http.StatusOK {
+			err = errors.New(strings.TrimSpace(string(b)))
+		}
+		return string(b), err
+	}
+	promise, err := ask("/meet", 100)
+	if err != nil {
+		return err
+	}
+	mine := door.Random()
+	theirs, err := ask("/meet?number="+mine, 100)
+	if err != nil {
+		return err
+	}
+	if door.Commit(who, me, theirs) != promise {
+		return errors.New("it does not keep its promise. Somebody may be in between. Do not go on")
+	}
+	fmt.Fprintf(out, "Its screen must show %s. Does it? Type yes: ", door.Code(who, me, theirs, mine))
+	if s, _ := bufio.NewReader(in).ReadString('\n'); strings.TrimSpace(strings.ToLower(s)) != "yes" {
+		return errors.New("then it stays a stranger. Switch it off")
+	}
+	report, err := ask("/report", 1<<20)
+	if err != nil {
+		return err
+	}
+	var r struct{ Maker, Model string }
+	if err := json.Unmarshal([]byte(report), &r); err != nil {
+		return err
+	}
+	o.label = strings.TrimSpace(r.Maker + " " + r.Model)
+	if o.label == "" {
+		o.label = "computer"
+	}
+	os.Remove(guest) // only the newest one: the others are gone after their next start
+	if err := o.keep(guest); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s. Speak to it with a piece of this name, for example: reach -on %q report\n", plain(o.label), strings.ToLower(strings.Fields(plain(o.label))[0]))
+	return nil
+}

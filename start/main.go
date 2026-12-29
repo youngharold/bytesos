@@ -15,6 +15,8 @@ import (
 	"os"
 	"time"
 	_ "time/tzdata"
+
+	"bytesos/door"
 )
 
 type Config struct {
@@ -149,6 +151,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1)}
 	s.readCable("/")
 	var err error
+	door.WaitForChance() // before the first key
 	if s.door, err = newWay("/", conf.Door); err != nil {
 		log.Print("no door: ", err)
 	}

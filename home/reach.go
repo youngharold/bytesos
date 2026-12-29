@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bufio"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -21,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -31,6 +33,8 @@ import (
 const help = `reach  works on a computer that was started from the plug, through the phone
 
   reach find                  which computers with BytesOS are there now
+  reach new                   get to know a computer that was started from a
+                              stick of this home, see tools/make-stick.sh
   reach name                  who home is: write this into the phone's
                               start.json as "door"
   reach hello                 is the door open?
@@ -106,9 +110,13 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 		fmt.Fprintln(out, door.Name(door.Public(key)))
 		return nil
 	}
-	computers := file + ".computers"
+	computers, guest := file+".computers", file+".guest"
+	known := append(book(computers), book(guest)...)
+	if do[0] == "new" && len(do) == 1 {
+		return meetNew(out, os.Stdin, key, book(computers), guest, 5*time.Second)
+	}
 	if do[0] == "find" && len(do) == 1 {
-		for _, o := range find(door.Public(key), book(computers), 3*time.Second, false) {
+		for _, o := range find(door.Public(key), known, 3*time.Second, false) {
 			if o.at == "" {
 				o.at = "does not answer"
 			}
@@ -117,7 +125,7 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 		return nil
 	}
 	if on != "" {
-		some := which(book(computers), on)
+		some := which(known, on)
 		if at == "" || at == os.Getenv("BYTESOS_PHONE") {
 			o, err := reachOne(door.Public(key), some, on, 15*time.Second)
 			if err != nil {
@@ -133,9 +141,9 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 	if at == "" {
 		return errors.New("where is the phone? Say -at ADDRESS:4244")
 	}
-	known := file + ".phone"
+	last := file + ".phone"
 	if phone == "" {
-		b, _ := os.ReadFile(known)
+		b, _ := os.ReadFile(last)
 		phone = strings.TrimSpace(string(b))
 	}
 	who := ""
@@ -166,8 +174,8 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 			b, _ := io.ReadAll(io.LimitReader(res.Body, 500))
 			return fmt.Errorf("%s: %s", res.Status, strings.TrimSpace(string(b)))
 		}
-		if b, _ := os.ReadFile(known); on == "" && strings.TrimSpace(string(b)) != phone { // it is there and has its key
-			if err := os.WriteFile(known, []byte(phone+"\n"), 0o600); err != nil {
+		if b, _ := os.ReadFile(last); on == "" && strings.TrimSpace(string(b)) != phone { // it is there and has its key
+			if err := os.WriteFile(last, []byte(phone+"\n"), 0o600); err != nil {
 				return err
 			}
 		}
@@ -308,7 +316,15 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 				continue
 			}
 			v := url.Values{"disk": {d.Name}, "id": {d.ID}, "home": {door.Name(door.Public(key))}}
-			fmt.Fprintf(letters{os.Stderr}, "%s: %d GB %s, %s. On it now: %s\nThe phone asks.\n", d.Name, d.GB, d.Kind, d.Model, d.Contents)
+			fmt.Fprintf(letters{os.Stderr}, "%s: %d GB %s, %s. On it now: %s\n", d.Name, d.GB, d.Kind, d.Model, d.Contents)
+			if slices.ContainsFunc(book(guest), func(o one) bool { return o.name == phone }) { // from a stick, so the question is here
+				fmt.Fprintf(os.Stderr, "BytesOS takes this whole disk, and everything on it is lost. Type %s to go on: ", plain(d.Name))
+				if s, _ := bufio.NewReader(os.Stdin).ReadString('\n'); strings.TrimSpace(s) != d.Name {
+					return errors.New("nothing was changed")
+				}
+			} else {
+				fmt.Fprintln(os.Stderr, "The phone asks.")
+			}
 			// Without a phone in between, this is the plug, and nobody is there to ask
 			if err := ask("POST", "/wish?"+v.Encode(), nil, 0, io.Discard); err != nil && !strings.HasPrefix(err.Error(), "404") {
 				return err

@@ -71,9 +71,10 @@ if [ "$grub_platform" = pc ]; then
     fi
 fi
 search --no-floppy --fs-uuid --set=root 4279-5465
+if [ -f /home.cfg ]; then source /home.cfg; fi    # on a stick, see tools/make-stick.sh
 function bytesos {
     echo "BytesOS starts. This can take a minute from a slow port."
-    linux /plug/kernel quiet loglevel=3 consoleblank=0 panic=30 oops=panic PLUGARGS
+    linux /plug/kernel quiet loglevel=3 consoleblank=0 panic=30 oops=panic PLUGARGS $whose
     initrd /plug/system
     boot
 }

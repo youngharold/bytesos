@@ -164,6 +164,17 @@ Whatever started a computer from the plug starts it from its own disk too, so th
 - **An installed computer locks its disks at every start,** like one that runs from the plug.
 - **A yes is for one disk at one start.** The computer gives every disk a number that is worth nothing after the next start. If a disk was swapped or the computer runs another system since the question, the yes is void. The phone reads what is on the disk from the computer itself, through the door, and shows that.
 
+**Without the phone at all: a stick.** The drive that the phone shows also works from an ordinary USB stick. It is the same drive with one more line in it: whose it is. An old computer that starts from it opens its door on its own network cable, to this one home, and stays silent to everybody else.
+
+```sh
+tools/make-stick.sh "$(out/reach name)" stick.img   # then write this image onto a stick, which erases it
+out/reach new                                       # when the computer has started: compare the six digits
+out/reach -on latitude report                       # from here on as always
+out/reach -on latitude install sda out/plug.img     # it asks here before it takes the disk
+```
+
+The line on the stick is no secret, it is only the name of your home. The computer has another key at every start, so the digits have to be compared each time, until BytesOS is on its disk. What a stick cannot do is press the keys: you choose it in the start menu of the computer yourself. `tools/stick-test.sh` does all of it with a virtual computer.
+
 **An update can go wrong without harm.** The system that the phone put on the disk is never changed from afar. A newer one goes into a place behind it and is tried once. If home does not reach it within 15 minutes, or it does not even start, the one before comes back by itself. A newer one that was fine and later fails three starts in a row makes room for the first system.
 
 **It comes back by itself.** When the kernel has a fault, the computer starts again after half a minute. When everything stands still, a small clock in the chipset does the same: most computers since about 2004 have one, and BytesOS winds it every five seconds. It stops winding when there is no first report ten minutes after the start, because then some part of the start hangs. `tools/freeze-test.sh` stops a virtual computer in this way.
@@ -219,4 +230,4 @@ Each one is finished when it has run and its result is written down.
 | 6b | Two places for a system on the disk, updates over the network | power cut at any moment of an update: the old one or the new one starts | works with virtual computers: an update runs after half a minute, a broken one makes room for the one before after about a minute, and with a damaged place the first system stays |
 | 6c | It [works for its home](work.md): programs that home sends run there, locked in | a program that tries everything to get out | works with virtual computers: about 70 ways out are shut, and a program that eats all of the memory, has thousands of children or never rests leaves the others alone |
 | 7 | The same on the first real old computer, then the phone is unplugged | it does its job for a week without help | planned |
-| 8 | A stick with a Wi-Fi adapter, for people without such a phone | a computer without the phone | planned |
+| 8 | A stick, for people without such a phone | a computer without the phone | works with virtual computers over a network cable: only its own home finds it, and installs after a yes. No real computer has started from it yet, and Wi-Fi is still missing |

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"bytesos/door"
@@ -77,5 +78,29 @@ func TestOwnHome(t *testing.T) {
 	add("sdd", "ata2", "0", &brought)
 	if n, _, err := ownHome(sys, dev); n != "" || err == nil {
 		t.Error("two of them, and it takes ", n)
+	}
+}
+
+func TestWhoseStick(t *testing.T) {
+	k := door.Public(ed25519.NewKeyFromSeed(make([]byte, 32)))
+	for line, want := range map[string]bool{
+		"quiet plug.home=" + door.Name(k):         true,
+		"plug.home=" + door.Name(k) + " panic=30": true,
+		"quiet plug.home=":                        false,
+		"quiet plug.home=" + door.Name(k)[1:]:     false,
+		"xplug.home=" + door.Name(k):              false,
+		"quiet":                                   false,
+	} {
+		if got := guestOf(line); (got != nil) != want || want && !got.Equal(k) {
+			t.Error(line, got)
+		}
+	}
+	r := look(t.TempDir())
+	r.Stick = true
+	if p := page(r, true, false, "", ""); !strings.Contains(p, "reach new") {
+		t.Error(p)
+	}
+	if p := page(r, true, false, "482 113", ""); !strings.Contains(p, "482 113") || strings.Contains(p, "phone") {
+		t.Error(p)
 	}
 }

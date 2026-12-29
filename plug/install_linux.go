@@ -131,6 +131,9 @@ func (h *hardware) write(name, id string, do func(d disk, size int64) error) (wr
 }
 
 func plugged() bool {
+	if guestOf(text("/proc/cmdline")) != nil {
+		return true // a stick is as good as the phone
+	}
 	return slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Kind == "plug" }) ||
 		len(onlyDrives("/sys", "1d6b:0104", "BytesOS")) > 0 // for a picky BIOS it is only a drive at first
 }

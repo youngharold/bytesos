@@ -130,6 +130,13 @@ func page(r Report, done, met bool, code, doing string) string {
 	if len(r.Works) > 0 {
 		b.WriteString("  \x1b[1;35mIt works for home: " + strings.Join(r.Works, ", ") + ".\x1b[0m\n")
 	}
+	if r.Stick && !met {
+		if code == "" {
+			b.WriteString("  It waits for its home on the network cable. There: reach new\n")
+		} else {
+			b.WriteString("  Its home is here and must show \x1b[1;35m" + code + "\x1b[0m.\n")
+		}
+	}
 	if met {
 		b.WriteString("  The phone on the cable shows the same.")
 		if code != "" {
