@@ -19,9 +19,11 @@ import (
 
 type giving struct {
 	name string // which one
+	to   string // which computer
 	busy bool
 	say  string // how it is, or what came of it
 	bad  bool
+	seen bool // somebody has had what came of it before them
 }
 
 const mostGiving = 5 * time.Minute // an old computer takes its time to try one
@@ -68,6 +70,12 @@ func (w *Way) give(l keep.Program) (string, error) {
 	return said, nil
 }
 
+// is says whether this computer is the one on the cable now
+func (w *Way) is(who string) bool {
+	_, now, open := w.state()
+	return open && now == who
+}
+
 // gives says whether there is a computer that a program can go to
 func (s *Screen) gives() bool {
 	if s.pc != nil || s.shelf == nil {
@@ -82,18 +90,19 @@ func (s *Screen) giveProgram(name string) {
 	if !ok || s.giving.busy {
 		return
 	}
-	s.giving = giving{name: name, busy: true, say: "The computer tries it. That can take an old one some minutes. What the program remembers stays here."}
+	_, to, _ := s.door.state()
+	s.giving = giving{name: name, to: to, busy: true, say: "The computer tries it. That can take an old one some minutes. What the program remembers stays here."}
 	go func() {
 		there, err := s.door.give(l)
 		s.shelf.tells <- func(s *Screen) bool {
-			g := giving{name: name, say: "It is on the computer now, in the list of its programs."}
+			g := giving{name: name, to: to, say: "It is on the computer now, in the list of its programs."}
 			if err != nil {
 				g.say, g.bad = plain.Replace("The computer has not taken it: "+strings.TrimRight(err.Error(), ". ")+"."), true
 			} else if there != name {
 				g.say = "It is on the computer now, and is called \"" + plain.Replace(there) + "\" there."
 			}
 			s.giving = g
-			return true
+			return s.at().page == "about" // on another page it waits, and the screen need not wake
 		}
 	}()
 }

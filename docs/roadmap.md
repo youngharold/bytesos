@@ -23,9 +23,9 @@ The table below has all steps, also those far away.
 | K | **[The Bytes Kernel](kernel.md)**, our own from the first instruction. It has [its own roadmap](kernel-roadmap.md), and in the end it carries all the others. **Paused for now:** the steps below come first, on a Linux kernel with our own system on top, so that you can use them soon | starts and draws on one phone. On virtual computers it runs checked programs, and one of them drives a network card |
 | 2 | Touch and a landscape [start screen](../start/README.md) on that phone, which turns with it | runs, from the phone's own storage |
 | 3 | Widgets: the watcher, a server, the clock | all three work on a real phone. The server's part has not been on a real server yet |
-| 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |
+| 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | all but the lock works on a real phone. The button has only had pretended presses so far |
 | 5 | Node and hub: a second device joins | planned |
-| 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, doing is planned |
+| 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, and [the first things to do](../start/README.md) after a press: write a program, open one, show or keep a page, charge or rest, start a computer. Lights and switches come next |
 | 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | virtual computers start and can be worked on from home, a real old one comes next |
 | 7a | [An old computer that works for you](work.md): home sends a program, it runs there locked in, first of all a small AI model | works with virtual computers: one with a processor of 2008 answers questions with a model of 0.8 billion parameters |
 | 7b | An agent that knows the BIOS of old computers, and [an open book](../computers/README.md) of what it learned | first piece: [when a computer starts by itself](plug.md#an-agent-that-knows-the-bios), with pretended settings |

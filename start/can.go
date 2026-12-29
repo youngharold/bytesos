@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-2.0-only
+package main
+
+import (
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"bytesos/programs/keep"
+)
+
+// What this device can do for somebody who says it in their own words: "I need a timer for
+// tea", "show me the server". The model at home hears what can be done just now, and names one
+// or two of it. That is all it can do. What it names becomes a line to press, in our words and
+// not in the model's, and nothing happens before somebody presses it. So it does not matter
+// much when a model is wrong, or when a name on the board tries to talk to it.
+
+// act is one of these things
+type act struct {
+	deed               // do is what the model says to name it
+	why  string        // and when it should
+	of   string        // many that differ only in a name: what stands for all of them
+	also bool          // the house has two of this name, so this one has another here
+	run  func(*Screen) // after the press
+}
+
+const (
+	mostOffers = 2
+	mostWishes = 400 // letters of a question that becomes a program
+)
+
+func (s *Screen) can() (all []act) {
+	add := func(do, title, small, why string, run func(*Screen)) {
+		all = append(all, act{deed: deed{do, title, small}, why: why, run: run})
+	}
+	each := func(what, name, title, small, why string, run func(*Screen)) {
+		all = append(all, act{deed: deed{what + " " + name, title, small}, why: why, of: what + " NAME", run: run})
+	}
+	if s.making != nil {
+		add("making", "See the program being written", "One at a time: finish it or drop it there", "show the program that an AI is writing or could not finish; a new one can only come after it", func(s *Screen) { s.open(visit{page: "making"}) })
+	} else if wish := s.asked; s.shelf != nil && s.conf.Agent != nil && utf8.RuneCountInString(wish) <= mostWishes {
+		add("make", "Write this program", "The AI at home does it. It opens when it is ready",
+			"write a new small program for the owner: a timer, a list, a counter, a calculator, a quiz, a game", func(s *Screen) { s.wish(keep.Wish{Wish: wish}) })
+	}
+	for _, n := range s.shelf.names() {
+		each("open", n, "Open "+n, "", "open one of the owner's small programs, also when the owner says something that belongs into it, because only the owner can enter it there", func(s *Screen) { s.openProgram(n) })
+	}
+	if s.house != nil {
+		many := map[string]int{}
+		for _, g := range s.house.Groups {
+			for _, r := range g.Rows {
+				many[strings.ToLower(r.Name)]++
+			}
+		}
+		for _, g := range s.house.Groups {
+			for _, r := range g.Rows {
+				v, name, also := visit{page: "check", group: g.Name, check: r.Name}, r.Name, many[strings.ToLower(r.Name)] > 1
+				if also {
+					name += " (" + g.Name + ")"
+				}
+				// How it is stands there in our words. What a server says about itself is on its page
+				each("show", name, "Show "+name, map[string]string{"ok": "All is well there", "down": "It has a problem", "slow": "It wants a look"}[r.State], "show the page of one of the checks of the house", func(s *Screen) { s.open(v) })
+				all[len(all)-1].also = also
+				if r.Health != nil && (s.keep.group != v.group || s.keep.check != v.check) {
+					each("keep", name, "Keep "+name+" on the screen", "Also while the screen rests", "let the page of this server stay on the screen all the time", func(s *Screen) {
+						s.open(v)
+						s.leaveOn(v)
+					})
+				}
+			}
+		}
+		add("news", "Show what happened", "", "show the list of all that happened lately", func(s *Screen) { s.open(visit{page: "log"}) })
+	}
+	if s.kept() != nil {
+		add("clock", "Let the clock come back", "The server's page goes when the screen rests", "end that a server's page stays on the screen all the time", func(s *Screen) {
+			s.leaveOn(visit{})
+			s.way = s.way[:1]
+		})
+	}
+	if s.plug.Ready {
+		add("computer", "Start a computer", "Plug me into an old one", "start another computer from this device over a cable, to look at it, to repair its Windows, to save its files or to put BytesOS on it", func(s *Screen) { s.open(visit{page: "plug"}) })
+	}
+	if o := s.own; o.Battery >= 0 && o.Limit > 0 {
+		care := func(ready bool) func(*Screen) {
+			return func(s *Screen) {
+				s.unsaved = false
+				s.open(visit{page: "battery"})
+				s.setCare(o.Limit, ready)
+			}
+		}
+		if o.Ready {
+			add("half", "Rest the battery at half", "Best while the device stays on its cable", "keep the battery at half, because the device stays on its cable", care(false))
+		} else {
+			add("full", "Charge the battery", "Up to its limit, for carrying the device around", "charge the battery up to its limit and not above it, because the owner wants to carry the device around", care(true))
+		}
+	}
+	add("off", "Switch off or start again", "I ask once more", "open the page on which the owner can switch this device itself off or start it again; never for a light or another thing", func(s *Screen) { s.open(visit{page: "off", group: "asked"}) })
+	add("rest", "Rest the screen", "", "make the screen dark now", func(s *Screen) { s.sleep() })
+	return
+}
+
+// inWords is that in words for the model. Things that differ only in a name are one line, and the
+// names are left out when they are in the state of the house anyway.
+func inWords(all []act) map[string]string {
+	m, names, twice := map[string]string{}, map[string][]string{}, []string{}
+	for _, a := range all {
+		if a.of == "" {
+			m[a.do] = a.why
+		} else if m[a.of] = a.why; !strings.HasPrefix(a.of, "show ") {
+			_, n, _ := strings.Cut(a.do, " ")
+			names[a.of] = append(names[a.of], n)
+		} else if a.also {
+			_, n, _ := strings.Cut(a.do, " ")
+			twice = append(twice, n)
+		}
+	}
+	if len(twice) > 0 {
+		m["show NAME"] += "; some names are there more than once, and these are the exact ones: " + strings.Join(twice, ", ")
+	}
+	for k, n := range names {
+		m[k] += "; NAME is one of: " + strings.Join(n, ", ")
+	}
+	return m
+}
+
+// named takes the lines out of an answer that begin with DO and name one of these things. All
+// other lines stay, because "DO NOT switch the server off" is something to read.
+func named(answer string, all []act) (text string, do []string) {
+	var rest []string
+	for l := range strings.Lines(answer) {
+		k, ok := strings.CutPrefix(strings.TrimLeft(l, " \t`*-"), "DO")
+		if !ok || k == "" || !strings.ContainsRune(" :`*\n\r", rune(k[0])) {
+			rest = append(rest, l)
+			continue
+		}
+		a, ok := match(all, strings.Trim(k, " \t\r\n:`*\"'"))
+		if !ok { // a name can end with a dot, and a sentence does
+			a, ok = match(all, strings.Trim(k, " \t\r\n:`*\"'."))
+		}
+		if !ok {
+			rest = append(rest, l)
+		} else if len(do) < mostOffers && !slices.Contains(do, a.do) {
+			do = append(do, a.do)
+		}
+	}
+	return strings.TrimSpace(strings.Join(rest, "")), do
+}
+
+// match finds the one of this name. Large and small letters only count when there are two.
+func match(all []act, do string) (act, bool) {
+	i := slices.IndexFunc(all, func(a act) bool { return a.do == do })
+	if i < 0 {
+		i = slices.IndexFunc(all, func(a act) bool { return strings.EqualFold(a.do, do) })
+	}
+	if i < 0 {
+		return act{}, false
+	}
+	return all[i], true
+}
+
+// find is what a name means now. Something can have gone since it was said.
+func (s *Screen) find(do string) (act, bool) { return match(s.can(), do) }
+
+// still are the offers that can be done now
+func (s *Screen) still() (all []deed) {
+	if s.pc != nil {
+		return s.pc.still()
+	}
+	for _, do := range s.offers {
+		if a, ok := s.find(do); ok {
+			all = append(all, a.deed)
+		}
+	}
+	return
+}
+
+// do is the press on an offer. The question is settled then, and the way back leads home.
+func (s *Screen) do(name string) {
+	if a, ok := s.find(name); ok {
+		s.again()
+		s.way = s.way[:1]
+		a.run(s)
+	}
+}

@@ -205,6 +205,16 @@ const agentRole = `You are the agent of BytesOS, on the small screen of a device
 	`Answer in plain English, in at most 60 words, as plain text without lists or marks. Say what matters first. ` +
 	`Use only what is in the JSON. If the answer is not in it, say so.`
 
+// This comes along when there is something that the device can do
+const agentCan = `
+
+There is one more thing. The device can do what is listed under "can" in the JSON, after its owner has pressed a button for it. ` +
+	`When the owner wants one of these things done, or wants to have or to see something that one of them gives, make the first line of your answer DO and its name from the list, for example: DO rest ` +
+	`In a name with NAME put the exact name of the thing, for example: DO show Kitchen radio ` +
+	`Then say in one short sentence, on the next line, what the button will do. Never say that it is done already. ` +
+	`Use at most two such lines, and none when the owner only asks a question that your answer settles. ` +
+	`When the owner wants something that is not on the list, say in one sentence that this device cannot do that yet.`
+
 // said puts the readings into words that a model cannot take for something else.
 func (o Own) said() map[string]string {
 	m := map[string]string{}
@@ -231,12 +241,17 @@ func (o Own) said() map[string]string {
 }
 
 // ask sends the question and the state of the house, and nothing else.
-func (a *Agent) ask(ctx context.Context, question string, h *House, o Own) (string, error) {
-	state, err := json.Marshal(map[string]any{"now": time.Now().Format("Monday, January 2, 2006, 3:04 PM"), "house": h, "device": o.said()})
+func (a *Agent) ask(ctx context.Context, question string, h *House, o Own, can map[string]string) (string, error) {
+	all, role := map[string]any{"now": time.Now().Format("Monday, January 2, 2006, 3:04 PM"), "house": h, "device": o.said()}, agentRole
+	if len(can) > 0 {
+		all["can"] = can
+		role += agentCan
+	}
+	state, err := json.Marshal(all)
 	if err != nil {
 		return "", err
 	}
-	return a.say(ctx, map[string]any{"max_tokens": 4000}, agentRole, "The state of the house:\n"+string(state)+"\n\nThe question: "+question)
+	return a.say(ctx, map[string]any{"max_tokens": 4000}, role, "The state of the house:\n"+string(state)+"\n\nThe question: "+question)
 }
 
 // Away from home nobody answers at all, and then the own model should not wait long

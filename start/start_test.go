@@ -484,7 +484,7 @@ func TestAsk(t *testing.T) {
 	defer srv.Close()
 	s := sample(true)
 	a := &Agent{URL: srv.URL + "/v1/", Model: "m"}
-	text, err := a.ask(t.Context(), "Is all well?", s.house, s.own)
+	text, err := a.ask(t.Context(), "Is all well?", s.house, s.own, nil)
 	if err != nil || text != "All is well." {
 		t.Error(text, err)
 	}

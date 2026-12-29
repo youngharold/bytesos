@@ -181,9 +181,9 @@ func (c *Config) asks() *Agent {
 var questions = []string{"Is everything all right?", "What happened lately?", "What should I look at first?"}
 
 // answer asks the stronger model at home first. When that cannot be reached,
-// the small one on this device answers. by says which one it was.
-func (c *Config) answer(question string, h *House, o Own) (text, by string, err error) {
-	err = errors.New("there is no model")
+// the small one on this device answers. Only the first one hears what the device can do.
+func (c *Config) answer(question string, h *House, o Own, can []act) reply {
+	text, by, err := "", "", errors.New("there is no model")
 	try := func(name string, ask func(context.Context, string, *House, Own) (string, error)) bool {
 		ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer stop()
@@ -193,11 +193,13 @@ func (c *Config) answer(question string, h *House, o Own) (text, by string, err 
 		by = name
 		return err == nil
 	}
-	if c.Agent != nil && try(c.Agent.Name, c.Agent.ask) {
-		return
+	if c.Agent != nil && try(c.Agent.Name, func(ctx context.Context, q string, h *House, o Own) (string, error) {
+		return c.Agent.ask(ctx, q, h, o, inWords(can))
+	}) {
+		return reply{text, by, nil, can}
 	}
 	if c.Own != nil {
 		try(c.Own.Name, c.Own.ask)
 	}
-	return
+	return reply{text, by, err, nil}
 }

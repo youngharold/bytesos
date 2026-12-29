@@ -729,6 +729,7 @@ type hardware struct {
 	base      string
 	mu        sync.Mutex
 	loading   sync.Mutex // a driver may need one that is still on its way in
+	trying    sync.Mutex // a program that was sent, through whichever door
 	tried     map[string]bool
 	last      time.Time // when something new was seen
 	changed   chan bool

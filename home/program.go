@@ -32,6 +32,9 @@ func putProgram(ask asker, file string, say io.Writer) error {
 	}
 	name := strings.Builder{}
 	if err := ask("PUT", "/program", bytes.NewReader(j), int64(len(j)), &name); err != nil {
+		if strings.HasPrefix(err.Error(), "404") {
+			return errors.New("the BytesOS there is an older one, which takes no programs")
+		}
 		return err
 	}
 	fmt.Fprintf(say, "It is in the list there, as %q.\n", strings.TrimSpace(name.String()))

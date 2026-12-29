@@ -177,24 +177,25 @@ func (s *Screen) programList(c *canvas) {
 
 // aboutProgram is what somebody can do with a program besides using it
 func (s *Screen) aboutProgram(c *canvas) {
-	l := &s.little
+	l, send := &s.little, s.gives() // home was let in there, so somebody has compared the codes
 	y := s.head(c, l.name, "", grey) + 40
 	if r := l.now; r != nil {
-		say := "You wanted: " + r.Wish
+		// It can have come from another device. Then the other words are not ours, so they stand in quotes,
+		// and however long they are, the first sentence stays
+		quoted := func(s string) string { return `"` + strings.ReplaceAll(plain.Replace(s), `"`, "'") + `"` }
+		say := "It sees nothing of this device and cannot reach the network."
 		if r.By != "" {
-			by := r.By
-			if strings.HasPrefix(by, "AI ") {
-				by = "The " + by
-			}
-			say += "\n" + by + " has written it. It sees nothing of this device and cannot reach the network."
+			say += "\nWritten by " + quoted(r.By)
 		}
+		say += "\nMade from these words: " + quoted(r.Wish)
 		k, text := grey, c.lines("body", plain.Replace(say), c.w-2*margin, 5)
 		end := y + 76*len(text)
-		if g := s.giving; g.name == l.name {
+		if g := s.giving; g.name == l.name && send && s.door.is(g.to) {
 			if g.bad {
 				k = paint["down"]
 			}
 			text = c.lines("body", g.say, c.w-2*margin, 5)
+			s.giving.seen = !g.busy
 		}
 		for _, t := range text {
 			c.text("body", margin, y+60, k, t)
@@ -214,7 +215,6 @@ func (s *Screen) aboutProgram(c *canvas) {
 		{"Let it begin anew", func(s *Screen) { s.open(visit{page: "away", group: "anew"}) }},
 		{"Take it away", func(s *Screen) { s.open(visit{page: "away"}) }},
 	}
-	send := s.gives() // home was let in there, so somebody has compared the codes
 	if send {
 		all = append(all[:1:1], append([]choice{{"Send it to the computer", func(s *Screen) { s.giveProgram(l.name) }}}, all[1:]...)...)
 	}
@@ -483,7 +483,12 @@ func (s *Screen) program(c *canvas) {
 	y := s.head(c, c.cut("title", title, c.w-2*margin-420), "", grey)
 	about := rect{c.w - margin - 240, 0, margin + 240, 230}
 	defer func() { // last, so that nobody comes to it by accident with the keyboard
-		s.touchable(c, about, func(s *Screen) { s.open(visit{page: "about"}) })
+		s.touchable(c, about, func(s *Screen) {
+			if !s.giving.busy && s.giving.seen { // what came of the last time is old
+				s.giving = giving{}
+			}
+			s.open(visit{page: "about"})
+		})
 		for i := range 3 {
 			c.dot(c.w-margin-20-i*36, 146, 8, accent)
 		}

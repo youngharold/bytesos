@@ -88,6 +88,14 @@ type staying struct {
 	Check string `json:"check,omitempty"`
 }
 
+// leaveOn is what somebody chooses: this server, or none
+func (s *Screen) leaveOn(v visit) {
+	s.keep = v
+	if err := s.writeKept(); err != nil { // it stays anyway, until the next start
+		log.Print("what stays on the screen: ", err)
+	}
+}
+
 func (s *Screen) writeKept() error {
 	name := filepath.Join(s.root, stays)
 	s.recalled = true // what somebody chooses now counts more
@@ -218,11 +226,10 @@ func (s *Screen) server(c *canvas, v *visit, w Row) {
 	} else {
 		r := rect{c.w - margin - 760, c.h - 130, 760, 120}
 		s.touchable(c, r, func(s *Screen) {
-			if s.keep = (visit{page: "check", group: v.group, check: v.check}); kept {
-				s.keep = visit{}
-			}
-			if err := s.writeKept(); err != nil { // it stays anyway, until the next start
-				log.Print("what stays on the screen: ", err)
+			if kept {
+				s.leaveOn(visit{})
+			} else {
+				s.leaveOn(visit{page: "check", group: v.group, check: v.check})
 			}
 		})
 		t := "Keep this on"

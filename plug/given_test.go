@@ -5,10 +5,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"io"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"bytesos/door"
 	"bytesos/programs/keep"
@@ -66,14 +70,34 @@ func TestGiven(t *testing.T) {
 	if c, _ := put(d, "PUT", `{"text":"x"}`); c != 503 {
 		t.Error(c)
 	}
-	d.trying.Lock()
+	fails = errTrying
 	if c, _ := put(d, "PUT", `{"text":"x"}`); c != 409 {
 		t.Error("two at a time:", c)
 	}
-	d.trying.Unlock()
 	wait := &doorway{root: t.TempDir(), key: k, phone: door.Public(k), waits: true, sent: map[string]bool{}, receive: d.receive}
 	n := len(got)
 	if c, _ := put(wait, "PUT", `{"text":"x"}`); c == 200 || len(got) != n {
 		t.Error("before anybody there has said yes:", c)
 	}
+}
+
+// A sender that stops in the middle keeps nobody else waiting
+func TestGivenHalf(t *testing.T) {
+	var got int
+	d := &doorway{receive: func(ctx context.Context, l keep.Program) (string, error) { got++; return l.Name, ctx.Err() }}
+	srv := httptest.NewServer(http.HandlerFunc(d.given))
+	defer srv.Close()
+	half, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer half.Close()
+	io.WriteString(half, "PUT /program HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{\"text\":")
+	time.Sleep(50 * time.Millisecond)
+	r, _ := http.NewRequest("PUT", srv.URL+"/program", strings.NewReader(`{"text":"# Tea\n"}`))
+	res, err := http.DefaultClient.Do(r)
+	if err != nil || res.StatusCode != 200 || got != 1 {
+		t.Fatal(res, err, got)
+	}
+	res.Body.Close()
 }

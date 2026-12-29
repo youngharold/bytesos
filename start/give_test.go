@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -136,5 +137,48 @@ func TestGivePages(t *testing.T) {
 				t.Errorf("%s: %d places", one.name, rows)
 			}
 		}
+	}
+}
+
+// What came of it belongs to one computer, and to the last time
+func TestGiveOld(t *testing.T) {
+	s := giver(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "Water\n") })
+	s.door.computer = "one"
+	s.giveProgram("Water")
+	(<-s.shelf.tells)(s)
+	c, _ := newCanvas(1440, 2560, topLeft)
+	before := func() []byte { s.draw(c); var b bytes.Buffer; png.Encode(&b, c.picture()); return b.Bytes() }
+	there := before()
+	s.door.computer = "two"
+	other := before()
+	s.giving = giving{}
+	if bytes.Equal(there, other) || !bytes.Equal(other, before()) {
+		t.Error("the next computer is said to have it")
+	}
+	dots := func() {
+		s.draw(c)
+		for _, p := range s.places {
+			if p.x > c.w-400 && p.y < 200 {
+				p.do(s)
+				break
+			}
+		}
+		if s.at().page != "about" {
+			t.Fatal(s.at())
+		}
+	}
+	s.back()
+	s.door.computer = "one"
+	s.giveProgram("Water")
+	if (<-s.shelf.tells)(s) {
+		t.Error("the screen wakes for what is on another page")
+	}
+	if dots(); s.giving.say == "" {
+		t.Error("nobody has read it, and it is gone")
+	}
+	s.draw(c)
+	s.back()
+	if dots(); s.giving != (giving{}) {
+		t.Error("it is still there: ", s.giving)
 	}
 }

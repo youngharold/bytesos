@@ -148,7 +148,7 @@ func (s *Screen) words(c *canvas) {
 func (s *Screen) drawnNow() {
 	if at := fmt.Sprint(len(s.way), s.at().page); at != s.drawn {
 		wait := 500 * time.Millisecond
-		if p := s.at().page; p == "send" || p == "may" { // its button lies where the one before it was
+		if v := s.at(); v.page == "send" || v.page == "may" || v.page == "off" && v.group != "" { // its button lies where the one before it was
 			wait = 2 * time.Second
 		}
 		s.drawn, s.calm = at, time.Now().Add(wait)

@@ -4,6 +4,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -56,8 +57,9 @@ type Screen struct {
 	places   []place
 	pressed  *rect
 	resting  bool
-	keep     visit // the server that stays on the screen when it rests
-	recalled bool  // that was read from the storage
+	leaving  leaving // the device is being switched off
+	keep     visit   // the server that stays on the screen when it rests
+	recalled bool    // that was read from the storage
 
 	plug      Plug
 	computer  *Computer    // the one that was started from here
@@ -90,8 +92,9 @@ type Screen struct {
 	asked    string
 	asking   time.Time // since when, zero when it is not
 	answer   string
-	badly    bool   // the answer is an error
-	by       string // who answered
+	offers   []string // what the model has named of all that this device can do, see can.go
+	badly    bool     // the answer is an error
+	by       string   // who answered
 	question chan string
 
 	letter   letter      // to the model outside, see outside.go
@@ -170,6 +173,8 @@ func (s *Screen) draw(c *canvas) {
 		s.check(c, v)
 	case "device":
 		s.device(c)
+	case "off":
+		s.offPage(c)
 	case "battery":
 		s.battery(c)
 	case "plug":
@@ -743,7 +748,10 @@ func (s *Screen) ask(c *canvas) {
 		}
 		// Last, because Enter means the first question
 		s.places = append(s.places, place{rect: field, do: func(s *Screen) { s.open(visit{page: "words"}) }})
-		note := "It sees this board and answers at home. It cannot change anything."
+		note := "It sees this board and answers at home. When this device can do what you want, it offers that, and you decide."
+		if s.conf.Agent == nil {
+			note = "It sees this board and answers on this device. It cannot change anything."
+		}
 		if s.pc != nil {
 			note = "The small model on this computer reads it. When this computer can do what you want, it offers that, and you decide. Otherwise it answers, and it can be wrong."
 		}
@@ -761,12 +769,18 @@ func (s *Screen) ask(c *canvas) {
 	var can []deed
 	if s.pc != nil {
 		can = s.pc.still()
+	} else if s.asking.IsZero() && !s.badly {
+		can = s.still()
 	}
 	if len(can) > 0 {
-		c.text("small", margin, y-60, grey, "This computer can do that:")
+		say := "This computer can do that:"
+		if s.pc == nil {
+			say = "I can do that:"
+		}
+		c.text("small", margin, y-60, grey, say)
 		wide := c.w - 2*margin
-		if len(can) > 1 && c.w > c.h { // beside each other, so there is room for the answer
-			wide = wide/2 - 60
+		if half := wide/2 - 60; len(can) > 1 && c.w > c.h && !slices.ContainsFunc(can, func(d deed) bool { return c.width("title", d.title) > half-100 }) {
+			wide = half // beside each other, so there is more room for the answer
 		}
 		for i, d := range can {
 			x := margin
@@ -775,6 +789,10 @@ func (s *Screen) ask(c *canvas) {
 			}
 			r := rect{x - 40, y - 30, wide + 80, 200}
 			s.touchable(c, r, func(s *Screen) {
+				if s.pc == nil {
+					s.do(d.do)
+					return
+				}
 				switch d.do {
 				case "off", "restart": // these ask nobody again, so that page does
 					s.open(visit{page: "off"})
@@ -784,7 +802,12 @@ func (s *Screen) ask(c *canvas) {
 					s.pc.want(d.do)
 				}
 			})
-			c.text("title", x, y+74, accent, c.cut("title", d.title, wide-100))
+			s.places[len(s.places)-1].say = d.title // the other one can come to the same place
+			style := "title"
+			if c.width(style, d.title) > wide-100 { // a long name may be smaller, but not cut
+				style = "body"
+			}
+			c.text(style, x, y+74, accent, c.cut(style, d.title, wide-100))
 			c.right("title", x+wide, y+74, accent, "›")
 			c.text("small", x, y+140, grey, c.cut("small", d.small, wide))
 			if wide > c.w/2 || i == len(can)-1 {
@@ -824,10 +847,14 @@ func (s *Screen) ask(c *canvas) {
 			y += step
 		}
 	}
-	if s.answer == "" && s.asking.IsZero() && (s.pc == nil || !s.pc.sure) { // the letter was not sent
-		c.text("title", margin, y, grey, "Not asked yet")
-	} else if s.answer == "" && s.asking.IsZero() && len(can) == 0 {
-		c.text("title", margin, y, grey, "Not now, this computer is busy")
+	if s.answer == "" && s.asking.IsZero() && len(can) == 0 {
+		say := "Not asked yet" // the letter was not sent
+		if s.pc != nil && s.pc.sure {
+			say = "Not now, this computer is busy"
+		} else if len(s.offers) > 0 {
+			say = "That does not work just now"
+		}
+		c.text("title", margin, y, grey, say)
 	}
 	s.stronger(c)
 	r := rect{margin - 40, c.h - 220, 900, 170}
@@ -842,13 +869,13 @@ func (s *Screen) put(q string) {
 		return
 	}
 	if s.conf.Agent == nil && s.conf.Own == nil {
-		s.asked, s.answer, s.badly, s.far, s.typed = q, "", false, false, ""
+		s.asked, s.answer, s.badly, s.far, s.typed, s.offers = q, "", false, false, "", nil
 		s.write()
 		return
 	}
 	select {
 	case s.question <- q:
-		s.asked, s.answer, s.badly, s.far, s.asking, s.typed = q, "", false, false, s.now, ""
+		s.asked, s.answer, s.badly, s.far, s.asking, s.typed, s.offers = q, "", false, false, s.now, "", nil
 	default:
 	}
 }

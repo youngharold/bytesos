@@ -82,7 +82,6 @@ type doorway struct {
 	air               *air                                                               // the computer's own Wi-Fi
 	far               *far                                                               // and its stronger AI
 	programs          *keep.Programs                                                     // and what an AI has written for somebody here
-	trying            sync.Mutex                                                         // one that was sent
 	receive           func(ctx context.Context, l keep.Program) (name string, err error) // tries it and keeps it
 	join              func(n network, proved bool, home string) (trial bool, err error)  // see hardware.join
 }

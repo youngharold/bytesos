@@ -485,11 +485,11 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 				}
 				wanted <- much
 				if _, sure := look.offers(much); sure {
-					answers <- reply{"", "this computer", nil}
+					answers <- reply{by: "this computer"}
 					return
 				}
 				t, err := s.conf.Agent.say(ctx, map[string]any{"max_tokens": 120, "chat_template_kwargs": map[string]bool{"enable_thinking": false}}, pcRole, facts+"\nThe question: "+q)
-				answers <- reply{t, "this computer", err}
+				answers <- reply{text: t, by: "this computer", err: err}
 			}()
 		default:
 			if !p.look.Asks {

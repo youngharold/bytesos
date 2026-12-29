@@ -21,6 +21,8 @@ func (p *panel) close()                              {}
 func lines(program string, take func(string)) error  { return errNotHere }
 func openTouch(w, h int) (*os.File, *fingers, error) { return nil, nil, errNotHere }
 
+func openPower() (*os.File, error) { return nil, errNotHere }
+
 func openGlass(dev string, turn int) (*glass, error) { return nil, errNotHere }
 func openMice(dev string, out chan<- move) error     { return errNotHere }
 

@@ -182,7 +182,7 @@ func (p *pc) still() (all []deed) {
 
 // again clears the page for the next question
 func (s *Screen) again() {
-	s.asked, s.answer, s.far, s.badly, s.at().shift = "", "", false, false, 0
+	s.asked, s.answer, s.far, s.badly, s.offers, s.at().shift = "", "", false, false, nil, 0
 	if s.pc != nil {
 		s.pc.offers, s.pc.sure = nil, false
 	}

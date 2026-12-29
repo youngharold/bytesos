@@ -31,7 +31,7 @@ While the phone is the [plug](plug.md) of a computer that runs BytesOS, touch th
 
 - **What it remembers stays on the phone.** Only its text goes along, and the wish that it was made from.
 - **The computer believes nobody.** It uses the program about a hundred times in the locked room first, like one that an AI has just written, and takes it only if it works. It also goes over the name and all other words that came with it.
-- **It never says which programs are there already.** One with the same name gets a number. The same one twice is there once.
+- **It does not list the programs that are there already.** One with the same name gets a number. One that is there word for word is not put there twice, and whoever sends it hears its name.
 - It only goes this way. A computer does not send programs to the phone yet.
 
 ## What a program can do, and what not

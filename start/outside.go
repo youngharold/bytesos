@@ -93,7 +93,7 @@ func (c *Config) send(text string) reply {
 	if n := []rune(t); len(n) > 6000 {
 		t = string(n[:6000]) + "…"
 	}
-	return reply{t, c.Outside.Name, err}
+	return reply{text: t, by: c.Outside.Name, err: err}
 }
 
 // who answers a question first

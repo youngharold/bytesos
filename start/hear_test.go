@@ -84,7 +84,8 @@ func TestNobodySpeaks(t *testing.T) {
 func TestQuiet(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
 	ready := gone + "-not-yet"
-	s := earsOf(t, "trap 'echo >"+gone+"' EXIT\ntrap 'exit 1' TERM\necho >"+ready+"\nsleep 60 | sleep 60")
+	// Like the real one, it ends its own programs too: a signal to all can miss one that is just starting
+	s := earsOf(t, "trap 'kill $(jobs -p); echo >"+gone+"' EXIT\ntrap 'exit 1' TERM\nsleep 60 | sleep 60 &\necho >"+ready+"\nwait $!")
 	s.speak()
 	for range 200 { // a busy computer takes its time
 		if _, err := os.Stat(ready); err == nil {

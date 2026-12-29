@@ -73,7 +73,7 @@ func Name(program, wish string) string {
 	if len(name) > 28 {
 		name = strings.TrimSpace(name[:28])
 	}
-	if name == "" {
+	if name == "" || strings.EqualFold(name, "more") || strings.EqualFold(name, "make a new one") { // these are rows of the list itself
 		return "Program"
 	}
 	return strings.ToUpper(name[:1]) + name[1:]

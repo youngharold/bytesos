@@ -153,6 +153,10 @@ func (h *hardware) makeHere(f *face, x *far, w *way) error {
 
 // receive tries a program that was sent, and puts it into the list
 func (h *hardware) receive(ctx context.Context, f *face, l keep.Program) (string, error) {
+	if !h.trying.TryLock() {
+		return "", errTrying
+	}
+	defer h.trying.Unlock()
 	if name, ok := h.programs.Same(l.Text); ok { // sent once more, the answer was lost
 		return name, nil
 	}

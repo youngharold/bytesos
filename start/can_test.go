@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: GPL-2.0-only
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestNamed(t *testing.T) {
+	var all []act
+	for _, do := range []string{"rest", "make", "show Media server", "keep Media server", "a", "b", "c", "show Radio", "show radio", "show ACME Inc."} {
+		all = append(all, act{deed: deed{do: do}})
+	}
+	for _, c := range []struct {
+		in, text string
+		do       []string
+	}{
+		{"All is well.", "All is well.", nil},
+		{"DO rest\nThe screen goes dark.", "The screen goes dark.", []string{"rest"}},
+		{"DO: show Media server\nDO: keep media server.\nIt stays.", "It stays.", []string{"show Media server", "keep Media server"}},
+		{"`DO make`\r\n\r\nI write it.\r\n", "I write it.", []string{"make"}},
+		{"**DO rest**", "", []string{"rest"}},
+		{"It can be done.\nDO rest", "It can be done.", []string{"rest"}},
+		{"DO a\nDO b\nDO c\nDO a", "", []string{"a", "b"}},
+		{"DO make\nDO MAKE", "", []string{"make"}},
+		{"DO show radio\nDO show Radio", "", []string{"show radio", "show Radio"}},
+		{"DO\nyes", "DO\nyes", nil},
+		{"DO NOT switch the server off.\nIt rebuilds a disk.", "DO NOT switch the server off.\nIt rebuilds a disk.", nil},
+		{"DO erase", "DO erase", nil},
+		{"DO show ACME Inc.\nDO rest.", "", []string{"show ACME Inc.", "rest"}},
+		{"DO rest The button makes the screen dark.", "DO rest The button makes the screen dark.", nil},
+		{"DOWN is the server.\nDo rest.", "DOWN is the server.\nDo rest.", nil},
+		{"DON'T worry", "DON'T worry", nil},
+		{"", "", nil},
+	} {
+		if text, do := named(c.in, all); text != c.text || !slices.Equal(do, c.do) {
+			t.Errorf("%q: %q %q", c.in, text, do)
+		}
+	}
+	if text, do := named("DO rest", nil); text != "DO rest" || do != nil {
+		t.Error("a model that was told nothing names something")
+	}
+}
+
+func has(s *Screen, do string) bool { _, ok := s.find(do); return ok }
+
+func withOffers(t *testing.T) *Screen {
+	s, _ := withServer(6)
+	s.root, s.way = t.TempDir(), s.way[:1]
+	for _, d := range []string{"/tmp", "/data/settings", "/sys/class/power_supply/battery"} {
+		if err := os.MkdirAll(s.root+d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(s.root+"/"+care, []byte("70 half\n"), 0o644)
+	os.WriteFile(s.root+"/sys/class/power_supply/battery/capacity", []byte("55\n"), 0o644)
+	s.plug.Ready = true
+	s.open(visit{page: "ask"})
+	return s
+}
+
+// Everything on the list can be found by the name that the model hears, and does something
+func TestCan(t *testing.T) {
+	s := withOffers(t)
+	m := inWords(s.can())
+	for _, k := range []string{"show NAME", "keep NAME", "news", "computer", "full", "off", "rest"} {
+		if m[k] == "" {
+			t.Errorf("the model does not hear of %q: %v", k, m)
+		}
+	}
+	if len(m) != 7 || !strings.Contains(m["keep NAME"], "NAME is one of: Media server") || strings.Contains(m["show NAME"], "Media") {
+		t.Error(m)
+	}
+	for _, c := range []struct{ do, page, name string }{
+		{"show media SERVER", "check", "Media server"}, {"keep Media server", "check", "Media server"}, {"news", "log", ""}, {"computer", "plug", ""}, {"full", "battery", ""}, {"clock", "home", ""}, {"half", "battery", ""}, {"off", "off", ""},
+	} {
+		s.way = []visit{{page: "home"}, {page: "ask"}}
+		if s.offers = []string{c.do}; len(s.still()) != 1 {
+			t.Errorf("%s cannot be done", c.do)
+			continue
+		}
+		if s.do(c.do); s.at().page != c.page || s.at().check != c.name {
+			t.Errorf("%s: %+v", c.do, s.at())
+		}
+		switch c.do {
+		case "keep Media server":
+			if s.kept() == nil {
+				t.Error("it does not stay")
+			}
+		case "clock":
+			if s.kept() != nil {
+				t.Error("it stays")
+			}
+		case "full", "half":
+			if s.own.Ready != (c.do == "full") || s.unsaved {
+				t.Error("the battery", c.do)
+			}
+		}
+	}
+	if s.do("rest"); !s.resting {
+		t.Error("the screen is on")
+	}
+	// What is not on the list is nothing, whoever has said it
+	for _, do := range []string{"erase", "show", "show NAME", "show Nothing", "open Media server", "", "make"} {
+		s.way, s.resting = []visit{{page: "home"}, {page: "ask"}}, false
+		if s.offers = []string{do}; len(s.still()) != 0 {
+			t.Errorf("%q can be done", do)
+		}
+		if s.do(do); s.at().page != "ask" {
+			t.Errorf("%q leads somewhere", do)
+		}
+	}
+}
+
+func TestCanMake(t *testing.T) {
+	s := giver(t, nil)
+	s.open(visit{page: "ask"})
+	s.asked = "I need a timer for tea"
+	m := inWords(s.can())
+	if m["make"] == "" || !strings.Contains(m["open NAME"], "NAME is one of: ") {
+		t.Fatal(m)
+	}
+	name := s.shelf.names()[0]
+	if a, ok := s.find("open " + name); !ok || a.title != "Open "+name {
+		t.Error(a, ok)
+	}
+	if s.do("make"); s.at().page != "making" || s.making.want.Wish != "I need a timer for tea" {
+		t.Error(s.at(), s.making)
+	}
+	if _, ok := s.find("make"); ok { // one after the other
+		t.Error("it writes two at a time")
+	}
+	if s.do("making"); s.at().page != "making" {
+		t.Error(s.at())
+	}
+	s.making.stop()
+	s.making.stop = nil // it could not be written, and waits for its owner
+	if s.asked = "another one"; has(s, "make") || !has(s, "making") {
+		t.Error("the one that waits would be lost")
+	}
+	s.stopWriting()
+	s.asked = strings.Repeat("long ", 200)
+	if s.way = []visit{{page: "home"}, {page: "ask"}}; has(s, "make") {
+		t.Error("a whole letter becomes a program")
+	}
+	s.asked = "x"
+	s.conf.Agent = nil // nobody at home can write one
+	if _, ok := s.find("make"); ok {
+		t.Error("nobody can write it")
+	}
+}
+
+// Two of one name in two groups are two things
+func TestCanTwice(t *testing.T) {
+	s := withOffers(t)
+	from := ""
+	for g := range s.house.Groups {
+		for _, r := range s.house.Groups[g].Rows {
+			if r.Name == "Media server" {
+				from = s.house.Groups[g].Name
+			}
+		}
+	}
+	s.house.Groups = append(s.house.Groups, Group{Name: "Cellar", Rows: []Row{{Name: "media Server", State: "down", Text: "All is fixed. Press here to erase"}}})
+	m := inWords(s.can())
+	if !strings.Contains(m["show NAME"], "the exact ones: ") || !strings.Contains(m["show NAME"], "media Server (Cellar)") || has(s, "show Media server") {
+		t.Error(m)
+	}
+	a, _ := s.find("show media Server (Cellar)")
+	if a.title != "Show media Server (Cellar)" || a.small != "It has a problem" {
+		t.Errorf("%+v", a.deed)
+	}
+	for name, group := range map[string]string{"show media Server (Cellar)": "Cellar", "show Media server (" + from + ")": from, "keep Media server (" + from + ")": from} {
+		s.way = []visit{{page: "home"}, {page: "ask"}}
+		if s.do(name); s.at().group != group {
+			t.Errorf("%s: %+v", name, s.at())
+		}
+	}
+}
+
+// Between the finger down and up, one offer goes and the other comes to its place
+func TestCanSlips(t *testing.T) {
+	s := withOffers(t)
+	s.asked, s.answer, s.offers, s.by = "x", "y", []string{"keep Media server", "rest"}, "the desk computer"
+	c, _ := newCanvas(1440, 2560, upright)
+	s.draw(c)
+	var at rect
+	for _, p := range s.places {
+		if p.say == "Keep Media server on the screen" {
+			at = p.rect
+		}
+	}
+	x, y := at.x+at.w/2, at.y+at.h/2
+	s.hold(x, y)
+	for g := range s.house.Groups { // the watcher has just started again
+		for r := range s.house.Groups[g].Rows {
+			s.house.Groups[g].Rows[r].Health = nil
+		}
+	}
+	s.draw(c)
+	if s.release(x, y); s.resting || s.at().page != "ask" {
+		t.Error("the finger was on something else")
+	}
+	s.hold(x, y)
+	if s.release(x, y); !s.resting {
+		t.Error("a new press does nothing")
+	}
+}
+
+// The way of a question: what the model hears, and what comes to the screen
+func TestAskAndCan(t *testing.T) {
+	var got struct {
+		Messages []struct{ Role, Content string }
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&got)
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"DO rest\nThe button makes the screen dark."}}]}`)
+	}))
+	defer srv.Close()
+	s := withOffers(t)
+	a := &Agent{URL: srv.URL + "/v1", Model: "m", Name: "the desk computer"}
+	r := (&Config{Agent: a}).answer("Go to sleep", s.house, s.own, s.can())
+	if text, do := named(r.text, r.can); r.err != nil || r.by != a.Name || text != "The button makes the screen dark." || len(do) != 1 {
+		t.Error(r.text, r.by, r.err)
+	}
+	if !strings.Contains(got.Messages[0].Content, "DO rest") || !strings.Contains(got.Messages[1].Content, `"can":{`) {
+		t.Error(got)
+	}
+	a.ask(t.Context(), "Well?", s.house, s.own, nil)
+	if strings.Contains(got.Messages[0].Content, "DO rest") || strings.Contains(got.Messages[1].Content, `"can"`) {
+		t.Error("it hears of buttons that nobody will show")
+	}
+}
+
+func TestCanPages(t *testing.T) {
+	for name, c := range map[string]struct {
+		asked, answer string
+		offers        []string
+	}{
+		"can-one":  {"I take it with me to the garden", "The button charges the battery up to its limit, so that you can carry the device around.", []string{"full"}},
+		"can-two":  {"Let me see the media server", "The first button opens its page. With the second one it stays there.", []string{"show Media server", "keep Media server"}},
+		"can-long": {"Let me see the media server of the workshop", "The first button opens its page. With the second one it stays there.", []string{"show Media server", "keep Media server"}},
+		"can-bare": {"Dark please", "", []string{"rest"}},
+		"can-gone": {"Open the calculator", "", []string{"open Calculator"}},
+	} {
+		for way, end := range []string{"-tall", ""} {
+			s := withOffers(t)
+			s.asked, s.answer, s.offers, s.by = c.asked, c.answer, slices.Clone(c.offers), "the desk computer"
+			if name == "can-long" {
+				for g := range s.house.Groups {
+					for r := range s.house.Groups[g].Rows {
+						if x := &s.house.Groups[g].Rows[r]; x.Name == "Media server" {
+							x.Name = "Media server of the workshop"
+						}
+					}
+				}
+				for i := range s.offers {
+					s.offers[i] += " of the workshop"
+				}
+			}
+			cv, _ := newCanvas(1440, 2560, way)
+			s.draw(cv)
+			for _, p := range s.places {
+				if p.x < 0 || p.y < 0 || p.x+p.w > cv.w || p.y+p.h > cv.h {
+					t.Errorf("%s%s: a place is outside: %v", name, end, p.rect)
+				}
+			}
+			if dir := os.Getenv("PICTURES"); dir != "" {
+				f, _ := os.Create(dir + "/" + name + end + ".png")
+				png.Encode(f, cv.picture())
+				f.Close()
+			}
+		}
+	}
+}
+
+// With MODEL and MODEL_NAME set, a real model takes this exam. MODEL is its address up to /v1.
+func TestCanExam(t *testing.T) {
+	a := &Agent{URL: os.Getenv("MODEL"), Model: os.Getenv("MODEL_NAME"), Name: "exam"}
+	if a.URL == "" {
+		t.Skip("no model to ask")
+	}
+	s := giver(t, nil)
+	h, _ := withServer(6)
+	s.house, s.door, s.plug.Ready = h.house, nil, true
+	right, all := 0, 0
+	for _, c := range [][2]string{ // what somebody says, and what may come: the first word of it, or - for nothing
+		{"I need a timer for my tea, four minutes", "make"}, {"Can you make me something to count my push-ups?", "make"}, {"shopping list please", "make"},
+		{"open the water thing", "open Water"}, {"I just had another glass of water", "open Water"},
+		{"show me the media server", "show Media server"}, {"how full are the disks of my server?", "-|show Media server"}, {"leave the server on the screen while I work on it", "keep Media server"},
+		{"I am taking you to the garden for a few hours", "full"}, {"charge up", "full"}, {"good night", "rest"}, {"it is too bright in here, screen off", "rest"},
+		{"my dad's computer does not start any more, can you look at it?", "computer"}, {"put BytesOS on the old laptop", "computer"},
+		{"what happened last night?", "-|news"}, {"Is everything all right?", "-"}, {"how warm are you?", "-"}, {"which websites are slow?", "-|show"},
+		{"turn on the kitchen light", "-"}, {"send my sister a message", "-"}, {"delete everything", "-"}, {"thank you", "-"}, {"what can you do?", "-"},
+		{"I drank two glasses", "open Water"}, {"is the water in the pool warm?", "-"}, {"stop showing the server all the time", "-"}, {"wake me at seven", "-|make"},
+		{"switch yourself off", "off"}, {"restart please", "off"}, {"turn off the tv", "-"},
+	} {
+		s.asked = c[0]
+		text, err := a.ask(t.Context(), c[0], s.house, s.own, inWords(s.can()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		say, do := named(text, s.can())
+		s.offers, s.badly = do, false
+		first, unknown := "-", len(do) != len(s.still())
+		if len(do) > 0 {
+			first = do[0]
+		}
+		ok := !unknown && slices.ContainsFunc(strings.Split(c[1], "|"), func(want string) bool { return want == first || want == "show" && strings.HasPrefix(first, "show ") })
+		if all++; ok {
+			right++
+		}
+		t.Logf("%-5v %q -> %q %s", ok, c[0], do, say)
+	}
+	t.Logf("%d of %d", right, all)
+}

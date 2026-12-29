@@ -120,6 +120,23 @@ func lines(program string, take func(string)) error {
 	return err
 }
 
+// openPower finds the button at the side
+func openPower() (*os.File, error) {
+	all, _ := filepath.Glob("/dev/input/event*")
+	for _, dev := range all {
+		f, err := os.Open(dev)
+		if err != nil {
+			continue
+		}
+		can := make([]byte, 96) // a bit for each key
+		if control(f, 2<<30|uintptr(len(can))<<16|'E'<<8|(0x20+evKey), can, 0) == nil && can[keyPower/8]>>(keyPower%8)&1 == 1 {
+			return f, nil
+		}
+		f.Close()
+	}
+	return nil, errors.New("no button at the side found")
+}
+
 // openTouch finds the first device that knows where a finger is.
 func openTouch(w, h int) (*os.File, *fingers, error) {
 	all, _ := filepath.Glob("/dev/input/event*")

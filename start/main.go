@@ -137,7 +137,25 @@ func main() {
 	if conf.Feel != "" {
 		go feel(conf.Feel, turns)
 	}
-	run(conf, p, c, touches, turns)
+	power := make(chan bool, 16)
+	if f, err := openPower(); err != nil {
+		log.Print(err)
+	} else {
+		go func() {
+			b := make([]byte, 16*eventSize)
+			for {
+				n, err := f.Read(b)
+				if err != nil {
+					log.Print("button: ", err)
+					return
+				}
+				for _, down := range presses(b[:n]) {
+					power <- down
+				}
+			}
+		}()
+	}
+	run(conf, p, c, touches, turns, power)
 }
 
 // outliveLog keeps this going when the program that writes the log down has ended first. That
@@ -171,9 +189,10 @@ type news struct {
 type reply struct {
 	text, by string
 	err      error
+	can      []act // what the model could name, when it was told
 }
 
-func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan string) {
+func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan string, power <-chan bool) {
 	s := &Screen{conf: conf, root: "/", now: time.Now(), own: readOwn("/"), way: []visit{{page: "home"}}, question: make(chan string, 1), outgoing: make(chan string, 1)}
 	s.readCable("/")
 	var err error
@@ -221,6 +240,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 	worked, touched, woken := last, last, last // the regular work, a finger, a program that has opened by itself
 	var g gesture
 	skip := false // the touch that wakes the screen does nothing else
+	var side button
 	look()
 	show()
 	for {
@@ -297,14 +317,26 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 				if s.trouble != "" { // old news would be taken for the state of now
 					h = nil
 				}
-				go func(h *House, o Own) {
-					t, by, err := conf.answer(q, h, o)
-					answers <- reply{t, by, err}
-				}(h, s.own)
+				go func(h *House, o Own, can []act) {
+					answers <- conf.answer(q, h, o, can)
+				}(h, s.own, s.can())
 			case t := <-s.outgoing:
 				go func() { answers <- conf.send(t) }()
 			default:
 			}
+			show()
+		case down := <-power:
+			last = time.Now()
+			touched = last
+			s.held, s.pressed, g, skip = place{}, nil, gesture{off: true}, true
+			if side.take(s, down, last); !s.resting {
+				s.own = readOwn("/")
+				look()
+			}
+			show()
+		case <-side.long(now):
+			last = time.Now()
+			side.held(s)
 			show()
 		case t := <-turns:
 			if turnOf(t) == c.turn {
@@ -347,7 +379,8 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			show()
 		case a := <-answers:
 			s.asking = time.Time{}
-			s.answer, s.badly, s.by = plain.Replace(a.text), a.err != nil, a.by
+			text, do := named(a.text, a.can)
+			s.answer, s.badly, s.by, s.offers = plain.Replace(text), a.err != nil, a.by, do
 			if s.badly && s.far {
 				s.answer = a.err.Error()
 			} else if s.badly {

@@ -53,12 +53,12 @@ func TestLadder(t *testing.T) {
 	defer m.stop()
 	c := &Config{Agent: &Agent{URL: home.URL + "/v1", Name: "the desk computer"}, Own: m}
 	s := sample(true)
-	if text, by, err := c.answer("Well?", s.house, s.own); text != "large" || by != "the desk computer" || err != nil || m.cmd != nil {
-		t.Error(text, by, err, m.cmd)
+	if r := c.answer("Well?", s.house, s.own, nil); r.text != "large" || r.by != "the desk computer" || r.err != nil || m.cmd != nil {
+		t.Error(r, m.cmd)
 	}
 	works = false
-	if text, by, err := c.answer("Well?", s.house, s.own); text != "small" || by != "this phone" || err != nil || m.cmd == nil {
-		t.Error(text, by, err, m.cmd)
+	if r := c.answer("Well?", s.house, s.own, s.can()); r.text != "small" || r.by != "this phone" || r.err != nil || r.can != nil || m.cmd == nil {
+		t.Error(r, m.cmd)
 	}
 	if len(asked) > 1500 || !strings.Contains(asked, "The question: Well?") || !strings.Contains(asked, "things are checked") {
 		t.Errorf("%d: %s", len(asked), asked)
@@ -80,7 +80,7 @@ func TestLadder(t *testing.T) {
 		t.Fatal(err)
 	}
 	own.Close()
-	if _, _, err := c.answer("Well?", nil, s.own); err == nil {
+	if r := c.answer("Well?", nil, s.own, nil); r.err == nil {
 		t.Error("an answer from nobody")
 	}
 	if (&Config{Own: m}).asks() != &m.Agent || (&Config{}).asks() != nil {
