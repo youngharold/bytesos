@@ -343,7 +343,18 @@ func ill() map[string][]byte {
 		log = append(log, entry{day.Add(time.Duration(i) * time.Hour), "disk", 153, []string{`\Device\Harddisk0\DR0`}})
 	}
 	log = append(log, entry{day.Add(15 * time.Hour), "EventLog", 6008, nil}, entry{day.Add(16 * time.Hour), "Somebody", 6008, nil})
-	return map[string][]byte{"Windows/System32/config/SOFTWARE": registry(software()), "Windows/System32/winevt/Logs/System.evtx": logFile(log...), "hiberfil.sys": append([]byte("HIBR"), make([]byte, 4092)...), "Windows/Minidump/120126-1.dmp": dump, "Windows/Minidump/notes.txt": []byte("x")}
+	all := map[string][]byte{"Windows/System32/config/SOFTWARE": registry(software()), "Windows/System32/winevt/Logs/System.evtx": logFile(log...), "hiberfil.sys": append([]byte("HIBR"), make([]byte, 4092)...), "Windows/Minidump/120126-1.dmp": dump, "Windows/Minidump/notes.txt": []byte("x")}
+	for name, s := range map[string]string{ // what its people would miss
+		"Users/Ann/Desktop/Shopping list.txt":      "Bread, apples, a new fan for the computer",
+		"Users/Ann/Documents/Letter to school.txt": "Dear Mrs. Miller,\r\n\r\nTom has a cold and stays at home today.\r\n\r\nAnn",
+		"Users/Ann/Documents/Passwords.txt":        "In the blue book in the kitchen",
+		"Users/Tom/Documents/Homework.txt":         "The three states of water are ice, water and steam.",
+		"Users/Tom/Downloads/Song.txt":             "La la la",
+		"Users/Public/Documents/Family recipe.txt": "Four eggs, a pound of flour, and patience",
+	} {
+		all[name] = []byte(s)
+	}
+	return all
 }
 
 func TestIll(t *testing.T) {

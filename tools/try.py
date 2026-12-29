@@ -9,6 +9,7 @@ class Machine:
         a += "-drive if=none,id=d,format=raw,file=/disk.img -device ide-hd,drive=d,bootindex=2".split()
         if stick:                                # what is written to the stick is forgotten
             a += "-drive if=none,id=s,format=raw,file=/stick.img,snapshot=on -device usb-storage,drive=s,bootindex=1,removable=on".split()
+        if os.path.exists("/usb.img"): a += "-drive if=none,id=u,format=raw,file=/usb.img -device usb-storage,drive=u,removable=on".split()
         if os.path.exists(f"{d}/q"): os.remove(f"{d}/q")
         self.stick, self.q = stick, subprocess.Popen(a + ["-qmp", f"unix:{d}/q,server,nowait"])
         self.s = None

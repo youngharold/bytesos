@@ -259,6 +259,7 @@ tools/make-stick.sh - stick.img small.gguf          # the "-" is a stick without
 ```sh
 tools/try.sh stick.img                        # then open http://localhost:4180
 AT=0.0.0.0 tools/try.sh stick.img             # other devices in your house may open it too
+WINDOWS=1 tools/try.sh stick.img              # with a pretended broken Windows on its disk, and a USB drive for its files
 ```
 
 Its disk is a file, so you can type `erase` without fear. "Start without it" shows whether BytesOS starts from that disk. On a computer with another kind of processor, like a new Mac, every instruction is imitated: it takes about a minute to start, and the AI needs minutes for an answer. The virtual computer has no way into your network.

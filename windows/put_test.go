@@ -72,7 +72,7 @@ func TestPut(t *testing.T) {
 	if read(Begun) != "" || read("This copy is not complete (2).txt") != "it is the name of a file, too" {
 		t.Error("the sign is still there, or it was the wrong file")
 	}
-	for _, x := range []string{"Nothing is missing.", "film.avi: with 0 MB it is too large", "a.txt/below: this name cannot be written", "...: this name is too long"} {
+	for _, x := range []string{"Nothing is missing.", "film.avi: with 5 KB it is too large", "a.txt/below: this name cannot be written", "...: this name is too long"} {
 		if !strings.Contains(read(About), x) {
 			t.Errorf("%q is not in %q", x, read(About))
 		}

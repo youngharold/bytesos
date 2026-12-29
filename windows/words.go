@@ -103,7 +103,11 @@ func day(t time.Time) string { return t.Format("January 2, 2006") }
 func Amount(n int64) string { return size(n) }
 
 func size(n int64) string {
-	if n < 1e9 {
+	if 0 < n && n < 1000 {
+		return "less than 1 KB"
+	} else if 0 < n && n < 1e6 {
+		return fmt.Sprintf("%d KB", n/1000)
+	} else if n < 1e9 {
 		return fmt.Sprintf("%d MB", n/1e6)
 	} else if n < 10e9 {
 		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
