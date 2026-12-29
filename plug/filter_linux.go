@@ -1,6 +1,9 @@
 package main
 
-import "syscall"
+import (
+	"slices"
+	"syscall"
+)
 
 // What a program of home may ask the kernel for: files, memory, time, threads
 // and its one socket. Everything that is not here is refused. The numbers are
@@ -55,6 +58,12 @@ var airAsks = []int{
 
 // filter makes the list for a program of home into what the kernel wants to have.
 func filter() []syscall.SockFilter { return filterOf(asks, []kind{{of: syscall.AF_UNIX}}, nil) }
+
+// screenFilter is for the start screen. It may ask the screen how it is made, and
+// nothing else of any device.
+func screenFilter() []syscall.SockFilter {
+	return filterOf(slices.DeleteFunc(slices.Clone(asks), func(n int) bool { return n == syscall.SYS_IOCTL }), []kind{{of: syscall.AF_UNIX}}, []uint32{0x4600, 0x4602})
+}
 
 // kind is one of sockets, and which protocols it may speak. None says all.
 type kind struct {

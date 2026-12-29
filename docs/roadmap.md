@@ -8,8 +8,8 @@ Our own kernel comes later. Until then a Linux kernel does its work below, and o
 | | What you can do then | State |
 | --- | --- | --- |
 | A | Start an old computer from the phone or a stick, look at it from home, install BytesOS on it, start programs and a small AI model there | works with virtual computers, a real one comes next |
-| B | Use that computer at its own screen, with mouse, keyboard or finger: the same start screen as on the phone, and "Ask" with the model that runs on it | next |
-| C | Set it up there: its name, its Wi-Fi, its home. No second computer and no terminal needed | after B |
+| B | Use that computer at its own screen, with mouse, keyboard or finger: the same start screen as on the phone, and "Ask" with the model that runs on it | works with virtual computers, with mouse and keyboard. A finger comes later |
+| C | Set it up there: its name, its Wi-Fi, its home. No second computer and no terminal needed | next |
 | D | Plug the phone into a running Windows and let it look for the fault | tested in parts, [not yet on a real Windows](helper.md) |
 | E | Speak to the phone instead of typing | understands speech from a file, its microphones are next |
 | F | Lights and switches, and a stronger model with your own key when the small one is stuck | planned |

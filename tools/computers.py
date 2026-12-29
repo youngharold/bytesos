@@ -55,6 +55,7 @@ class Computer:
         a += f"-drive if=none,id=s,format=raw,file={self.d}/sata -device ich9-ahci,id=ah -device ide-hd,drive=s,bus=ah.0,serial=S1,bootindex=2".split()
         a += f"-drive if=none,id=v,format=raw,file={self.d}/nvme -device nvme,drive=v,serial=N1 -serial file:{self.log} -serial null".split()
         if getattr(self, "monitor", False): a += ["-monitor", f"unix:{self.d}/monitor,server,nowait"]  # to look at its screen
+        a += getattr(self, "extra", [])
         self.q = subprocess.Popen(a, stdout=open(f"{self.log}.qemu", "w"), stderr=subprocess.STDOUT); self.at = time.time()
     def pull(self, *what):                      # take something off its cable while it runs
         u = socket.socket(socket.AF_UNIX); u.connect(f"{self.d}/monitor")

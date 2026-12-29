@@ -204,3 +204,86 @@ func TestFirstPhone(t *testing.T) {
 		t.Error("it can be tried for ever")
 	}
 }
+
+// The code is gone when the person has said yes, and that is when home asks for the first thing
+func TestCodeGoes(t *testing.T) {
+	k, err := door.Load(filepath.Join(t.TempDir(), "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, seen := door.Public(k), make(chan bool, 2)
+	d := &doorway{key: k, phone: b, shown: "482 113", seen: func() { seen <- true }}
+	h := d.handler(func() []byte { return []byte("{}") }, nil, nil)
+	for _, path := range []string{"/hello", "/meet", "/report"} {
+		r := httptest.NewRequest("GET", path, nil)
+		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{{PublicKey: b}}}
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		if yes := path == "/report"; d.isIn() != yes || (d.code() == "") != yes {
+			t.Error(path, "and home is in:", d.isIn(), d.code())
+		}
+	}
+	<-seen
+	// Somebody asks for a code again, so a person has to see one again
+	if _, err := d.meet(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.meet(door.Random()); err != nil || d.isIn() || d.code() == "" {
+		t.Error("a second meeting:", err, d.isIn(), d.code())
+	}
+}
+
+func TestPresses(t *testing.T) {
+	p := presses{c: make(chan byte, 1)}
+	for in, want := range map[string]byte{"llll": 'l', "lOl": 'o', "Rl": 'r', "xolr[A": 'o'} {
+		for _, k := range []byte(in) {
+			p.add(k)
+		}
+		if got := <-p.c; got != want {
+			t.Errorf("%s: %c", in, got)
+		}
+	}
+	p.add('x')
+	if len(p.c) != 0 {
+		t.Error("x is no order")
+	}
+}
+
+func TestWholeKeys(t *testing.T) {
+	for _, x := range []struct {
+		in        string
+		full      bool
+		now, rest string
+	}{{"ab", true, "ab", ""}, {"\x1b", false, "\x1b", ""}, {"a\x1b", true, "a", "\x1b"}, {"\x1b[A\x1b[", true, "\x1b[A", "\x1b["}, {"\x1b[A", false, "\x1b[A", ""},
+		{"\x1b[15", false, "", "\x1b[15"}, {"\x1b[[", false, "", "\x1b[["}, {"\x1b[[A", false, "\x1b[[A", ""}, {"\x1b[1234567890123456", false, "\x1b[1234567890123456", ""}} {
+		if now, rest := whole([]byte(x.in), x.full); string(now) != x.now || string(rest) != x.rest {
+			t.Errorf("%q: %q and %q", x.in, now, rest)
+		}
+	}
+	// An arrow that is held down
+	var got, rest []byte
+	for s := bytes.Repeat([]byte("\x1b[A"), 100); len(s) > 0; {
+		n := min(64, len(s))
+		var now []byte
+		now, rest = whole(append(rest, s[:n]...), n == 64)
+		if len(now)%3 != 0 {
+			t.Fatalf("%q", now)
+		}
+		got, s = append(got, now...), s[n:]
+	}
+	if len(got) != 300 {
+		t.Error(len(got))
+	}
+}
+
+func TestNumbersOfTheirOwn(t *testing.T) {
+	for _, p := range []string{"/sys/devices/pci0000:00/0000:00:1f.2/ata1/link1/dev1.0/ata_device/dev1.0/id", "/sys/devices/system/cpu/cpu0/topology/ppin", "/sys/class/input/input3/uniq"} {
+		if open(p) {
+			t.Error(p)
+		}
+	}
+	for _, p := range []string{"/sys/class/input/input3/name", "/sys/class/input/input3/id/vendor", "/proc/cpuinfo"} {
+		if !open(p) {
+			t.Error(p)
+		}
+	}
+}

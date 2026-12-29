@@ -192,13 +192,16 @@ func (a *air) bring(file string) error {
 	return nil
 }
 
-// brought is the network from the stick
+// brought is the network from the stick. One on trial does not count yet.
 func (a *air) brought() (n network, yes bool) {
 	if a == nil {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.trial {
+		return a.before, a.stick
+	}
 	return a.want, a.stick
 }
 

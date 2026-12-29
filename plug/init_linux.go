@@ -70,28 +70,16 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT)
 	screen, _ := os.OpenFile("/dev/tty1", os.O_RDWR, 0)
-	// One key can stop a console, and whoever writes there waits. So this program
-	// never does it itself, and only the newest page counts
-	pages := make(chan string, 1)
-	go func() {
-		for s := range pages {
-			// Our purple in place of the one the console came with
-			fmt.Fprint(screen, "\x1b]PDb07cf0\x1b[H\x1b[2J\x1b[?25l"+strings.ReplaceAll(s, "\n", "\r\n"))
-		}
-	}()
-	show := func(s string) {
-		if screen == nil {
-			return
-		}
-		select {
-		case <-pages:
-		default:
-		}
-		pages <- s
+	keys := &presses{c: make(chan byte, 1)}
+	f := newFace(screen, keys)
+	go readKeys(screen, f.typed)
+	var d *doorway
+	show := func(r Report, done, met bool, code, doing string) {
+		r.In = d != nil && d.isIn()
+		f.show(lookOf(r, done, met, code, doing), page(r, done, met, code, doing))
 	}
-	keys := make(chan byte)
-	go readKeys(screen, keys)
-	show(page(Report{}, false, false, "", ""))
+	show(Report{}, false, false, "", "")
+	go f.run()
 
 	// The clock first: a driver that never comes back would stop everything below.
 	// Without a report after ten minutes nobody winds it any more. That is long, but
@@ -133,7 +121,7 @@ func main() {
 		}
 		return startNext(kernel, system, place)
 	}
-	d := &doorway{root: "/", next: next, seen: fresh, onDisk: h.onDisk, made: func(o Own) { h.made.Store(&o.Key); h.home.Store(&o.Key) }}
+	d = &doorway{root: "/", next: next, seen: fresh, onDisk: h.onDisk, made: func(o Own) { h.made.Store(&o.Key); h.home.Store(&o.Key) }}
 	d.takeOver()
 	air := newAir()
 	if err := air.bring("/wifi.next"); err != nil {
@@ -277,6 +265,7 @@ func main() {
 						note("no programs for home: %v", err)
 						shop = nil
 					} else {
+						f.shop.Store(shop)
 						shop.disk, shop.read, shop.say, shop.home = h.shelf, h.shelfRead, note, own.mark()
 						wait := ""
 						if h.led.Load() || plugged() {
@@ -299,7 +288,7 @@ func main() {
 			}
 		}
 		r.Works = shop.names()
-		show(page(r, true, met.Load(), d.code(), h.doing()))
+		show(r, true, met.Load(), d.code(), h.doing())
 	wait:
 		for {
 			select {
@@ -307,22 +296,22 @@ func main() {
 				if h.doing() == "" {
 					leave(syscall.LINUX_REBOOT_CMD_RESTART)
 				}
-			case k := <-keys:
+			case k := <-keys.c:
 				if h.doing() != "" { // half a system on a disk helps nobody
 					continue
 				}
-				switch k | 0x20 {
+				switch k {
 				case 'o':
 					leave(syscall.LINUX_REBOOT_CMD_POWER_OFF)
 				case 'r':
 					leave(syscall.LINUX_REBOOT_CMD_RESTART)
 				case 'l':
-					show(page(Report{}, false, false, "", ""))
+					show(Report{}, false, false, "", "")
 					break wait
 				}
 			case <-first:
 				r.Works = shop.names()
-				show(page(r, true, met.Load(), d.code(), h.doing()))
+				show(r, true, met.Load(), d.code(), h.doing())
 			case <-h.changed:
 				h.settle(3 * time.Second)
 				break wait
@@ -496,7 +485,7 @@ func tell(b []byte) {
 	}
 }
 
-func readKeys(f *os.File, out chan<- byte) {
+func readKeys(f *os.File, out func([]byte)) {
 	if f == nil {
 		return
 	}
@@ -506,12 +495,16 @@ func readKeys(f *os.File, out chan<- byte) {
 		t.Iflag &^= ixon // Ctrl+S would stop the screen
 		syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), tcsets, uintptr(unsafe.Pointer(&t)))
 	}
-	b := make([]byte, 1)
+	b, rest := make([]byte, 64), []byte(nil)
 	for {
-		if n, err := f.Read(b); err != nil {
+		n, err := f.Read(b)
+		if err != nil {
 			time.Sleep(time.Second)
-		} else if n == 1 {
-			out <- b[0]
+			continue
+		}
+		var now []byte
+		if now, rest = whole(append(rest, b[:n]...), n == len(b)); len(now) > 0 {
+			out(slices.Clone(now))
 		}
 	}
 }

@@ -15,7 +15,7 @@ src, dst = sys.argv[1:]
 want = re.compile(r"""^kernel/(
   drivers/(ata|nvme/host|virtio|usb/host|usb/common|usb/core|hid/usbhid|acpi|thermal/intel)/ |
   drivers/scsi/(sd_mod|virtio_scsi|mpt3sas/|megaraid/|aacraid/|hpsa|vmw_pvscsi) |
-  drivers/(block/virtio_blk|cpufreq/acpi-cpufreq|hid/hid(-generic)?\.|net/virtio_net) |
+  drivers/(block/virtio_blk|cpufreq/acpi-cpufreq|hid/hid(-generic|-multitouch)?\.|input/mouse/psmouse\.|net/virtio_net) |
   drivers/(watchdog/(iTCO_wdt|sp5100_tco|wdat_wdt)|mfd/lpc_ich|i2c/busses/i2c-i801)\. |
   drivers/(hwmon/(coretemp|k10temp|drivetemp)|mmc/core/|mmc/host/sdhci(-pci|-acpi)?\.|mmc/host/cqhci) |
   drivers/net/usb/(cdc_ncm|cdc_ether|rndis_host|usbnet)\. |
@@ -66,7 +66,7 @@ if radio:
         to = room + f[len(files):]; os.makedirs(os.path.dirname(to), exist_ok=True); shutil.copy(f, to)
     print(len(got), "files of chip makers,", sum(os.path.getsize(f) for f in got) >> 10, "KB. Not there:", *missing)
 PY
-install -m 755 /w/build/plug/init "$r/init"
+install -m 755 /w/build/plug/init /w/build/plug/start "$r/"
 mkdir -p "$w/files/plug"
 (cd "$r" && find . -print0 | sort -z | cpio --null -o -H newc -R 0:0 --quiet | xz -T2 -6 --check=crc32) >"$w/files/plug/system"
 cp "$pc/boot/vmlinuz-$k" "$w/files/plug/kernel"
@@ -87,6 +87,7 @@ set timeout=0
 set timeout_style=hidden
 set gfxpayload=keep
 if [ "$grub_platform" = pc ]; then
+    set gfxpayload=1024x768x32,1024x768x24,1024x768x16,800x600x32,800x600x24,800x600x16,640x480x32,640x480x24,640x480x16,auto
     if cpuid -l; then true; else
         echo "This computer has a 32-bit processor. BytesOS needs a 64-bit one for now."
         echo "Nothing on it was changed. Switch it off and take this drive out."
@@ -115,7 +116,6 @@ else
         if [ "$grub_platform" = efi ]; then
             chainloader /plug/bytes-kernel
         else
-            set gfxpayload=1024x768x32,1024x768x24,1024x768x16,800x600x32,800x600x24,800x600x16,640x480x32,640x480x24,640x480x16,auto
             linux /plug/bytes-kernel
         fi
         boot

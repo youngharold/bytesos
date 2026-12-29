@@ -281,5 +281,6 @@ func (a *Agent) say(ctx context.Context, more map[string]any, role, text string)
 	if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
 		return "", fmt.Errorf("the answer is empty")
 	}
-	return strings.TrimSpace(out.Choices[0].Message.Content), nil
+	t := []rune(strings.TrimSpace(out.Choices[0].Message.Content))
+	return string(t[:min(len(t), 1500)]), nil // no screen here has room for more
 }

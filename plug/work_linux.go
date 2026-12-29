@@ -107,6 +107,9 @@ var groups = "/sys/fs/cgroup"
 // locks itself in and then becomes the program of home.
 func beginLocked(name string, j Job, in inside, says io.Writer) (wait func() error, end func(), err error) {
 	g := filepath.Join(groups, "work", name)
+	if in.Screen { // no work of home, and not to be slowed down by it
+		g = filepath.Join(groups, name)
+	}
 	if err := os.Mkdir(g, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, nil, err
 	}
@@ -221,7 +224,7 @@ func lockIn() {
 		for fd := 4; fd < 1024; fd++ {
 			syscall.CloseOnExec(fd)
 		}
-		if err := giveUp(in.User); err != nil {
+		if err := giveUp(in.User, in.Screen); err != nil {
 			return err
 		}
 		return syscall.Exec("/job/"+in.Run[0], append([]string{in.Run[0]}, in.Run[1:]...), []string{"HOME=/tmp", "TMPDIR=/tmp", "PATH=/job", "DOOR=/talk/door.sock", "LANG=C.UTF-8"})
@@ -271,6 +274,19 @@ func room(in inside) error {
 	for _, d := range []string{"null", "zero", "urandom", "random"} {
 		if err := show("/dev/"+d, filepath.Join(root, "dev", d), syscall.MS_NOEXEC); err != nil {
 			return err
+		}
+	}
+	if in.Screen {
+		for name, from := range map[string]string{"fb0": "/dev/fb0", "mice": "/dev/input/mice"} {
+			if _, err := os.Stat(from); err != nil {
+				continue
+			}
+			if err := os.Chown(from, in.User, in.User); err != nil {
+				return err
+			}
+			if err := show(from, filepath.Join(root, "dev", name), syscall.MS_NOEXEC); err != nil {
+				return err
+			}
 		}
 	}
 	talk := filepath.Join(root, "talk")
@@ -331,7 +347,7 @@ func call(n, a, b, c uintptr) error {
 
 // giveUp lets go of every right. The last step is a list of what the program
 // may ask the kernel for.
-func giveUp(user int) error {
+func giveUp(user int, screen bool) error {
 	syscall.Umask(0o077)
 	for what, most := range map[int]uint64{syscall.RLIMIT_CORE: 0, syscall.RLIMIT_NOFILE: 1024} {
 		if err := syscall.Setrlimit(what, &syscall.Rlimit{Cur: most, Max: most}); err != nil {
@@ -354,6 +370,9 @@ func giveUp(user int) error {
 		return err
 	}
 	f := filter()
+	if screen {
+		f = screenFilter()
+	}
 	p := struct {
 		n uint16
 		f *syscall.SockFilter

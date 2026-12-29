@@ -54,6 +54,7 @@ type doorway struct {
 	stays bool // an installed computer: its key is on its disk and belongs to nobody else
 	// for the code, see door.Code
 	own, other, shown string
+	in                bool // the person has said yes to the code
 	runs              int
 	air               *air                                                              // the computer's own Wi-Fi
 	join              func(n network, proved bool, home string) (trial bool, err error) // see hardware.join
@@ -103,7 +104,7 @@ func (d *doorway) meet(number string) (string, error) {
 		return "", errors.New("one after the other")
 	}
 	if d.other == "" {
-		d.other, d.shown = number, door.Code(me, d.phone, d.own, number)
+		d.other, d.shown, d.in = number, door.Code(me, d.phone, d.own, number), false
 		if d.seen != nil {
 			go d.seen()
 		}
@@ -118,9 +119,29 @@ func (d *doorway) code() string {
 	return d.shown
 }
 
+// agreed is what the first request for anything means: before a person has said yes
+// to the code, neither the phone nor home asks for more than /hello and /meet
+func (d *doorway) agreed() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.shown == "" {
+		return
+	}
+	d.shown, d.in = "", true
+	if d.seen != nil {
+		go d.seen()
+	}
+}
+
+func (d *doorway) isIn() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.in
+}
+
 // What says which one of many this computer is, what belongs to its owner, what
 // other programs have in their memory, and what disturbs a chip when it is read
-var private = regexp.MustCompile(`^/proc/\d+(/|$)|/(resource\d.*|rom|vpd|nvram|nvmem|mem|efivars|msr|eeprom|edid|pubek)(/|$)|/[^/]*(serial|uuid|wwid|wwn|eui|nguid|asset|machine_id|boot_id|unique_id|vpd_pg|nqn|address(es|_mask)?$|phys_(port|switch)_id|cid$|MSDM|SLIC|iBFT|NBFT|smbios|DMI$)[^/]*$`)
+var private = regexp.MustCompile(`^/proc/\d+(/|$)|/ata_device/[^/]+/id$|/(resource\d.*|rom|vpd|nvram|nvmem|mem|efivars|msr|eeprom|edid|pubek)(/|$)|/[^/]*(serial|uuid|wwid|wwn|eui|nguid|asset|machine_id|boot_id|uniq|ppin|vpd_pg|nqn|address(es|_mask)?$|phys_(port|switch)_id|cid$|MSDM|SLIC|iBFT|NBFT|smbios|DMI$)[^/]*$`)
 
 const (
 	mostKernel = 64 << 20
@@ -215,6 +236,9 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
+		if filepath.Base(real) == "uevent" || strings.HasSuffix(real, "/bus/input/devices") {
+			b = nameless(secret.ReplaceAll(b, nil)) // a keyboard may have a number of its own
+		}
 		w.Write(b)
 	})
 	mux.HandleFunc("PUT /disk", func(w http.ResponseWriter, r *http.Request) {
@@ -255,6 +279,9 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 		}
 		if d.stays && d.seen != nil {
 			d.seen()
+		}
+		if r.URL.Path != "/hello" && r.URL.Path != "/meet" {
+			d.agreed()
 		}
 		mux.ServeHTTP(w, r)
 	})
@@ -453,6 +480,7 @@ func (d *doorway) takeOver() {
 	p, err2 := base64.RawURLEncoding.DecodeString(f[1])
 	if err1 == nil && err2 == nil && len(s) == ed25519.SeedSize && len(p) == ed25519.PublicKeySize {
 		d.key, d.phone, d.shown = ed25519.NewKeyFromSeed(s), p, strings.ReplaceAll(f[2], "-", " ")
+		d.in = d.shown == ""
 	}
 }
 

@@ -361,7 +361,11 @@ func (s *Screen) plugPage(c *canvas) {
 		case open:
 			s.second(c, "Close the door", func(s *Screen) { s.door.shut() })
 		case code != "":
-			s.second(c, "It shows "+code+" too: let home in", func(s *Screen) {
+			say := "It shows " + code + " too: let home in"
+			if s.door.knows(who) {
+				say = "Let home in again"
+			}
+			s.second(c, say, func(s *Screen) {
 				at, err := atHome(s.plug.Card)
 				if err == nil {
 					err = s.door.open(at, who)

@@ -37,6 +37,7 @@ type Way struct {
 	computer string       // the name of the one on the cable
 	at       string       // its address
 	Code     string       // what both screens show
+	sure     string       // the computer for which a person has said that they do
 	talks    int          // about the code, since a person began
 	inside   *http.Client // to that computer, while the door is open
 	stop     func()
@@ -134,7 +135,7 @@ func (w *Way) knock(at string) error {
 	w.mu.Lock()
 	if name != w.computer { // another one, or the same after a new start: ask again
 		w.closeLocked()
-		w.computer, w.Code = name, ""
+		w.computer, w.Code, w.sure = name, "", ""
 	}
 	w.at = at
 	enough, tired := w.Code != "", w.talks >= mostTalks
@@ -212,7 +213,7 @@ func (w *Way) forget() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.closeLocked()
-	w.computer, w.at, w.Code = "", "", ""
+	w.computer, w.at, w.Code, w.sure = "", "", "", ""
 }
 
 // state says which code is on both screens, for which computer, and whether
@@ -224,6 +225,14 @@ func (w *Way) state() (code, who string, open bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.Code, w.computer, w.stop != nil
+}
+
+// knows says that a person has compared the code of this computer already. Its
+// name is its key, so it is still the same one and need not show the code again.
+func (w *Way) knows(who string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return who != "" && w.sure == who
 }
 
 // asks is the question of home that waits for a person.
@@ -324,8 +333,13 @@ func (w *Way) open(listen, who string) error {
 		}}
 	s := &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 8 << 10, Handler: w.gate(p)}
 	end := time.AfterFunc(longestVisit, w.shut)
-	w.inside = c
+	w.inside, w.sure = c, w.computer
 	w.stop = func() { end.Stop(); s.Close(); c.CloseIdleConnections(); w.note("the door is closed") }
+	go func() { // the first question tells the computer that a person has said yes
+		if r, err := c.Get("https://plug/report"); err == nil {
+			r.Body.Close()
+		}
+	}()
 	go func() {
 		if err := s.Serve(tls.NewListener(few{l, make(chan bool, mostVisitors)}, conf)); !errors.Is(err, http.ErrServerClosed) {
 			log.Print("door: ", err)

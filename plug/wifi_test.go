@@ -42,6 +42,10 @@ func TestStickBringsWifi(t *testing.T) {
 	if got, yes := a.brought(); !yes || got != n || a.bring(file) != nil {
 		t.Fatal(got, yes)
 	}
+	a.try(network{"another", n.Key}, time.Now().Add(time.Minute))
+	if got, yes := a.brought(); !yes || got != n {
+		t.Error("a network on trial is no proved one:", got)
+	}
 	if _, yes := newAir().brought(); yes {
 		t.Fatal("nobody has brought anything")
 	}

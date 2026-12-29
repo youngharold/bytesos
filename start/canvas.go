@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -216,10 +217,8 @@ func (c *canvas) cut(style, s string, w int) string {
 		return s
 	}
 	r := []rune(s)
-	for len(r) > 0 && c.width(style, strings.TrimRight(string(r), " .,")+"…") > w {
-		r = r[:len(r)-1]
-	}
-	return strings.TrimRight(string(r), " .,") + "…"
+	short := func(n int) string { return strings.TrimRight(string(r[:n]), " .,") + "…" }
+	return short(sort.Search(len(r), func(i int) bool { return c.width(style, short(i+1)) > w }))
 }
 
 // lines breaks s into at most n lines of w. The last one is cut when it must be.

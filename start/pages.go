@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 var (
@@ -80,6 +81,8 @@ type Screen struct {
 	badly    bool   // the answer is an error
 	by       string // who answered
 	question chan string
+
+	pc *pc // on an ordinary computer, see pc.go
 }
 
 func (s *Screen) under(x, y int) (p place) {
@@ -123,6 +126,10 @@ func (s *Screen) back() {
 func (s *Screen) draw(c *canvas) {
 	c.clear()
 	s.places = nil
+	if s.pc != nil {
+		s.pcDraw(c)
+		return
+	}
 	m := s.now.Hour()*60 + s.now.Minute()
 	c.dx, c.dy, c.dim = m%7*6-18, m/7%7*6-18, 1
 	if h := s.now.Hour(); h >= 22 || h < 7 {
@@ -632,6 +639,19 @@ func (s *Screen) ask(c *canvas) {
 		say = "answered by " + s.by
 	}
 	y := s.head(c, "Ask", say, grey) + 40
+	if s.asked == "" && s.pc != nil { // it has a keyboard
+		k, t := white, s.pc.typed+"_"
+		if s.pc.typed == "" {
+			k, t = grey, "Type a question, or choose one"
+		}
+		for c.width("title", t) > c.w-2*margin { // the end is what somebody is writing
+			_, n := utf8.DecodeRuneInString(t)
+			t = t[n:]
+		}
+		c.text("title", margin, y+136, k, t)
+		c.fill(rect{margin, y + 190, c.w - 2*margin, 4}, accent)
+		y += 240
+	}
 	if s.asked == "" {
 		for _, q := range a.Questions {
 			r := rect{margin - 40, y, c.w - 2*margin + 80, 210}
@@ -640,7 +660,11 @@ func (s *Screen) ask(c *canvas) {
 			c.right("title", c.w-margin, y+136, accent, "›")
 			y += 210
 		}
-		say := c.lines("small", "It sees this board and answers at home. It cannot change anything.", c.w-2*margin, 2)
+		note := "It sees this board and answers at home. It cannot change anything."
+		if s.pc != nil {
+			note = "The small model that runs on this computer answers. It is told what this screen shows, and it can be wrong. It cannot change anything."
+		}
+		say := c.lines("small", note, c.w-2*margin, 2)
 		for i, l := range say {
 			c.text("small", margin, c.h-margin-(len(say)-1-i)*64, grey, l)
 		}

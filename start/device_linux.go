@@ -97,8 +97,6 @@ func (p *panel) write(pix []uint32, from, to int) error {
 	return nil
 }
 
-func raw(p []uint32) []byte { return unsafe.Slice((*byte)(unsafe.Pointer(&p[0])), 4*len(p)) }
-
 func (p *panel) close() {
 	const setMode, text = 0x4B3A, 0
 	if p.tty != nil {

@@ -16,6 +16,21 @@ One program without other libraries. It draws straight to the screen, reads the 
 - **Start a computer:** the device becomes [the plug](../docs/plug.md). With `door` in the configuration, the key of your home, it can let home work on that computer after a yes. A disk is erased only after a second yes that names it.
 - **Help a computer that runs:** the device brings [the helper](../docs/helper.md) to a computer that still starts Windows. Its pages go from "Be the helper" over six digits, the looks and a yes for each repair to the report.
 
+## On an ordinary computer
+<img src="../docs/start-computer.png" alt="The start screen on a virtual computer: BytesOS, Ready, and on the right the computer with its processor and memory, its network, and Switch off" width="640">
+
+The [drive that starts an old computer](../docs/plug.md) shows the same start screen there, with `-computer`. What is different:
+
+- **Every screen will do.** It takes the picture as the computer has set it up at the start, so it needs no driver for the graphics chip. The page is drawn large and made smaller, from 640x480 up, with 16, 24 or 32 bits for each point.
+- **Mouse and keyboard.** Arrows or Tab choose, Enter opens, Esc goes back. `O` switches off, `R` restarts, `L` looks at the hardware again, `A` asks, and there a question can be typed.
+- **Ask** goes to the small model that [home has started on that computer](../docs/work.md), the job with the name `ai`. It is told what this screen shows, never the code. Without that job there is no Ask.
+- **The code** of a computer that meets its home comes to the screen by itself, large, and goes when a person has said yes.
+- **No clock when the time may be wrong.** Windows keeps the time of its own place in the computer's clock, other systems that of Greenwich. So there is a clock only next to a Windows, until BytesOS can ask where it is.
+- **It has no rights.** The program that draws is locked in like the [programs of home](../docs/work.md#the-room-of-a-program): its own small room, a user of its own, 160 MB, the screen and the mouse. It is told what to show and says which key means what. It never sees a disk or the network.
+- **It may fail.** When it ends or does not answer for 20 seconds, it is taken away and the plain page of text is there again, with the same three keys. It gets three tries. A computer with less than 700 MB of memory, or with a screen for text only, has that page from the start.
+
+`tools/screen-test.sh old|new|secure` starts a virtual computer, uses its keyboard and mouse, and keeps pictures of its screen. With a model as the second word, it also asks it something.
+
 ## Try it
 ```
 tools/build-start.sh                  # out/start for a 64-bit ARM device

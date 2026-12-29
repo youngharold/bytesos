@@ -1,17 +1,25 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 )
+
+// called is the name of this computer, as its maker wrote it
+func called(r Report) string {
+	if strings.HasPrefix(strings.ToLower(r.Model), strings.ToLower(r.Maker)) {
+		return strings.TrimSpace(r.Model)
+	}
+	return strings.TrimSpace(r.Maker + " " + r.Model)
+}
 
 // rows says in plain words what was found. The computer and the phone show the same.
 func rows(r Report) (all [][2]string) {
 	add := func(name, f string, a ...any) { all = append(all, [2]string{name, fmt.Sprintf(f, a...)}) }
-	what := strings.TrimSpace(r.Maker + " " + r.Model)
-	if strings.HasPrefix(strings.ToLower(r.Model), strings.ToLower(r.Maker)) {
-		what = r.Model
-	}
+	what := called(r)
 	if what == "" {
 		what = "does not say what it is"
 	}
@@ -96,6 +104,126 @@ func rows(r Report) (all [][2]string) {
 	return
 }
 
+type remark struct {
+	Text string `json:"text"`
+	Loud bool   `json:"loud"`
+}
+
+// remarks are the sentences about what goes on
+func remarks(r Report, met bool, code, doing string) (all []remark) {
+	add := func(loud bool, f string, a ...any) { all = append(all, remark{fmt.Sprintf(f, a...), loud}) }
+	switch {
+	case doing != "":
+		add(true, "Home puts BytesOS on the disk %s. Please leave it switched on.", doing)
+	case r.Writing:
+		add(false, "Something for its home is being written to its own disk. Turn it off with O only.")
+	case r.Locked && r.Changed != "":
+		add(false, "The disk %s was changed. All disks are locked again.", r.Changed)
+	case r.Locked:
+		add(false, "All disks are locked. Nothing on them was changed.")
+	default:
+		add(true, "A DISK COULD NOT BE LOCKED. Nothing was written to it, but take care.")
+	}
+	if len(r.Works) > 0 {
+		add(true, "It works for home: %s.", strings.Join(r.Works, ", "))
+	}
+	if r.In && doing == "" && len(r.Works) == 0 {
+		add(true, "Its home has been let in.")
+	}
+	if r.Stick && !met && !r.In {
+		if code == "" {
+			add(false, "It waits for its home on the network. There: reach new")
+		} else {
+			add(true, "Its home is here and must show %s.", code)
+		}
+	}
+	if met {
+		add(false, "The phone on the cable shows the same.")
+		if code != "" {
+			add(true, "Its code must be %s.", code)
+		}
+	}
+	return
+}
+
+// whole divides what a keyboard has sent into complete keys and the beginning of
+// one whose end is still to come: an arrow is one key and three bytes. full says
+// that there was no room for more.
+func whole(b []byte, full bool) (now, rest []byte) {
+	i := bytes.LastIndexByte(b, 0x1b)
+	if i < 0 {
+		return b, nil
+	}
+	switch end := b[i+1:]; {
+	case len(end) == 0:
+		if full {
+			return b[:i], b[i:]
+		}
+	case end[0] == '[' && len(end) < 16:
+		if end = bytes.TrimPrefix(end[1:], []byte("[")); !bytes.ContainsFunc(end, func(r rune) bool { return r >= '@' && r <= '~' }) {
+			return b[:i], b[i:]
+		}
+	}
+	return b, nil
+}
+
+// presses are the orders from the keyboard. While the first program is busy one of
+// them waits for it, and that is the strongest: off before restart before look.
+type presses struct {
+	mu sync.Mutex
+	c  chan byte // has room for one
+}
+
+func (p *presses) add(k byte) {
+	const all = "lro"
+	if k |= 0x20; strings.IndexByte(all, k) < 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	select {
+	case was := <-p.c:
+		if strings.IndexByte(all, was) > strings.IndexByte(all, k) {
+			k = was
+		}
+	default:
+	}
+	p.c <- k // there is room: nobody else puts one in
+}
+
+// screenful is the same for the start screen, see ../start/pc.go
+type screenful struct {
+	Name  string      `json:"name"`
+	Done  bool        `json:"done"`
+	Rows  [][2]string `json:"rows"`
+	Notes []remark    `json:"notes"`
+	Code  string      `json:"code"`
+	Who   string      `json:"who"`
+	Doing string      `json:"doing"`
+	Works []string    `json:"works"`
+	Asks  bool        `json:"asks"`
+	Own   bool        `json:"own"`
+	Safe  bool        `json:"safe"`
+	Clock bool        `json:"clock"`
+}
+
+func lookOf(r Report, done, met bool, code, doing string) screenful {
+	if !done {
+		return screenful{}
+	}
+	l := screenful{Name: called(r), Done: true, Rows: rows(r), Notes: remarks(r, met, code, doing), Code: code, Who: "home", Doing: doing,
+		Works: r.Works, Asks: slices.Contains(r.Works, aiName), Own: r.Own != "" || r.In, Safe: r.Locked || r.Writing}
+	if met {
+		l.Who = "phone"
+	}
+	// Windows keeps the clock of a computer on the time of the place where it stands.
+	// Others keep the time of Greenwich there, and nobody here knows the difference yet
+	for _, d := range r.Disks {
+		l.Clock = l.Clock || strings.Contains(d.Contents, "Windows")
+	}
+	return l
+}
+
 // page is what the computer's own screen shows, 80 letters wide
 func page(r Report, done, met bool, code, doing string) string {
 	var b strings.Builder
@@ -121,34 +249,12 @@ func page(r Report, done, met bool, code, doing string) string {
 		}
 	}
 	b.WriteString("\n")
-	switch {
-	case doing != "":
-		b.WriteString("  \x1b[1;35mHome puts BytesOS on the disk " + doing + ". Please leave it switched on.\x1b[0m\n")
-	case r.Writing:
-		b.WriteString("  Something for its home is being written to its own disk. Turn it off with O only.\n")
-	case r.Locked && r.Changed != "":
-		b.WriteString("  The disk " + r.Changed + " was changed. All disks are locked again.\n")
-	case r.Locked:
-		b.WriteString("  All disks are locked. Nothing on them was changed.\n")
-	default:
-		b.WriteString("  A DISK COULD NOT BE LOCKED. Nothing was written to it, but take care.\n")
-	}
-	if len(r.Works) > 0 {
-		b.WriteString("  \x1b[1;35mIt works for home: " + strings.Join(r.Works, ", ") + ".\x1b[0m\n")
-	}
-	if r.Stick && !met {
-		if code == "" {
-			b.WriteString("  It waits for its home on the network. There: reach new\n")
+	for _, m := range remarks(r, met, code, doing) {
+		if m.Loud {
+			fmt.Fprintf(&b, "  \x1b[1;35m%s\x1b[0m\n", m.Text)
 		} else {
-			b.WriteString("  Its home is here and must show \x1b[1;35m" + code + "\x1b[0m.\n")
+			fmt.Fprintf(&b, "  %s\n", m.Text)
 		}
-	}
-	if met {
-		b.WriteString("  The phone on the cable shows the same.")
-		if code != "" {
-			b.WriteString(" Its code must be \x1b[1;35m" + code + "\x1b[0m.")
-		}
-		b.WriteString("\n")
 	}
 	b.WriteString("\n  O  switch off     R  restart     L  look again\n")
 	return b.String()

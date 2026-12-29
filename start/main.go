@@ -73,7 +73,11 @@ func main() {
 	file := flag.String("config", "", "configuration file")
 	dev := flag.String("panel", "/dev/fb0", "the screen")
 	tty := flag.String("tty", "/dev/tty1", "text screen to keep quiet")
+	computer := flag.Bool("computer", false, "this is an ordinary computer, see pc.go")
 	flag.Parse()
+	if *computer {
+		log.Fatal(pcMain())
+	}
 	conf, err := readConfig(*file)
 	if err != nil {
 		log.Fatal("configuration: ", err)

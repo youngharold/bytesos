@@ -75,6 +75,7 @@ type inside struct {
 	Run      []string          `json:"run"`
 	User     int               `json:"user"`
 	MemoryMB int               `json:"memory_mb"`
+	Screen   bool              `json:"screen"` // with the screen and the mouse, see face_linux.go
 }
 
 type workshop struct {
@@ -547,6 +548,46 @@ func (s *workshop) talk(socket, under string) http.Handler {
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			http.Error(w, "the program: "+err.Error(), http.StatusBadGateway)
 		}})
+}
+
+// aiName is the job that the start screen asks, see home/ai.go
+const aiName = "ai"
+
+var notReady = []byte("it is not ready yet")
+
+// ask brings a question from the screen of this computer to the model that runs here
+func (s *workshop) ask(ctx context.Context, question []byte) (status int, answer []byte) {
+	if s == nil {
+		return http.StatusServiceUnavailable, notReady
+	}
+	s.mu.Lock()
+	w := s.all[aiName]
+	s.mu.Unlock()
+	if w == nil {
+		return http.StatusServiceUnavailable, notReady
+	}
+	ctx, stop := context.WithTimeout(ctx, 5*time.Minute)
+	defer stop()
+	r, err := http.NewRequestWithContext(ctx, "POST", "http://worker/v1/chat/completions", bytes.NewReader(question))
+	if err != nil {
+		return http.StatusInternalServerError, nil
+	}
+	r.Header.Set("Content-Type", "application/json")
+	a, err := (&http.Transport{DisableKeepAlives: true, MaxResponseHeaderBytes: 16 << 10, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return s.dial(ctx, filepath.Join(w.in.Dir, "talk", "door.sock"))
+	}}).RoundTrip(r)
+	if err != nil {
+		return http.StatusServiceUnavailable, notReady
+	}
+	defer a.Body.Close()
+	if err := sane(a); err != nil {
+		return http.StatusBadGateway, nil
+	}
+	answer, err = io.ReadAll(io.LimitReader(a.Body, 128<<10))
+	if err != nil {
+		return http.StatusBadGateway, nil
+	}
+	return a.StatusCode, answer
 }
 
 // quiet is for messages that a program could cause. The screen of this computer

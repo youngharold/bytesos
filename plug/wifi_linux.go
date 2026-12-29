@@ -123,17 +123,23 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 	if err != nil {
 		return nil, err
 	}
+	out, says, err := os.Pipe()
+	if err != nil {
+		tells.Close()
+		tell.Close()
+		return nil, err
+	}
 	c := exec.Command("/init", onAir)
 	c.Env, c.Dir, c.Stdin, c.ExtraFiles = []string{}, "/", strings.NewReader(string(b)), []*os.File{tell}
 	c.SysProcAttr = &syscall.SysProcAttr{Chroot: airRoom, Setsid: true, Credential: &syscall.Credential{Uid: airUser, Gid: airUser},
 		AmbientCaps: []uintptr{setUpNets, barePkts}, UseCgroupFD: true, CgroupFD: int(group.Fd()), Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS}
-	out, err := c.StdoutPipe()
-	if err == nil {
-		err = c.Start()
-	}
+	c.Stdout = says
+	err = c.Start()
 	tell.Close()
+	says.Close()
 	if err != nil {
 		tells.Close()
+		out.Close()
 		return nil, fmt.Errorf("the station does not start: %w", err)
 	}
 	down := func() {
@@ -142,10 +148,27 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 			changed()
 		}
 	}
-	read := make(chan bool)
+	// When it has ended, what it still had to say must not keep the next one waiting
+	gone, read := make(chan bool), make(chan bool)
+	go func() {
+		c.Wait()
+		out.SetReadDeadline(time.Now().Add(time.Second))
+		tells.SetReadDeadline(time.Now())
+		close(gone)
+	}()
+	rest := func(d time.Duration) (over bool) {
+		select {
+		case <-gone:
+			return true
+		case <-time.After(d):
+			return false
+		}
+	}
 	go func() {
 		defer close(read)
-		for in := bufio.NewReader(out); ; {
+		defer out.Close()
+		last := 20 // lines, after its end
+		for in := bufio.NewReader(out); last > 0; {
 			l, err := in.ReadSlice('\n') // a line that does not end ends the station
 			if err != nil {
 				c.Process.Kill()
@@ -154,7 +177,9 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 			if s := printable(string(l), 200); a.hears(n, s) {
 				note("Wi-Fi %s: %s", card, s)
 			}
-			time.Sleep(200 * time.Millisecond) // whatever it has to say, the log is there for others too
+			if rest(200 * time.Millisecond) { // whatever it has to say, the log is there for others too
+				last--
+			}
 		}
 	}()
 	go func() {
@@ -165,7 +190,9 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 			}
 			if one[0] != 1 {
 				down()
-				time.Sleep(time.Second) // each change makes a new report and a new page
+				if rest(time.Second) { // each change makes a new report and a new page
+					break
+				}
 				continue
 			}
 			if err := ipv6(card, "disable_ipv6", "0"); err != nil {
@@ -177,7 +204,7 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 		tells.Close()
 		c.Process.Kill()
 		<-read
-		c.Wait()
+		<-gone
 		down()
 		end()
 	}()
