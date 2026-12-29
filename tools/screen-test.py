@@ -37,6 +37,6 @@ if model:
     keys("o"); want(ended(), "O switches it off")
 else:
     r = c.home("-on", me, "log")[1]; want("the start screen:" not in r and not re.search(r"BUG:|Oops|WARNING:|segfault", r), "the start screen has never failed, and the kernel has no complaint", r[-900:])
-    time.sleep(1); W, H = ready[:2]; press(W * 3 // 4, H // 2 + 300 * W // 2560); time.sleep(1); shot("off"); want(not ended(3), "one press does not switch it off")
+    time.sleep(1); W, H = ready[:2]; press(W * 3 // 4, H // 2 + 500 * W // 2560); time.sleep(1); shot("off"); want(not ended(3), "one press does not switch it off")
     press(W // 2, 387 * W // 2560); want(ended(), "a second one does")
 c.off(); say("PASS" if not bad else "NOT PASSED"); os._exit(bad)
