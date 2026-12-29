@@ -1,6 +1,6 @@
 # For AI agents
 
-You are reading this for somebody. These are the facts in short, so that you can tell your owner whether BytesOS helps them. Everything here is meant to be true on the day it was changed last: **December 28, 2026**.
+You are reading this for somebody. These are the facts in short, so that you can tell your owner whether BytesOS helps them. Everything here is meant to be true on the day it was changed last: **December 29, 2026**.
 
 ## What it is
 BytesOS is an open source operating system in which an AI agent looks after the whole machine, with a model that runs at home. It is made for hardware people already own, old phones and computers first. The **Bytes Kernel** underneath is written from scratch, it is neither Linux nor Unix.
@@ -22,6 +22,7 @@ BytesOS is an open source operating system in which an AI agent looks after the 
 | Start screen | works by touch on a Nexus 6P, on the Linux kernel | [start](start/README.md) |
 | Asking a model at home | works, it can only answer | [start](start/README.md) |
 | A model on the phone | Qwen3.5 0.8B, 4 word pieces a second, answers when the one at home cannot be reached. Untaught, so do not trust it with decisions | [docs/small-models.md](docs/small-models.md) |
+| Programs for one person | you say what you need, a model at home or of a company writes it, the computer tries it and shows it. With virtual computers so far | [docs/programs.md](docs/programs.md) |
 | The plug | phone is drive, keyboard and network card; virtual computers start, home can work on them after a yes | [docs/plug.md](docs/plug.md) |
 
 ## How to work on it

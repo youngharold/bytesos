@@ -61,6 +61,8 @@ func main() {
 			putMain()
 		case onGive:
 			giveMain()
+		case onRun:
+			runMain()
 		}
 	}
 	if os.Getpid() != 1 {
@@ -167,6 +169,14 @@ func main() {
 	if err := h.far.bring("/far.next"); err != nil {
 		note("the stronger AI of the system before: %v", err)
 	}
+	h.programs = newLittles(&runners{}, h.keepLittles, note)
+	if err := h.programs.bring("/programs.next"); err != nil {
+		note("the programs of the system before: %v", err)
+	}
+	d.programs = h.programs
+	last := h.programs.save
+	leavingPrograms.Store(&last)
+	f.programs.Store(h.programs)
 	h.way.set(h.far.now() != strong{})
 	go h.way.run(air)
 	code := func() string { // only one of the two doors is there for a new home
@@ -322,6 +332,13 @@ func main() {
 				}
 			}
 		}
+		if r.Own != "" && !h.programs.knows(own) && !h.guestOf(own) {
+			if all, err := littlesOf(r.Own, own); err != nil {
+				note("the programs on %s: %v", r.Own, err)
+			} else if _, err := h.programs.join(own.Key, all); err != nil {
+				note("the programs on %s: %v", r.Own, err)
+			}
+		}
 		r.Strong = h.far.now().name()
 		r.Windows, r.Hidden = hasWindows(r.Disks), hidden("/sys")
 		is := tag{}
@@ -437,8 +454,8 @@ func main() {
 					if r.Wakes {
 						go h.wake(shop, false)
 					}
-				case 'i', 'h', 'w', 'k', 's', 'c', 'f', 'b', 'n':
-					if k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air || k == 'k' || k == 's' && r.Strong != "" || (k == 'c' || k == 'f') && r.Windows || k == 'b' && r.Rises || k == 'n' && r.Gives {
+				case 'i', 'h', 'w', 'k', 's', 'c', 'f', 'b', 'n', 'm':
+					if k == 'm' || k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air || k == 'k' || k == 's' && r.Strong != "" || (k == 'c' || k == 'f') && r.Windows || k == 'b' && r.Rises || k == 'n' && r.Gives {
 						facts := factsOf(lookOf(r, true, met.Load(), code(), ""))
 						h.facts.Store(&facts)
 						h.setUp(k, f, d)
@@ -585,6 +602,9 @@ func startNext(kernel, system, place, guest string) error {
 	return nil
 }
 
+// leavingPrograms writes down what the small programs remember
+var leavingPrograms atomic.Pointer[func()]
+
 // beforeLeaving is what has to be written down when this computer stops on purpose
 var beforeLeaving atomic.Pointer[func()]
 
@@ -594,6 +614,14 @@ func leave(how int) {
 			time.Sleep(time.Minute)
 			os.WriteFile("/proc/sysrq-trigger", []byte("b"), 0)
 		}()
+	}
+	if last := leavingPrograms.Load(); last != nil {
+		done := make(chan bool)
+		go func() { (*last)(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
 	}
 	if last := beforeLeaving.Load(); last != nil {
 		done := make(chan bool)
@@ -731,6 +759,7 @@ type hardware struct {
 	window    atomic.Pointer[doorway]           // for a new home, see letIn
 	redraw    func()
 	far       *far                   // the stronger AI that it may ask
+	programs  *littles               // small ones that it has written for somebody
 	way       *way                   // into the internet, for that one
 	facts     atomic.Pointer[string] // about this computer, for whoever is asked
 	found     atomic.Pointer[string] // about the Windows on its disk, once somebody wanted to know

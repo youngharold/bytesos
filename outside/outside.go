@@ -199,14 +199,18 @@ func (m *Model) client() *http.Client {
 
 var roots *x509.CertPool // those of the system. Only a test has others
 
-// Ask sends the text and returns the answer, or a Trouble.
+// Ask sends the text and returns the answer, or a Trouble. It waits for five minutes, or for
+// as long as ctx allows.
 func (m *Model) Ask(ctx context.Context, text string) (string, error) {
 	key, err := m.key()
 	if err != nil {
 		return "", err
 	}
-	ctx, stop := context.WithTimeout(ctx, 5*time.Minute)
-	defer stop()
+	if _, given := ctx.Deadline(); !given {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, 5*time.Minute)
+		defer stop()
+	}
 	r, err := m.request(ctx, key, text)
 	if err != nil {
 		return "", err

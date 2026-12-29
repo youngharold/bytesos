@@ -55,6 +55,9 @@ type Look struct {
 	Tall    bool   `json:"tall"`    // the picture can be turned
 	Rises   bool   `json:"rises"`   // it can be set when it starts by itself
 	Gives   bool   `json:"gives"`   // it can start another computer
+
+	Makes    bool     `json:"makes"`    // small programs can run here
+	Programs []string `json:"programs"` // and these are there, the last one first
 }
 
 type Remark struct {
@@ -64,7 +67,7 @@ type Remark struct {
 
 // Order is what the person wants, or a question to the model.
 type Order struct {
-	Do   string `json:"do"` // off, restart, look, install, home, wifi, wake, ask, wish, recall, key, strong, check, files, turn, bios, next
+	Do   string `json:"do"` // off, restart, look, install, home, wifi, wake, ask, wish, recall, key, strong, check, files, turn, bios, next, make, program
 	Body []byte `json:"body,omitempty"`
 }
 
@@ -78,6 +81,7 @@ type pc struct {
 	deaf   time.Time // until then keys were meant for what was on the screen before
 	offers []deed    // what it could do about the question on the page "ask"
 	sure   bool      // and that this is all that was meant
+	little little    // the program on the screen
 }
 
 func (p *pc) want(do string) { p.order(Order{Do: do}) }
@@ -158,6 +162,7 @@ var pcAgent = Agent{URL: "http://model/v1", Model: "own", Name: "this computer",
 
 type told struct {
 	look  *Look
+	run   *Running
 	keys  []byte
 	touch *Touch
 	done  chan bool
@@ -207,6 +212,18 @@ func serve(l net.Listener, in chan<- told, orders <-chan Order, answers chan<- *
 			return
 		}
 		pass(w, r, told{look: &k})
+	})
+	mux.HandleFunc("PUT /program", func(w http.ResponseWriter, r *http.Request) {
+		b := body(w, r)
+		if b == nil {
+			return
+		}
+		var k Running
+		if err := json.Unmarshal(b, &k); err != nil || k.Name == "" {
+			http.Error(w, "no program", http.StatusBadRequest)
+			return
+		}
+		pass(w, r, told{run: &k})
 	})
 	mux.HandleFunc("PUT /keys", func(w http.ResponseWriter, r *http.Request) {
 		if b := body(w, r); b != nil {
@@ -282,10 +299,13 @@ func (s *Screen) chosen() int {
 	switch n := len(s.way); {
 	case n < 2:
 		return 0
-	case s.at().page == "words", s.at().page == "ask" && s.asked != "": // it thinks, or has offers from before
+	case s.at().page == "words", s.at().page == "ask" && s.asked != "", // it thinks, or has offers from before
+		s.at().page == "program" && s.pc.little.now == nil: // it comes soon
 		return noPlace
 	case s.at().page == "off" && s.way[n-2].page == "ask": // a model has understood it that way
 		return 0
+	case s.at().page == "away": // an Enter too many takes nothing away
+		return 2
 	}
 	return 1 // the way back is there too, but it is not what somebody comes for
 }
@@ -321,6 +341,16 @@ func (s *Screen) stroke(k string) {
 	switch k {
 	case "up", "left", "down", "right":
 		if page == "words" { // whoever has these keys has the others too
+			return
+		}
+	}
+	if page == "program" {
+		switch k {
+		case "up", "left", "down", "right":
+			p.focus = s.near(k)
+			return
+		}
+		if seen && utf8.RuneCountInString(k) == 1 && s.writeOn(k) || s.pressSaid(k) {
 			return
 		}
 	}
@@ -374,11 +404,14 @@ func (s *Screen) stroke(k string) {
 	k = strings.ToLower(k)
 	do := map[string]string{"o": "off", "r": "restart", "l": "look", "i": "install", "h": "home", "w": "wifi", "k": "key", "s": "strong", "c": "check", "f": "files", "t": "turn", "b": "bios", "n": "next"}[k]
 	switch {
-	case page == "ask" || page == "code" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air, do == "strong" && p.look.Strong == "", (do == "check" || do == "files") && !p.look.Windows, do == "turn" && !p.look.Tall, do == "bios" && !p.look.Rises, do == "next" && !p.look.Gives:
+	case page == "ask" || page == "code" || page == "program" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air, do == "strong" && p.look.Strong == "", (do == "check" || do == "files") && !p.look.Windows, do == "turn" && !p.look.Tall, do == "bios" && !p.look.Rises, do == "next" && !p.look.Gives:
 	case do != "" && !quick:
 		p.want(do)
 	case k == "a" && p.look.Asks:
 		s.open(visit{page: "ask"})
+		p.focus = s.chosen()
+	case k == "p" && p.look.Makes:
+		s.open(visit{page: "programs"})
 		p.focus = s.chosen()
 	case k == "a" && p.look.Wakes:
 		p.want("wake")
@@ -485,6 +518,9 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 			}
 			wait = min(wait, every)
 		}
+		if t, ok := s.due(); ok {
+			wait = min(wait, max(10*time.Millisecond, time.Until(t)))
+		}
 		if g.arrow { // it gets out of the way
 			wait = min(wait, max(time.Millisecond, time.Until(last.Add(15*time.Second))))
 		}
@@ -538,6 +574,9 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 				}
 			}
 			s.now = time.Now()
+			if n.run != nil {
+				s.arrived(n.run)
+			}
 			if n.keys != nil && awake() { // the first key only wakes it
 				p.last, p.deaf = s.now, s.now.Add(time.Second)
 			} else if n.keys != nil {
@@ -596,7 +635,15 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 					return err
 				}
 			}
-			if time.Since(last) >= time.Duration(s.conf.Rest)*time.Second && s.asking.IsZero() && p.look.Code == "" && p.look.Doing == "" {
+			rest := time.Duration(s.conf.Rest) * time.Second
+			if t, ok := s.due(); ok {
+				if rest = max(rest, time.Hour); !time.Now().Before(t) { // a timer stays on the screen for longer
+					s.now = time.Now()
+					s.pc.little.next = s.now.Add(10 * time.Second) // if no answer comes
+					s.step(Do{Do: "time"})
+				}
+			}
+			if time.Since(last) >= rest && s.asking.IsZero() && p.look.Code == "" && p.look.Doing == "" {
 				s.drop()
 				s.resting, s.way, s.typed = true, s.way[:1], ""
 			}
@@ -637,11 +684,20 @@ func (s *Screen) pcDraw(c *canvas) {
 		s.ask(c)
 	case "words":
 		s.words(c)
+	case "programs":
+		s.programList(c)
+	case "program":
+		s.program(c)
+	case "about":
+		s.aboutProgram(c)
+	case "away":
+		s.awayProgram(c)
 	default:
 		s.pcHome(c)
 	}
 	p := s.pc
 	p.focus = max(noPlace, min(p.focus, len(s.places)-1))
+	s.stay()
 	typing := (s.at().page == "ask" || s.at().page == "words") && s.asked == "" && s.typed != ""
 	if p.keys && !typing && len(s.places) > 0 && (p.focus > 0 || p.focus == 0 && len(s.way) == 1) { // the way back has its own sign
 		r := s.places[p.focus].rect
@@ -749,6 +805,13 @@ func (s *Screen) pcHome(c *canvas) {
 		}
 		all = append(all, row{"ask", "Ask", right, "Say what you want, or what is wrong"})
 	}
+	if l.Makes {
+		say := "Say what you need, and an AI writes it"
+		if len(l.Programs) > 0 {
+			say = strings.Join(l.Programs, ", ")
+		}
+		all = append(all, row{"programs", "Programs", "", say})
+	}
 	if l.Brain != "" && !l.Asks {
 		title := "Its AI"
 		if l.Wakes {
@@ -759,7 +822,7 @@ func (s *Screen) pcHome(c *canvas) {
 	for _, do := range []string{"check", "files", "install", "next", "wifi", "home", "strong", "key"} {
 		d, ok := l.offer(do)
 		if !ok || do == "wifi" && strings.Contains(l.row("Network"), "joined") || do == "strong" && l.Asks ||
-			do == "key" && len(all) >= 8 { // it is the least important one, and K does it too
+			do == "key" && len(all) >= 9 { // it is the least important one, and K does it too
 			continue
 		}
 		all = append(all, row{do, d.title, "", d.small})

@@ -40,6 +40,7 @@ Measured on a Nexus 6P. The details are in the [results of Second Shift](https:/
 | [Work for an old computer](docs/work.md) | a computer that runs BytesOS from its own disk takes programs from your home and runs them locked in. A virtual one with a processor of 2008 answers questions with a small AI model, also [straight from a stick](docs/plug.md#at-its-own-screen-without-a-second-computer) |
 | [Try it](docs/plug.md#at-its-own-screen-without-a-second-computer) | `tools/try.sh` shows a virtual old computer in your browser. Put BytesOS on its disk, start it, ask its AI. No stick and no old computer needed |
 | [Save the files of a computer that does not start](docs/plug.md#saving-the-files-first) | BytesOS reads the disk of a broken Windows without changing it, says in plain words [what is wrong with that Windows](docs/plug.md#checking-a-windows-that-does-not-start), and copies what people have there onto a USB drive or to your home, after a yes at that computer. Tested with virtual computers and disks that we made and broke ourselves, not yet with a real one |
+| [Programs that an AI writes for you](docs/programs.md) | say what you need, and a few minutes later it is on the screen of an old computer. The program runs in a locked room and sees nothing of the computer. Tested with virtual computers and a model at home |
 | Agent | first step: answers questions about the house with a language model on another computer at home. It can only look |
 
 ## What is planned
@@ -61,6 +62,7 @@ The order is in the [roadmap](docs/roadmap.md).
 - [The Bytes Kernel](docs/kernel.md): why and how, and [its way](docs/kernel-roadmap.md) from here to "copy yourself"
 - [How it fits together](docs/architecture.md)
 - [How it learns a machine](docs/learning.md)
+- [Small programs that an AI writes for you](docs/programs.md)
 - [Roadmap](docs/roadmap.md)
 - [Small models on the device itself](docs/small-models.md): what an old phone can do, measured
 - [Devices](devices/README.md): what runs where, and how to add one

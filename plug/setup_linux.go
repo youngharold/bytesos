@@ -29,7 +29,8 @@ const (
 
 // setUp does one of these jobs: i puts BytesOS on a disk, h lets a home in, w joins
 // a Wi-Fi, k chooses a stronger AI, s asks it something, c looks at the Windows on
-// a disk, f saves its files onto a USB drive, and b sets when it starts by itself.
+// a disk, f saves its files onto a USB drive, b sets when it starts by itself, and m
+// makes a small program.
 func (h *hardware) setUp(what byte, f *face, d *doorway) {
 	if !h.setting.CompareAndSwap(false, true) {
 		return
@@ -67,6 +68,8 @@ func (h *hardware) setUp(what byte, f *face, d *doorway) {
 			err = riseHere(f, "/sys")
 		case 'n':
 			err = h.startOther(f)
+		case 'm':
+			err = h.makeHere(f, h.far, h.way)
 		}
 		if err != nil {
 			note("setting up: %v", err)
@@ -74,7 +77,7 @@ func (h *hardware) setUp(what byte, f *face, d *doorway) {
 			if what == 'f' {
 				most = untilSeen
 			}
-			f.ask(sheet("That did not work", sentence(err.Error()), "Press Enter to go on."), most, nil)
+			f.ask(sheet("That did not work", sentence(readHere(err).Error()), "Press Enter to go on."), most, nil) // the log gets less
 		}
 	}()
 }

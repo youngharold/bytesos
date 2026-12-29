@@ -31,6 +31,7 @@ const margin = 100
 type place struct {
 	rect
 	say string // what stands on it, when it is a button
+	id  string // which thing of a program it is, see little.go
 	do  func(*Screen)
 }
 

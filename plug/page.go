@@ -192,7 +192,7 @@ type presses struct {
 }
 
 func (p *presses) add(k byte) {
-	const all = "tabnscfwkhilro" // of two keys the later one here counts
+	const all = "tabnmscfwkhilro" // of two keys the later one here counts
 	if k |= 0x20; strings.IndexByte(all, k) < 0 {
 		return
 	}
@@ -235,6 +235,9 @@ type screenful struct {
 	Tall    bool   `json:"tall"`
 	Rises   bool   `json:"rises"`
 	Gives   bool   `json:"gives"`
+
+	Makes    bool     `json:"makes"`
+	Programs []string `json:"programs"`
 }
 
 func lookOf(r Report, done, met bool, code, doing string) screenful {

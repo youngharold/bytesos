@@ -388,7 +388,16 @@ func amount(n int64) string { return windows.Amount(n) }
 // plainText is an answer without anything that the page of text could not show or
 // would take for an order
 func plainText(s string) string {
-	s = strings.Map(func(r rune) rune {
+	s = plainAll(s)
+	if r := []rune(s); len(r) > mostSaid {
+		s = string(r[:mostSaid]) + "..."
+	}
+	return s
+}
+
+// plainAll does not cut a long one
+func plainAll(s string) string {
+	return strings.Map(func(r rune) rune {
 		if r == '\n' || r >= ' ' && r <= '~' {
 			return r
 		}
@@ -400,10 +409,6 @@ func plainText(s string) string {
 		}
 		return -1
 	}, asTyped.Replace(s))
-	if r := []rune(s); len(r) > mostSaid {
-		s = string(r[:mostSaid]) + "..."
-	}
-	return s
 }
 
 // mayGo shows all that would leave the house, and gives it back after a yes on its

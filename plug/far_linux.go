@@ -31,12 +31,19 @@ type farOrder struct {
 	Strong        strong
 	Names, Clocks []netip.Addr
 	Text          string
+	Most          time.Duration // how long the answer may take
 }
 
 type farAnswer struct{ Text, Error string }
 
 // askFar sends a text that a person has seen and said yes to
 func askFar(ctx context.Context, w *way, s strong, text string) (string, error) {
+	said, err := askRaw(ctx, w, s, text)
+	return plainText(said), err
+}
+
+// askRaw gives back every letter of the answer. That is not for a screen.
+func askRaw(ctx context.Context, w *way, s strong, text string) (string, error) {
 	o := farOrder{Strong: s, Text: text}
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(300 * time.Millisecond) {
 		yes := false
@@ -46,6 +53,10 @@ func askFar(ctx context.Context, w *way, s strong, text string) (string, error) 
 		if time.Now().After(end) || ctx.Err() != nil {
 			return "", errors.New("This computer has no way into the internet. Is its cable in, or has it joined a Wi-Fi?")
 		}
+	}
+	o.Most = 5 * time.Minute
+	if end, ok := ctx.Deadline(); ok {
+		o.Most = max(time.Until(end)-10*time.Second, time.Second) // so that it can still say that this took too long
 	}
 	b, err := json.Marshal(o)
 	if err != nil {
@@ -81,7 +92,7 @@ func askFar(ctx context.Context, w *way, s strong, text string) (string, error) 
 	case a.Error != "":
 		return "", errors.New(plainText(a.Error))
 	}
-	return plainText(a.Text), nil
+	return a.Text, nil
 }
 
 // lend puts a copy of one file into the helper's world
@@ -125,9 +136,11 @@ func farMain() {
 	m.Dialer = &net.Dialer{Timeout: 10 * time.Second, Resolver: internet.Resolver(o.Names)}
 	off := time.Duration(0)
 	m.Now = func() time.Time { return time.Now().Add(off) }
+	ctx, stop := context.WithTimeout(context.Background(), o.Most)
+	defer stop()
 	ask := func() error {
 		var err error
-		a.Text, err = m.Ask(context.Background(), o.Text)
+		a.Text, err = m.Ask(ctx, o.Text)
 		return err
 	}
 	// An old computer may think that it is the year 2009. Then nobody can prove who he
@@ -249,7 +262,11 @@ func (h *hardware) strongHere(f *face, x *far, w *way) error {
 
 // waiting shows that something takes a while. Esc ends it.
 func waiting(f *face, name, what string, do func(ctx context.Context) (string, error)) (string, error) {
-	ctx, stop := context.WithTimeout(context.Background(), 6*time.Minute)
+	return waitingFor(6*time.Minute, f, name, what+" That can take a minute or two.", do)
+}
+
+func waitingFor(most time.Duration, f *face, name, what string, do func(ctx context.Context) (string, error)) (string, error) {
+	ctx, stop := context.WithTimeout(context.Background(), most)
 	defer stop()
 	var over atomic.Bool
 	var said string
@@ -265,7 +282,7 @@ func waiting(f *face, name, what string, do func(ctx context.Context) (string, e
 		said, err = do(ctx)
 	}()
 	for !over.Load() {
-		if f.ask(sheet("One moment", what+" That can take a minute or two. Esc stops it."), 7*time.Minute, over.Load) == escape {
+		if f.ask(sheet("One moment", what+" Esc stops it."), most+time.Minute, over.Load) == escape {
 			stop()
 			for !over.Load() {
 				time.Sleep(50 * time.Millisecond)

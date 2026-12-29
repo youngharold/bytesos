@@ -17,7 +17,7 @@ type key struct {
 
 const mostTyped = 300 // more does not help a small model
 
-func keyRows(big bool) [][]key {
+func keyRows(big bool, enter string) [][]key {
 	row := func(signs string) (all []key) {
 		if big {
 			signs = strings.ToUpper(signs)
@@ -33,7 +33,7 @@ func keyRows(big bool) [][]key {
 	}
 	return [][]key{row("1234567890"), row("qwertyuiop"), row("asdfghjkl'"),
 		append(append([]key{{shift, 1}}, row("zxcvbnm,")...), key{"Del", 1}),
-		{{"-", 1}, {".", 1}, {"?", 1}, {"Space", 4}, {"Ask", 3}}}
+		{{"-", 1}, {".", 1}, {"?", 1}, {"Space", 4}, {enter, 3}}}
 }
 
 // typeKey does what one of them says
@@ -47,7 +47,7 @@ func (s *Screen) typeKey(name string) {
 			s.typed = string(r[:len(r)-1])
 		}
 		return
-	case "Ask":
+	case "Ask", "Enter":
 		s.askTyped()
 		return
 	case "Space":
@@ -65,6 +65,9 @@ func (s *Screen) askTyped() {
 	if q == "" {
 		return
 	}
+	if s.typedWords(q) {
+		return
+	}
 	if s.at().page == "words" {
 		s.back()
 	}
@@ -72,7 +75,20 @@ func (s *Screen) askTyped() {
 }
 
 func (s *Screen) words(c *canvas) {
-	y := s.head(c, "Your own words", "", grey)
+	title, hint, enter := "Your own words", "What do you want to know?", "Ask"
+	if s.pc != nil {
+		hint = "What do you want?"
+	}
+	switch v := s.at(); v.group {
+	case "make":
+		title, hint, enter = "A new program", "What do you need? For example: a timer for eggs", "Enter"
+		if v.check != "" {
+			title, hint = "Change "+v.check, "What should be different?"
+		}
+	case "field":
+		title, hint, enter = s.fieldName(v.check), "Type it here", "Enter"
+	}
+	y := s.head(c, title, "", grey)
 	const line, below, gap = 112, 60, 14
 	high := min(200, (c.h-below-y-2*line-70)/5)
 	top := c.h - below - 5*high
@@ -82,16 +98,13 @@ func (s *Screen) words(c *canvas) {
 	}
 	k := white
 	if s.typed == "" {
-		all, k = []string{"What do you want to know?"}, grey
-		if s.pc != nil {
-			all[0] = "What do you want?"
-		}
+		all, k = c.lines("title", hint, c.w-2*margin, 2), grey
 	}
 	for i, l := range all {
 		c.text("title", margin, y+(i+1)*line, k, l)
 	}
 	one := (c.w - 2*below) / 10
-	for i, row := range keyRows(s.big) {
+	for i, row := range keyRows(s.big, enter) {
 		x := (c.w - 10*one) / 2
 		for _, k := range row {
 			r := rect{x, top + i*high, k.wide * one, high}
@@ -101,9 +114,9 @@ func (s *Screen) words(c *canvas) {
 			switch {
 			case s.pressed != nil && *s.pressed == r:
 				in = accent
-			case k.name == "Ask" && strings.TrimSpace(s.typed) != "":
+			case k.name == enter && strings.TrimSpace(s.typed) != "":
 				in = keyLoud
-			case k.name == "Ask":
+			case k.name == enter:
 				ink = grey
 			}
 			c.fill(rect{r.x + gap/2, r.y + gap/2, r.w - gap, r.h - gap}, in)

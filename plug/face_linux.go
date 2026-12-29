@@ -26,11 +26,14 @@ import (
 // like the programs of home, with the screen and the mouse as its only devices.
 // Whenever it does not do its work, the page of text is there again.
 type face struct {
-	tty   *os.File
-	texts chan leaf
-	keys  *presses // for the first program
-	shop  atomic.Pointer[workshop]
-	asked atomic.Pointer[asked] // a question for the stronger AI that was typed on the start screen
+	tty      *os.File
+	texts    chan leaf
+	keys     *presses // for the first program
+	shop     atomic.Pointer[workshop]
+	programs atomic.Pointer[littles]
+	wished   atomic.Pointer[wished] // a program that somebody wants
+	opening  atomic.Pointer[string] // the one that was just made
+	asked    atomic.Pointer[asked]  // a question for the stronger AI that was typed on the start screen
 
 	mu    sync.Mutex
 	page  string
@@ -464,16 +467,29 @@ func (f *face) once() error {
 		f.write()
 		f.mu.Unlock()
 	}()
-	go f.orders(ctx, h)
+	deeds := newQueue()
+	go func() {
+		for d, ok := deeds.next(ctx); ok; d, ok = deeds.next(ctx) {
+			f.step(ctx, h, d)
+		}
+	}()
+	go f.orders(ctx, h, deeds)
 	for {
 		f.mu.Lock()
-		b, err := json.Marshal(f.look)
+		l := f.look
 		f.mu.Unlock()
+		if p := f.programs.Load(); p != nil && l.Done {
+			l.Makes, l.Programs = l.Doing == "", p.names()
+		}
+		b, err := json.Marshal(l)
 		if err != nil {
 			return err
 		}
 		if err := put(h, "/look", b); err != nil {
 			fail(err)
+		}
+		if n := f.opening.Swap(nil); n != nil && l.Makes {
+			deeds.put(deed{Name: *n, Do: "open", fresh: true})
 		}
 		select {
 		case <-f.news:
@@ -501,7 +517,7 @@ func (f *face) console(quiet bool) {
 
 // orders does what the person at the start screen wants, and not faster than a
 // person can want it. The model gets one question at a time.
-func (f *face) orders(ctx context.Context, h *http.Client) {
+func (f *face) orders(ctx context.Context, h *http.Client, deeds *queue) {
 	var busy atomic.Bool
 	for ; ctx.Err() == nil; time.Sleep(50 * time.Millisecond) {
 		b, err := get(ctx, h, "/order", time.Minute)
@@ -526,6 +542,21 @@ func (f *face) orders(ctx context.Context, h *http.Client) {
 			}
 		case "wake":
 			f.keys.add('a')
+		case "program":
+			var d deed
+			if len(o.Body) > 8<<10 || json.Unmarshal(o.Body, &d) != nil {
+				continue
+			}
+			if p := f.programs.Load(); d.Do == "away" && p != nil {
+				p.run.stop(d.Name)
+			}
+			deeds.put(d)
+		case "make":
+			w := wished{at: time.Now()}
+			if len(o.Body) <= 8<<10 && json.Unmarshal(o.Body, &w) == nil {
+				f.wished.Store(&w)
+				f.keys.add('m')
+			}
 		case "ask", "wish", "recall":
 			if len(o.Body) > 64<<10 || !busy.CompareAndSwap(false, true) {
 				put(h, "/answer?status=429", nil)

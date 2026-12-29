@@ -1,6 +1,6 @@
 module bytesos/plug
 
-go 1.24
+go 1.25
 
 require (
 	bytesos/ai v0.0.0
@@ -8,9 +8,12 @@ require (
 	bytesos/door v0.0.0
 	bytesos/internet v0.0.0
 	bytesos/outside v0.0.0
+	bytesos/programs v0.0.0
 	bytesos/wifi v0.0.0
 	bytesos/windows v0.0.0
 )
+
+require go.starlark.net v0.0.0 // indirect
 
 replace (
 	bytesos/ai => ../ai
@@ -18,6 +21,8 @@ replace (
 	bytesos/door => ../door
 	bytesos/internet => ../internet
 	bytesos/outside => ../outside
+	bytesos/programs => ../programs
 	bytesos/wifi => ../wifi
 	bytesos/windows => ../windows
+	go.starlark.net => ../programs/starlark-go
 )

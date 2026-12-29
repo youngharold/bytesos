@@ -80,6 +80,7 @@ type doorway struct {
 	runs              int
 	air               *air                                                              // the computer's own Wi-Fi
 	far               *far                                                              // and its stronger AI
+	programs          *littles                                                          // and what an AI has written for somebody here
 	join              func(n network, proved bool, home string) (trial bool, err error) // see hardware.join
 }
 
@@ -521,6 +522,8 @@ func (d *doorway) putOn(name, id string, image []byte, own Own, is tag, here boo
 	if err := forDisk(image); err != nil {
 		return fmt.Errorf("%w. Nothing was changed", err)
 	}
+	var size int64
+	took := false // the programs that somebody has made here
 	also := func(to disk, keep int64) error {
 		if is != (tag{}) {
 			if err := putTag(to, keep, own, is); err != nil {
@@ -533,12 +536,25 @@ func (d *doorway) putOn(name, id string, image []byte, own Own, is tag, here boo
 			}
 		}
 		if s, ok := d.far.brought(); ok {
-			return putFar(to, keep, own, s)
+			if err := putFar(to, keep, own, s); err != nil {
+				return err
+			}
+		}
+		if all, ok := d.programs.brought(); ok {
+			if err := putLittles(to, size, keep, own, all); err == nil {
+				took = true
+			} else if !errors.Is(err, errSmall) {
+				return err
+			}
 		}
 		return nil
 	}
-	return d.onDisk(name, id, func(to disk, size int64) error {
+	return d.onDisk(name, id, func(to disk, all int64) error {
+		size = all
 		err := install(to, size, bytes.NewReader(image), int64(len(image)), own, also)
+		if err == nil && took {
+			d.programs.belong(own.Key, false)
+		}
 		if err == nil && d.made != nil {
 			d.made(own, here)
 		}
@@ -597,6 +613,13 @@ func (d *doorway) handOver(system string) error {
 			return err
 		}
 		b = door.Put(b, at, "far.next", string(w), 0o100600)
+	}
+	if all, ok := d.programs.brought(); ok {
+		w, err := json.Marshal(all)
+		if err != nil {
+			return err
+		}
+		b = door.Put(b, at, "programs.next", string(w), 0o100600)
 	}
 	b = door.End(b, at)
 	_, err = f.Write(b)

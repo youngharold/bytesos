@@ -43,9 +43,10 @@ type Kept struct {
 
 func listAt(keep int64) record { return record{placeAt(keep, 3), listRoom, listMark} }
 
-// shelfOf is the room for the files on a disk of this size
+// shelfOf is the room for the files on a disk of this size. Behind it are the small
+// programs, see little.go
 func shelfOf(size, keep int64) (from, to int64) {
-	return placeAt(keep, 3) + 2*listRoom, (size - 33*sector) >> 20 << 20
+	return placeAt(keep, 3) + 2*listRoom, (size-33*sector)>>20<<20 - 2*littleRoom
 }
 
 func keptOn(d io.ReaderAt, size, keep int64) (k Kept, err error) {

@@ -143,7 +143,7 @@ func TestJobsStay(t *testing.T) {
 	}
 	// No room, or no disk
 	s, h = shopOf(t, pretend)
-	small := placeAt(shelfTestKeep, 3) + 2*listRoom + 2<<20 + 33*sector
+	small := placeAt(shelfTestKeep, 3) + 2*listRoom + 2<<20 + 2*littleRoom + 33*sector
 	onPaper(t, s, bigPaper(t, small), small, &many)
 	partOf(t, h.URL, 3<<20+17, 1)
 	if c, a := send(t, "PUT", h.URL+"/work?name=one", job(a, `,"keep":true`)); c != 200 || !strings.Contains(a, "no room for 4 MB") {

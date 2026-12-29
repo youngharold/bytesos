@@ -107,6 +107,9 @@ func install(d disk, size int64, image io.ReaderAt, length int64, own Own, also 
 		if err := clearAt(from-2*listRoom, 2*listRoom); err != nil {
 			return err
 		}
+		if err := clearAt(to, 2*littleRoom); err != nil {
+			return err
+		}
 	}
 	for range 2 { // into both places
 		if err := putOwn(d, keep, own); err != nil {

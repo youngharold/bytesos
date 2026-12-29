@@ -59,22 +59,22 @@ def new_page(do, *names): # nobody can press what was not there yet
     n = text().count("keys of "); do(); end = time.time() + 40
     while text().count("keys of ") == n and time.time() < end: time.sleep(0.2)
     w, h, k = keys(*names); time.sleep(1); return k
-k = new_page(lambda: tap(0.75, 0.42), "1", "2", "Keys", "Esc", "Enter"); want(k, "a tap on Install asks a question, with keys under it"); e.shot("question")
+k = new_page(lambda: tap(0.75, 0.49), "1", "2", "Keys", "Esc", "Enter"); want(k, "a tap on Install asks a question, with keys under it"); e.shot("question")
 tap(0.5, 0.02); time.sleep(1); want(not ready(e.shot("still")), "a tap beside them changes nothing")
 key("Esc"); want(ready(e.until(ready, "again")), "Esc goes back"); time.sleep(1)
-new_page(lambda: tap(0.75, 0.42), "1", "2")
+new_page(lambda: tap(0.75, 0.49), "1", "2")
 k = new_page(lambda: key("2"), "Keys"); want("2" not in k and k, "a tap on a line of the list chooses it"); e.shot("name")
 new_page(lambda: key("Keys"), "q", "Del"); key("ABC", "K", "abc", "i", "x", "Del", "t", "Space", "#+=", "/", "Hide"); e.shot("named")
 k = new_page(lambda: key("Enter"), "Enter"); e.shot("sure"); before = sums(f"{c.d}/sata")
 key("Keys", "e", "r", "a", "s", "Enter"); time.sleep(3); want(sums(f"{c.d}/sata") == before, "a part of the word erases nothing")
 if ready(e.until(ready, "not-yet")):
-    time.sleep(1); new_page(lambda: tap(0.75, 0.42), "2"); new_page(lambda: key("2"), "q"); new_page(lambda: key("Enter"), "e")
+    time.sleep(1); new_page(lambda: tap(0.75, 0.49), "2"); new_page(lambda: key("2"), "q"); new_page(lambda: key("Enter"), "e")
 e.shot("typing"); key("e", "r", "a", "s", "e"); e.shot("typed"); key("Enter")
 end = time.time() + 150
 while time.time() < end and '"own_disk":"sda"' not in text().replace(" ", ""): time.sleep(1)
 want('"own_disk":"sda"' in text().replace(" ", ""), "BytesOS is on the disk, and nobody had a keyboard", text()[-900:]); want(ready(e.until(ready, "done", 60)), "and the start screen is back")
-time.sleep(1); done = e.shot("done"); tap(0.75, 0.8 if kind == "old" else 0.9); differs = lambda p: sum(a != b for a, b in zip(p[2], done[2])) > 20000
-want(differs(e.until(differs, "off-again")), "Switch off opens, one line higher than before"); time.sleep(1); tap(0.5, 387 / 2560 * W / H); want(e.ended(), "a tap on Switch off does it")
+time.sleep(1); done = e.shot("done"); tap(0.75, 0.9); differs = lambda p: sum(a != b for a, b in zip(p[2], done[2])) > 20000
+want(differs(e.until(differs, "off-again")), "Switch off opens, also when Install is gone"); time.sleep(1); tap(0.5, 387 / 2560 * W / H); want(e.ended(), "a tap on Switch off does it")
 if bad and not e.ended(0.1): e.shot("last")
 if kind == "tall" and not bad:                   # now from its own disk
     c.on(""); end = time.time() + 200
