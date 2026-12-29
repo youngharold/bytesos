@@ -59,6 +59,8 @@ func main() {
 			diskMain()
 		case onPut:
 			putMain()
+		case onGive:
+			giveMain()
 		}
 	}
 	if os.Getpid() != 1 {
@@ -295,7 +297,7 @@ func main() {
 			r.Network[i].Joined = c.Name != "" && air.isUp(c.Name)
 			r.Air = r.Air || c.Name != "" && c.Kind == "Wi-Fi"
 		}
-		r.Place, r.Stick, r.Led = placeNow(), h.guestNow() != nil, h.led.Load()
+		r.Place, r.Stick, r.Led, r.Cabled = placeNow(), h.guestNow() != nil, h.led.Load(), startedOver(overCable)
 		var own Own
 		var two error
 		if r.Own, own, two = ownHome("/sys", "/dev"); two != nil {
@@ -347,6 +349,8 @@ func main() {
 		made := h.made.Load()
 		r.Alone, r.Made = r.Own != "" && own.Home == "", made != nil && r.Own != "" && *made == own.Key && r.Changed != "" && h.led.Load()
 		r.Open = two == nil && (r.Own == "" && h.led.Load() && !r.Stick && d.whom() == "" || r.Alone) && !slices.ContainsFunc(r.Network, func(c Card) bool { return c.Kind == "plug" })
+		// Started from a stick it may be somebody else's until now, and the next one would get that home
+		r.Gives = r.Own != "" && !h.led.Load() && two == nil && len(wired("/sys", false)) > 0
 		r.Room = (r.Own == "" || h.led.Load()) && !r.Made && two == nil && len(fitting(r.Disks, func(n string) bool { return built("/sys", n) })) > 0
 		b := forPhone(r)
 		if now.Swap(&b) == nil {
@@ -371,7 +375,7 @@ func main() {
 				h.shelved.Store(&own.Key)
 				wait := ""
 				if h.led.Load() || plugged() {
-					wait = "it waits, because the phone or a stick started this computer"
+					wait = "it waits, because this computer did not start from its own disk"
 				}
 				go shop.goOn(wait)
 			}
@@ -433,8 +437,8 @@ func main() {
 					if r.Wakes {
 						go h.wake(shop, false)
 					}
-				case 'i', 'h', 'w', 'k', 's', 'c', 'f', 'b':
-					if k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air || k == 'k' || k == 's' && r.Strong != "" || (k == 'c' || k == 'f') && r.Windows || k == 'b' && r.Rises {
+				case 'i', 'h', 'w', 'k', 's', 'c', 'f', 'b', 'n':
+					if k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air || k == 'k' || k == 's' && r.Strong != "" || (k == 'c' || k == 'f') && r.Windows || k == 'b' && r.Rises || k == 'n' && r.Gives {
 						facts := factsOf(lookOf(r, true, met.Load(), code(), ""))
 						h.facts.Store(&facts)
 						h.setUp(k, f, d)

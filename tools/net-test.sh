@@ -1,7 +1,9 @@
 #!/bin/bash
 # A virtual computer starts over its network cable, without the phone and without a stick,
 # in a pretended house with a router that knows nothing about it.
-#   tools/net-test.sh [old|new|secure]
+#   tools/net-test.sh [old|new|secure]     home starts it
+#   tools/net-test.sh next-old|next-new    another computer with BytesOS does
+#   tools/net-test.sh alone-old|alone-new  the same, and none of them has a home
 set -eu
 cd "$(dirname "$0")/.."
 [ -z "${SHOTS:-}" ] || mkdir -p "$SHOTS"

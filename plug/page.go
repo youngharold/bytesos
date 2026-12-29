@@ -47,7 +47,7 @@ func rows(r Report) (all [][2]string) {
 		if r.Alone {
 			can = "It has no home yet, so nobody else can reach it"
 		} else if r.Led {
-			can = "The home it had can come in again after a start without the phone or a stick"
+			can = "The home it had can come in again when it starts from its own disk"
 		}
 		add("BytesOS", "is installed on %s, %s runs. %s", r.Own, which, can)
 	}
@@ -136,7 +136,11 @@ func remarks(r Report, met bool, code, doing string) (all []remark) {
 		add(false, "It has a disk controller that I cannot use. If disks hang on it, I do not see them.")
 	}
 	if r.Made && doing == "" {
-		add(true, "BytesOS is on the disk %s. Take the stick or the phone off and restart with R.", r.Own)
+		off := "Take the stick or the phone off and restart with R."
+		if r.Cabled {
+			off = "Restart with R, and it starts from there."
+		}
+		add(true, "BytesOS is on the disk %s. %s", r.Own, off)
 	}
 	if len(r.Works) > 0 {
 		add(true, "It works for home: %s.", strings.Join(r.Works, ", "))
@@ -188,7 +192,7 @@ type presses struct {
 }
 
 func (p *presses) add(k byte) {
-	const all = "tabscfwkhilro" // of two keys the later one here counts
+	const all = "tabnscfwkhilro" // of two keys the later one here counts
 	if k |= 0x20; strings.IndexByte(all, k) < 0 {
 		return
 	}
@@ -230,6 +234,7 @@ type screenful struct {
 	Found   string `json:"found"`
 	Tall    bool   `json:"tall"`
 	Rises   bool   `json:"rises"`
+	Gives   bool   `json:"gives"`
 }
 
 func lookOf(r Report, done, met bool, code, doing string) screenful {
@@ -237,7 +242,7 @@ func lookOf(r Report, done, met bool, code, doing string) screenful {
 		return screenful{}
 	}
 	l := screenful{Name: called(r), Done: true, Rows: rows(r), Notes: remarks(r, met, code, doing), Code: code, Who: "home", Doing: doing,
-		Works: r.Works, Asks: r.Asks, Own: r.Own != "" && !r.Alone || r.In, Safe: r.Locked || r.Writing, Room: r.Room, Open: r.Open, Air: r.Air, Brain: r.Brain, Wakes: r.Wakes, Strong: r.Strong, Windows: r.Windows, Found: r.Found, Tall: r.Tall, Rises: r.Rises}
+		Works: r.Works, Asks: r.Asks, Own: r.Own != "" && !r.Alone || r.In, Safe: r.Locked || r.Writing, Room: r.Room, Open: r.Open, Air: r.Air, Brain: r.Brain, Wakes: r.Wakes, Strong: r.Strong, Windows: r.Windows, Found: r.Found, Tall: r.Tall, Rises: r.Rises, Gives: r.Gives}
 	if met {
 		l.Who = "phone"
 	}
@@ -303,6 +308,9 @@ func page(r Report, done, met bool, code, doing string) string {
 	}
 	if r.Rises {
 		b.WriteString("  B  set when it starts by itself\n")
+	}
+	if r.Gives {
+		b.WriteString("  N  start another computer over its network cable\n")
 	}
 	var more []string
 	if r.Room {

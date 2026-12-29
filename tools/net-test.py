@@ -1,6 +1,6 @@
 # Runs in the builder, see net-test.sh
 import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "/w/tools")
-from computers import *
+from seen import *
 bad = 0
 def want(ok, what, more=""):
     global bad; say(("ok   " if ok else "FAIL ") + what + ("" if ok else f": {str(more)[:900]}")); bad |= not ok
@@ -14,36 +14,72 @@ for _ in range(50):
     if "ready" in open(f"{w}/router").read(): break
     time.sleep(0.2)
 else: say("FAIL the router does not work:", open(f"{w}/router").read()); os._exit(1)
-def plugged(c, first): # onto the cable of the house
-    c.nic = nic + (",bootindex=1" if first else ""); c.on(False); run("/b/brctl", "addif", "br0", c.lan); c.lan = "br0"
 shutil.copy(f"{w}/image", f"{w}/net.img"); cfg = run("mtype", "-i", f"{w}/net.img@@1M", "::/net/grub.cfg").decode()
-open(f"{w}/net.cfg", "w").write(re.sub(r"(linux /kernel .*)", r"\1 plug.report=ttyS0 plug.prove", cfg)); run("mcopy", "-o", "-i", f"{w}/net.img@@1M", f"{w}/net.cfg", "::/net/grub.cfg")
-kind = sys.argv[1]; nic = {"old": "rtl8139", "new": "virtio-net-pci,romfile=", "secure": "virtio-net-pci,romfile="}[kind]   # two different start programs: iPXE, and that of UEFI itself
-c = Computer(kind); c.extra = [] if kind == "old" else ["-device", "virtio-rng-pci"]; c.monitor = True; before = sums(f"{c.d}/sata"); log = open(f"{w}/start", "w+")
-home = subprocess.Popen(["/w/build/plug/reach", "-key", f"{c.d}/home", "start", f"{w}/net.img"], stdout=log, stderr=subprocess.STDOUT); time.sleep(1)
-said = lambda: open(f"{w}/start").read()
-plugged(c, True)
-try: r = c.report(240)
-except Exception as e: say("FAIL", str(e)[:900], "HOME:", said(), "ROUTER:", open(f"{w}/router").read()[-600:]); say("NOT PASSED"); os._exit(1)
-want(r["disks_locked"] and not r.get("own_disk"), f"it starts over its network cable, {time.time() - c.at:.0f} s, its disks are locked", r); disk = next(d for d in r["disks"] if d["kind"] != "NVMe SSD")
-try: home.wait(20)
-except subprocess.TimeoutExpired: pass
-say("     " + said().strip().replace("\n", "\n     ")); want(home.poll() == 0 and "It has everything" in said() and "reach new" in said(), "home knows that, and stops", said()); want(sums(f"{c.d}/sata") == before, "nothing on its disk has changed")
-time.sleep(3); q = c.silent(b"BytesOS?", b"BytesOS? " + b"A" * 43); want(not q, "nobody else gets an answer", q)
-def tell(*lines):
-    u = socket.socket(socket.AF_UNIX); u.connect(f"{c.d}/monitor")
-    for l in lines: u.sendall(l.encode() + b"\n"); time.sleep(0.2)
-    u.close()
-tell("sendkey i"); time.sleep(3)          # at its own screen: it has no drive to install from, so it says who can do it
-if os.path.isdir("/shots"): tell(f"screendump /shots/{kind}-install.ppm"); time.sleep(1)
-tell("sendkey ret"); time.sleep(2)
-if os.path.isdir("/shots"): tell(f"screendump /shots/{kind}-start.ppm"); time.sleep(1)
-r = c.home("new", key="thief"); want(r[0] and r[2].startswith("reach: 0 new computers"), "another home does not find it", r)
-r = c.home("new", types="yes\n"); want(r[0] == 0 and re.findall(r"must show (\d{3} \d{3})", r[1]), "its home finds it, both have a code", r); me = r[1].split("? Type yes: ")[-1][:8]
-r = c.home("-on", me, "log")[1]; want(not re.search(r"BUG:|Oops|WARNING:|hung task|segfault", r), "the kernel has no complaint", r[-900:])
-r = c.home("-on", me, "install", disk["name"], f"{w}/image", types=disk["name"] + "\n"); want(r[0] == 0 and len(r[1]) == 43, "home installs BytesOS there", r)
-time.sleep(2); c.off(); first = kind == "old"; plugged(c, first); r = c.report(200)   # UEFI tries its network for minutes
-want(r.get("own_disk") == disk["name"], ("it asks its network first, nobody answers, and " if first else "") + "it starts from its own disk", r)
-r = c.home("-on", me, "hello"); want(r[1] == "BytesOS", "and its home is there", r)
-c.off(); want(sums(f"{c.d}/nvme") == c.other, "its other disk is as it was")
+open(f"{w}/net.cfg", "w").write(re.sub(r"(linux /kernel .*)", r"\1 plug.report=ttyS0 plug.prove", cfg)); run("mcopy", "-o", "-i", f"{w}/net.img@@1M", f"{w}/net.cfg", "::/net/grub.cfg"); run("mcopy", "-o", "-i", f"{w}/plug.img@@1M", f"{w}/net.cfg", "::/net/grub.cfg")
+if not os.path.isdir("/shots"): os.mkdir("/shots")
+def made(kind, memory=1024):   # two different start programs: iPXE, and that of UEFI itself
+    c = Computer(kind, memory=memory); c.nic = c.plain = {"old": "rtl8139,mac=52:54:00:12:34:61"}.get(kind, "virtio-net-pci,mac=52:54:00:12:34:62,romfile=")
+    e = Seen(c, kind); c.extra = [] if kind == "old" else ["-device", "virtio-rng-pci"]; return c, e
+def plugged(c, first): # onto the cable of the house
+    c.nic = c.plain + (",bootindex=1" if first else ""); c.on(False); run("/b/brctl", "addif", "br0", c.lan); c.lan = "br0"
+def installed(c, e, r, disk, name=""): # at its own screen, as a person does it
+    p = e.until(lambda p: e.colours(p) > 20, "start"); time.sleep(3); e.shot("start"); e.keys("i"); time.sleep(2); e.shot("which")
+    e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys(name + "\n"); time.sleep(1); e.shot("sure"); e.keys("erase\n"); time.sleep(0.5); e.shot("busy"); t = time.time()
+    while time.time() < t + 180 and b'"changed_disk"' not in open(c.log, "rb").read(): time.sleep(1)
+    r = c.report(9999); time.sleep(2); e.shot("done"); want(r.get("own_disk") == disk["name"] and r["disks_locked"], f"it has fetched BytesOS and put it on its disk at its own screen, {time.time() - t:.0f} s", r)
+def met(at, c): # the home whose name it was given gets to know it, and once more after an installation: then it has a key of its own
+    for _ in range(10):
+        x = at.home("new", types="yes\n")
+        if x[0] == 0: break
+        time.sleep(2)
+    want(x[0] == 0, "it belongs to the home that it should", x); return x[1].split("? Type yes: ")[-1][:8]
+def ends(c): # all is well at the end
+    q = subprocess.run(["grep", "-aoE", "BUG:|Oops|segfault|WARNING:.*|hung task", c.log], capture_output=True, text=True).stdout; want(not q, "the kernel has no complaint", q)
+    c.off(); want(sums(f"{c.d}/nvme") == c.other, "its other disk is as it was")
+sata = lambda r: next(d for d in r["disks"] if d["kind"] != "NVMe SSD")
+what = sys.argv[1]; kind = what.removeprefix("next-").removeprefix("alone-")
+if what == kind:             # home starts it
+    c, e = made(kind); before = sums(f"{c.d}/sata"); log = open(f"{w}/start", "w+"); said = lambda: open(f"{w}/start").read()
+    home = subprocess.Popen(["/w/build/plug/reach", "-key", f"{c.d}/home", "start", f"{w}/net.img"], stdout=log, stderr=subprocess.STDOUT); time.sleep(1)
+    plugged(c, True)
+    try: r = c.report(240)
+    except Exception as x: say("FAIL", str(x)[:900], "HOME:", said(), "ROUTER:", open(f"{w}/router").read()[-600:]); say("NOT PASSED"); os._exit(1)
+    want(r["disks_locked"] and not r.get("own_disk"), f"it starts over its network cable, {time.time() - c.at:.0f} s, its disks are locked", r); disk = sata(r); time.sleep(3)
+    say("     " + said().strip().replace("\n", "\n     ")); want(home.poll() is None and "It has everything" in said() and "reach new" in said(), "home knows that", said()); want(sums(f"{c.d}/sata") == before, "nothing on its disk is changed")
+    q = c.silent(b"BytesOS?", b"BytesOS? " + b"A" * 43); want(not q, "nobody else gets an answer", q)
+    r2 = c.home("new", key="thief"); want(r2[0] and r2[2].startswith("reach: 0 new computers"), "another home does not find it", r2)
+    r2 = c.home("new", types="yes\n"); want(r2[0] == 0 and re.findall(r"must show (\d{3} \d{3})", r2[1]), "its home finds it, both have a code", r2); me = r2[1].split("? Type yes: ")[-1][:8]
+    if kind == "old":
+        r = c.home("-on", me, "install", disk["name"], f"{w}/image", types=disk["name"] + "\n"); want(r[0] == 0 and len(r[1]) == 43, "home installs BytesOS there", r); time.sleep(2)
+    else: installed(c, e, r, disk); want("fetched BytesOS" in said(), "home knows that too", said())
+    home.kill()
+    c.off(); plugged(c, kind == "old"); r = c.report(200)   # UEFI tries its network for minutes
+    want(r.get("own_disk") == disk["name"], ("it asks its network first, nobody answers, and " if kind == "old" else "") + "it starts from its own disk", r)
+    if kind != "old": me = met(c, c)
+    r = c.home("-on", me, "hello"); want(r[1] == "BytesOS", "and its home is there", r); ends(c)
+elif what.startswith("alone-"): # another computer does, and nobody of them has a home
+    a, ae = made({"old": "new", "new": "old"}[kind]); a.on("bare"); r = a.report(); disk = sata(r); installed(a, ae, r, disk, "First one"); a.off(); plugged(a, False); r = a.report(); want(r.get("own_disk") == disk["name"], "one computer has BytesOS, and no home", r)
+    b, e = made(kind); before = sums(f"{b.d}/sata")
+    def gives(name): ae.until(lambda p: ae.colours(p) > 20, "giver-start"); time.sleep(3); ae.keys("n"); time.sleep(15); ae.shot(f"giver-{name}")
+    gives("waits"); plugged(b, True)
+    try: r = b.report(240)
+    except Exception as x: ae.shot("giver-failed"); say("FAIL", str(x)[:900]); say("NOT PASSED"); os._exit(1)
+    disk = sata(r); want(r["disks_locked"] and not r.get("own_disk") and sums(f"{b.d}/sata") == before, "it starts the next one, whose disks are locked and as they were", r); installed(b, e, r, disk, "Next one"); q = b.silent(b"BytesOS?", b"BytesOS? " + b"A" * 43); want(not q, "it is nobody's, so nobody gets an answer", q)
+    b.off(); ae.keys("\x1b"); time.sleep(3); after = sums(f"{b.d}/sata"); gives("again"); plugged(b, True); r = b.report(240); time.sleep(3); e.until(lambda p: e.colours(p) > 20, "over"); time.sleep(3); e.shot("over")
+    want(r["disks_locked"] and sums(f"{b.d}/sata") == after, "started once more over the cable, it leaves the BytesOS on its disk alone", r); ends(b); plugged(b, False); r = b.report(200); want(r.get("own_disk") == disk["name"], "which starts by itself", r); ends(b); ends(a)
+else:                        # another computer does
+    a, ae = made({"old": "new", "new": "old"}[kind]); a.on("stick"); r = a.report(); disk = sata(r); run("/b/brctl", "addif", "br0", a.lan); a.lan = "br0"
+    me = met(a, a); x = a.home("-on", me, "install", disk["name"], f"{w}/net.img", types=disk["name"] + "\n"); want(x[0] == 0, "one computer has BytesOS on its disk", x); time.sleep(1); a.off()
+    plugged(a, False); r = a.report(); want(r.get("own_disk") == disk["name"], "and starts from there", r); ae.until(lambda p: ae.colours(p) > 20, "giver-start"); time.sleep(3); ae.shot("giver-start")
+    others = sums(f"{a.d}/nvme"); ae.keys("n"); time.sleep(1); ae.shot("giver-asks"); log = lambda: a.home("-on", me, "log")[1]; t = time.time()
+    while time.time() < t + 60 and "the way out goes through" not in log(): time.sleep(1)
+    want("the way out goes through" in log(), f"it asks the router for an address, {time.time() - t:.0f} s", log()[-900:]); time.sleep(6); ae.shot("giver-waits")
+    b, e = made(kind); before = sums(f"{b.d}/sata"); plugged(b, True)
+    try: r = b.report(240)
+    except Exception as x: ae.shot("giver-failed"); say("FAIL", str(x)[:900], "GIVER:", log()[-1500:]); say("NOT PASSED"); os._exit(1)
+    disk = sata(r); want(r["disks_locked"] and not r.get("own_disk"), f"it starts the next one over the network cable, {time.time() - b.at:.0f} s, whose disks are locked", r); time.sleep(2); ae.shot("giver-done"); want("It gets BytesOS" in log(), "its log knows who has asked", log()[-600:]); want(sums(f"{b.d}/sata") == before, "nothing on the disk of the next one is changed")
+    installed(b, e, r, disk, "Next one"); time.sleep(2); ae.shot("giver-end"); ae.keys("\x1b"); time.sleep(2); p = ae.until(lambda p: ae.colours(p) > 20, "giver-again"); want(ae.colours(p) > 20, "Esc ends that, and the first one shows its start screen again")
+    b.off(); plugged(b, False); r = b.report(200); want(r.get("own_disk") == disk["name"], "the next one starts from its own disk, with nobody's help", r)
+    two = met(a, b); x = a.home("-on", two, "hello"); want(two != me and x[1] == "BytesOS", "which can work on both", (me, two, x)); want(a.home("-on", me, "hello")[1] == "BytesOS", "both")
+    x = a.home("-on", me, "log")[1]; want("panic:" not in x.replace("Kernel panic", "panic:") and "that this helper" not in x, "nothing went wrong in the first one", x[-900:]); ends(b); ends(a)
 say("PASS" if not bad else "NOT PASSED"); os._exit(bad)

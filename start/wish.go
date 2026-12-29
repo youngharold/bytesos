@@ -37,6 +37,8 @@ func (l Look) offer(do string) (d deed, ok bool) {
 		return deed{do, "Save its files", "Onto a USB drive. Nothing on its disk is changed"}, l.Windows && free
 	case "install":
 		return deed{do, "Install BytesOS", "It asks before anything is erased"}, l.Room && free
+	case "next":
+		return deed{do, "Start another computer", "Over its network cable, without a stick"}, l.Gives && free
 	case "wifi":
 		return deed{do, "Join a Wi-Fi", "Choose it from a list and type its password"}, l.Air && free
 	case "home":

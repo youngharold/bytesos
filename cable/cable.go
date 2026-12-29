@@ -1,8 +1,11 @@
-package main
+// Package cable starts another computer over its network cable, without a stick and without
+// the phone. home does it with reach start, and a computer with BytesOS at its own screen.
+package cable
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -142,13 +145,13 @@ func infoNumber() int {
 
 type gate struct{ *net.UDPConn }
 
-const lowDoors = "Allow it to this program once, and again when it is built anew: sudo setcap cap_net_bind_service=+ep out/reach\nThen start it without sudo"
+const LowDoors = "Allow it to this program once, and again when it is built anew: sudo setcap cap_net_bind_service=+ep out/reach\nThen start it without sudo"
 
 func openGate(n int) (*gate, error) {
 	u, err := net.ListenUDP("udp4", &net.UDPAddr{Port: n}) // a Mac lets everybody have such a low number, but only for all of its addresses at once
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
-			return nil, fmt.Errorf("this machine does not let everybody answer at door %d. %s", n, lowDoors)
+			return nil, fmt.Errorf("this machine does not let everybody answer at door %d. %s", n, LowDoors)
 		}
 		return nil, fmt.Errorf("door %d of this machine is taken: %w", n, err)
 	}
@@ -216,7 +219,9 @@ func homeOn(card int, near net.IP) (us net.IP) {
 type starter struct {
 	files map[string][]byte
 	only  net.HardwareAddr // or whoever asks first
-	out   io.Writer
+	home  string
+	whole string // how big the whole drive is, and its sum, when somebody may fetch it
+	tell  func(string)
 	mu    sync.Mutex
 	begun bool // the one computer has asked
 	told  map[string]bool
@@ -229,7 +234,7 @@ func (s *starter) say(once, text string, a ...any) {
 	defer s.mu.Unlock()
 	if !s.told[once] && len(s.told) < 100 { // anybody can make up cards
 		s.told[once] = true
-		fmt.Fprintf(s.out, text+"\n", a...)
+		s.tell(fmt.Sprintf(text, a...))
 	}
 }
 
@@ -306,7 +311,7 @@ func (s *starter) hands(p *gate) error {
 		}
 		select {
 		case busy <- true:
-			go func() { defer func() { <-busy }(); s.hand(name, how, from, w.us) }()
+			go func() { defer func() { <-busy }(); s.hand(name, how, from, w) }()
 		default:
 		}
 	})
@@ -345,19 +350,22 @@ func fileAsked(b []byte) (string, map[string]int) {
 	return strings.ToLower(path.Base(strings.ReplaceAll(name, `\`, "/"))), how
 }
 
-func (s *starter) hand(name string, how map[string]int, to *net.UDPAddr, us net.IP) {
-	u, err := net.DialUDP("udp4", &net.UDPAddr{IP: us}, to)
+func (s *starter) hand(name string, how map[string]int, to *net.UDPAddr, w way) {
+	u, err := net.DialUDP("udp4", &net.UDPAddr{IP: w.us}, to)
 	if err != nil {
 		return
 	}
 	defer u.Close()
 	file, ok := s.files[name]
+	if name == "home.cfg" {
+		file, ok = s.whose(besides(w.card)), true
+	}
 	if !ok {
 		u.Write([]byte("\x00\x05\x00\x01there is no such file\x00"))
 		return
 	}
 	if name == forOld {
-		file = withHome(file, us)
+		file = withHome(file, w.us)
 	}
 	size, window, wait := 512, 1, time.Second
 	yes := []byte{0, 6}
@@ -463,14 +471,78 @@ func (s *starter) had(name string) {
 	}
 }
 
-// startOne waits for one computer and gives it BytesOS
-func startOne(ctx context.Context, out io.Writer, name string, drive string, only net.HardwareAddr) error {
+// whose is what the other one shall know: who its home is, and where the whole drive is
+func (s *starter) whose(at string) []byte {
+	text := "# BytesOS\n"
+	if s.home != "" {
+		text += "set whose=plug.home=" + s.home + "\n"
+	}
+	if s.whole != "" && at != "" {
+		text += "set from=" + From + at + "/" + s.whole + "\n"
+	}
+	return []byte(text)
+}
+
+// Give is what this computer has for another one
+type Give struct {
+	Drive io.ReaderAt // as tools/make-plug.sh makes it
+	Size  int64
+	Home  string           // whose the other one will be. With none it is nobody's yet
+	Only  net.HardwareAddr // or whoever asks first
+	Tell  func(string)     // for a person
+	Done  func(whole bool) // it has all it needs to start. whole: and it can fetch the drive for its disk
+}
+
+const (
+	toStart = 20 * time.Minute // for somebody to walk there and find the right key
+	toFetch = 30 * time.Minute // and to put it on a disk
+)
+
+// Start waits for one computer and gives it BytesOS. After that it stays for a while, so
+// that BytesOS can go onto a disk at the screen of the other one.
+func (g Give) Start(ctx context.Context) error {
+	size, err := wholeOf(g.Drive, g.Size)
+	if err != nil {
+		return err
+	}
+	drive := io.NewSectionReader(g.Drive, 0, size)
 	files, err := filesOf(drive)
 	if err != nil {
 		return err
 	}
-	files["home.cfg"] = []byte("set whose=plug.home=" + name + "\n")
-	s := &starter{files: files, only: only, out: out, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1)}
+	sum := sha256.New()
+	if _, err := io.Copy(sum, drive); err != nil {
+		return err
+	}
+	s := &starter{files: files, only: g.Only, home: g.Home, tell: g.Tell, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1)}
+	l, err := net.Listen("tcp6", fmt.Sprintf("[::]:%d", wholeDoor))
+	if err != nil {
+		g.Tell("The other computer cannot put it on a disk at its own screen: " + err.Error())
+	} else {
+		defer l.Close()
+		s.whole = fmt.Sprintf("%d/%x", size, sum.Sum(nil))
+		go s.wholes(l, drive)
+	}
+	if err := s.start(ctx); err != nil {
+		return err
+	}
+	if g.Done != nil {
+		g.Done(s.whole != "")
+	}
+	if s.whole != "" {
+		select {
+		case <-ctx.Done():
+		case <-time.After(toFetch):
+		}
+	}
+	return nil
+}
+
+// start is over when the other computer has all it needs. Then nobody else gets anything,
+// also not the same one when it asks its network again at its next start.
+func (s *starter) start(ctx context.Context) error {
+	ctx, stop := context.WithTimeout(ctx, toStart)
+	defer stop()
 	var gates []*gate
 	defer func() {
 		for _, p := range gates {
@@ -488,14 +560,8 @@ func startOne(ctx context.Context, out io.Writer, name string, drive string, onl
 	go func() { ended <- s.questions(gates[0], false) }()
 	go func() { ended <- s.questions(gates[1], true) }()
 	go func() { ended <- s.hands(gates[2]) }()
-	if only == nil {
-		fmt.Fprintln(out, "Put the old computer on the network cable, switch it on, and choose the network in its start menu.\nThe next computer that asks gets BytesOS, and no other one.")
-	} else {
-		fmt.Fprintf(out, "Switch it on, and choose the network in its start menu. Only %s gets BytesOS.\n", only)
-	}
 	select {
 	case <-s.done:
-		fmt.Fprintln(out, "It has everything. BytesOS starts there now, and all its disks stay locked.")
 		time.Sleep(time.Second) // for its last thank you
 		return nil
 	case err := <-ended:

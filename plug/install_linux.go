@@ -152,8 +152,8 @@ func startedOver(word string) bool {
 }
 
 func plugged() bool {
-	if guestOf(text("/proc/cmdline")) != nil || startedOver(carried) {
-		return true // a stick is as good as the phone
+	if guestOf(text("/proc/cmdline")) != nil || startedOver(carried) || startedOver(overCable) {
+		return true // a stick is as good as the phone, and so is the network cable
 	}
 	return slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Kind == "plug" }) ||
 		len(onlyDrives("/sys", "1d6b:0104", "BytesOS")) > 0 // for a picky BIOS it is only a drive at first

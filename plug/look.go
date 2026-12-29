@@ -57,6 +57,8 @@ type Report struct {
 	Strong   string   `json:"-"`                      // the stronger AI outside that it may ask
 	Tall     bool     `json:"-"`                      // the picture can be turned, see turn_linux.go
 	Rises    bool     `json:"-"`                      // its BIOS lets us set when it starts by itself, see rise.go
+	Gives    bool     `json:"-"`                      // it can start another computer, see give.go
+	Cabled   bool     `json:"-"`                      // it was started over its network cable
 	ahead    *time.Duration
 	Windows  bool   `json:"windows,omitempty"` // on a disk, and it can be read
 	Hidden   string `json:"hidden,omitempty"`  // how a disk may be there that nobody sees from here

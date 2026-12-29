@@ -1,0 +1,128 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// What a computer gives away is what it was installed from, and nothing that it keeps
+func TestDriveOn(t *testing.T) {
+	image, err := os.ReadFile(os.Getenv("PLUG_IMAGE"))
+	if err != nil {
+		t.Skip("needs PLUG_IMAGE")
+	}
+	disk := func(name string) paper {
+		f, err := os.Create(filepath.Join(t.TempDir(), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		if err := f.Truncate(2 << 30); err != nil { // hardly any of it is ever written
+			t.Fatal(err)
+		}
+		return paper{f}
+	}
+	if err := forDisk(image); err != nil {
+		t.Fatal(err)
+	}
+	p := disk("one")
+	if _, err := driveOn(p, 1<<30); err != errNotOurs {
+		t.Error("an empty disk", err)
+	}
+	if err := install(p, 2<<30, bytes.NewReader(image), int64(len(image)), Own{Key: "the secret of this computer", Home: "its home"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := driveOn(p, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got[sector:], image[sector:]) || bytes.Contains(got, []byte("the secret")) || bytes.Contains(got, []byte("its home")) {
+		t.Error("it is not the same drive")
+	}
+	if parts, err := partitions(got[:sector]); err != nil || len(parts) != 1 {
+		t.Error(parts, err)
+	}
+	// and the next one can be installed from it
+	q := disk("two")
+	if err := install(q, 2<<30, bytes.NewReader(got), int64(len(got)), Own{Key: "another"}); err != nil {
+		t.Error(err)
+	}
+	if again, err := driveOn(q, 1<<30); err != nil || !bytes.Equal(again, got) {
+		t.Error("the third one gets something else", err)
+	}
+	if _, err := driveOn(p, 1<<20); err == nil {
+		t.Error("it did not look at the memory")
+	}
+	s := disk("stick")
+	s.WriteAt(image, 0)
+	if _, err := driveOn(s, 1<<30); err != errNotOurs { // a stick may have the key of a Wi-Fi
+		t.Error("a stick", err)
+	}
+}
+
+func TestWired(t *testing.T) {
+	sys := t.TempDir()
+	put := func(p, s string) {
+		os.MkdirAll(filepath.Join(sys, filepath.Dir(p)), 0o755)
+		os.WriteFile(filepath.Join(sys, p), []byte(s), 0o644)
+	}
+	put("class/net/eth0/device/vendor", "0x8086")
+	put("class/net/eth0/carrier", "0\n")
+	put("class/net/eth1/device/vendor", "0x10ec")
+	put("class/net/eth1/carrier", "1\n")
+	put("class/net/wlan0/device/vendor", "0x8086")
+	put("class/net/wlan0/phy80211/name", "phy0")
+	put("class/net/wlan0/carrier", "1\n")
+	put("class/net/lo/carrier", "1\n")
+	if all, on := strings.Join(wired(sys, false), " "), strings.Join(wired(sys, true), " "); all != "eth0 eth1" || on != "eth1" {
+		t.Error(all, on)
+	}
+}
+
+func TestGivingPages(t *testing.T) {
+	for _, p := range []string{giving(nil, false, false), giving([]string{"52:54:00:12:34:56 asks for a system. It gets BytesOS."}, false, false), giving([]string{"1", "2", "3", "It has fetched BytesOS for its disk. You can end this when its own screen says that it is done."}, true, true), giving([]string{"1", "2"}, true, false)} {
+		if n := strings.Count(p, "\n"); n > 24 || strings.Contains(p, "\n\n\n") {
+			t.Errorf("%d lines:\n%s", n, p)
+		}
+	}
+	if got := startWord("quiet plug.net plug.from=fe80::1/2/3 x", "plug.from="); got != "fe80::1/2/3" || startWord("a b", "plug.from=") != "" {
+		t.Error(got)
+	}
+	line := "quiet plug.net plug.home=abc plug.from=fe80::1/2/3 plug.build=12"
+	if got := nextLine(line, "1", ""); strings.Contains(got, "plug.from") || strings.Contains(got, "plug.net") || !strings.Contains(got, "plug.build=12") {
+		t.Error(got)
+	}
+	if got := nextLine(line, "memory", ""); !strings.Contains(got, "plug.from=fe80::1/2/3") {
+		t.Error(got)
+	}
+}
+
+// Every key that the page of text offers must also come through
+func TestOfferedKeys(t *testing.T) {
+	r := Report{Windows: true, Tall: true, Rises: true, Gives: true, Room: true, Air: true, Open: true, Strong: "Claude"}
+	n := 0
+	for _, l := range strings.Split(page(r, true, false, "", ""), "\n") {
+		for _, w := range strings.Split(strings.TrimSpace(l), "     ") { // "O  switch off     R  restart"
+			if w = strings.TrimSpace(w); len(w) < 4 || w[1:3] != "  " || w[0] < 'A' || w[0] > 'Z' {
+				continue
+			}
+			n++
+			p := presses{c: make(chan byte, 1)}
+			p.add(w[0])
+			select {
+			case k := <-p.c:
+				if k != w[0]|0x20 {
+					t.Errorf("%q gives %c", w, k)
+				}
+			default:
+				t.Errorf("nothing happens after %q", w)
+			}
+		}
+	}
+	if n < 13 {
+		t.Error("only", n, "keys were found on the page")
+	}
+}

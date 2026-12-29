@@ -1,11 +1,12 @@
-package main
+package cable
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"strings"
@@ -80,7 +81,7 @@ func TestStartAsked(t *testing.T) {
 
 func TestOnlyOneIsStarted(t *testing.T) {
 	var out bytes.Buffer
-	s := &starter{out: &out, told: map[string]bool{}}
+	s := &starter{tell: func(t string) { fmt.Fprintln(&out, t) }, told: map[string]bool{}}
 	may := func(kind uint16, card byte) bool { return s.may(startAsked(question(kind, wants, card))) }
 	if may(6, 1) || !may(0, 2) || may(0, 3) || !may(7, 2) || may(9, 1) || may(0, 3) {
 		t.Error(out.String())
@@ -88,7 +89,7 @@ func TestOnlyOneIsStarted(t *testing.T) {
 	if n := strings.Count(out.String(), "\n"); n != 3 {
 		t.Error(out.String())
 	}
-	s = &starter{out: &out, told: map[string]bool{}, only: net.HardwareAddr{0x52, 0x54, 0, 0x12, 0x34, 9}}
+	s = &starter{tell: func(string) {}, told: map[string]bool{}, only: net.HardwareAddr{0x52, 0x54, 0, 0x12, 0x34, 9}}
 	if may(0, 1) || !may(0, 9) {
 		t.Error("it did not wait for the one that was named")
 	}
@@ -114,7 +115,7 @@ func fetch(t *testing.T, s *starter, name, how string, lose int) ([]byte, int) {
 	}
 	defer u.Close()
 	file, opt := fileAsked([]byte("\x00\x01" + name + "\x00octet\x00" + how))
-	go s.hand(file, opt, u.LocalAddr().(*net.UDPAddr), net.IPv4(127, 0, 0, 1))
+	go s.hand(file, opt, u.LocalAddr().(*net.UDPAddr), way{us: net.IPv4(127, 0, 0, 1)})
 	var got []byte
 	size, window, next, seen := 512, 1, uint16(1), 0
 	if opt["blksize"] > 0 {
@@ -161,7 +162,7 @@ func fetch(t *testing.T, s *starter, name, how string, lose int) ([]byte, int) {
 
 func TestHand(t *testing.T) {
 	big := bytes.Repeat([]byte("0123456789abcde\n"), 1<<16+99) // so many parts of 8 bytes that their number starts again
-	s := &starter{out: os.Stderr, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1), files: map[string][]byte{
+	s := &starter{tell: func(s string) { t.Log(s) }, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1), files: map[string][]byte{
 		"kernel": big[:300_000], "system": big[:512*9], "grub.cfg": {}, "big": big,
 	}}
 	for _, how := range []string{"", "blksize\x001024\x00tsize\x000\x00", "blksize\x009000\x00windowsize\x0064\x00", "tsize\x000\x00timeout\x003\x00"} {
@@ -226,20 +227,46 @@ func TestWays(t *testing.T) {
 	t.Skip("no network here")
 }
 
-func TestStartOneWantsItsDrive(t *testing.T) {
-	f := t.TempDir() + "/x.img"
-	os.WriteFile(f, make([]byte, 4096), 0o600)
-	if err := startOne(context.Background(), os.Stderr, "x", f, nil); err != notOurs {
+func TestStartWantsItsDrive(t *testing.T) {
+	empty := make([]byte, 4096)
+	if err := (Give{Drive: bytes.NewReader(empty), Size: 4096}).Start(context.Background()); err != notOurs {
 		t.Error(err)
 	}
-	if os.Getenv("DRIVE") != "" {
-		all, err := filesOf(os.Getenv("DRIVE"))
-		for k, v := range all {
-			t.Log(k, len(v))
+	copy(empty[0x1b8:], "BYTS") // it says that it is one, and has nothing in it
+	for _, v := range []uint32{1, 7, 0xffffffff} {
+		binary.LittleEndian.PutUint32(empty[454:], v)
+		binary.LittleEndian.PutUint32(empty[458:], v)
+		if err := (Give{Drive: bytes.NewReader(empty), Size: 4096}).Start(context.Background()); err != notOurs {
+			t.Error(v, err)
 		}
-		if err != nil {
-			t.Error(err)
-		}
+	}
+	if os.Getenv("DRIVE") == "" {
+		return
+	}
+	b, err := os.ReadFile(os.Getenv("DRIVE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	size, err := wholeOf(bytes.NewReader(append(b, 1, 2, 3)), int64(len(b)+3))
+	if err != nil || size != int64(len(b)) {
+		t.Error(size, len(b), err)
+	}
+	ours, err := Ours(bytes.NewReader(append(b, 1, 2, 3)), int64(len(b)+3))
+	if err != nil || !bytes.Equal(ours, b) {
+		t.Error("a drive as it was built is not the same any more", err)
+	}
+	dirty := bytes.Clone(b)
+	secret := []byte("the key of a Wi-Fi that somebody has deleted")
+	copy(dirty[len(dirty)-4096:], secret) // no file reaches so far
+	if ours, err := Ours(bytes.NewReader(dirty), int64(len(dirty))); err != nil || bytes.Contains(ours, secret) || !bytes.Equal(ours[:len(b)-4096], b[:len(b)-4096]) {
+		t.Error("a deleted file is still there", err)
+	}
+	all, err := filesOf(bytes.NewReader(b))
+	for k, v := range all {
+		t.Log(k, len(v))
+	}
+	if err != nil || !bytes.Contains(withHome(all[forOld], net.IPv4(192, 0, 2, 9)), []byte(homeIs+"\xc0\x00\x02\x09")) {
+		t.Error("the start program for old BIOSes has no room for us", err)
 	}
 }
 
@@ -257,29 +284,16 @@ func TestWithHome(t *testing.T) {
 	withHome(nil, net.IPv4(192, 0, 2, 9))
 }
 
-func TestSameHome(t *testing.T) {
-	for _, c := range []struct {
-		do    []string
-		sudo  string
-		given bool
-		good  bool
-	}{{[]string{"start", "x"}, "", false, true}, {[]string{"start", "x"}, "ann", false, false}, {[]string{"start", "x"}, "ann", true, true}, {[]string{"name"}, "ann", false, true}, {nil, "ann", false, true}} {
-		if got := sameHome(c.do, c.sudo, c.given); (got == nil) != c.good {
-			t.Errorf("%v: %v", c, got)
-		}
-	}
-}
-
 // Who has the last part goes on, and its thanks for that may get lost
 func TestHandLastThanks(t *testing.T) {
-	s := &starter{out: io.Discard, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1), files: map[string][]byte{"kernel": make([]byte, 700)}}
+	s := &starter{tell: func(string) {}, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1), files: map[string][]byte{"kernel": make([]byte, 700)}}
 	u, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	over := make(chan bool)
 	go func() {
-		s.hand("kernel", nil, u.LocalAddr().(*net.UDPAddr), net.IPv4(127, 0, 0, 1))
+		s.hand("kernel", nil, u.LocalAddr().(*net.UDPAddr), way{us: net.IPv4(127, 0, 0, 1)})
 		close(over)
 	}()
 	b := make([]byte, 600)
@@ -301,5 +315,66 @@ func TestHandLastThanks(t *testing.T) {
 	}
 	if !s.fed["kernel"] {
 		t.Error("it does not know that all has arrived")
+	}
+}
+
+func TestWhose(t *testing.T) {
+	s := &starter{home: "abc", whole: "123456/00ff"}
+	if got := string(s.whose("fe80::1")); got != "# BytesOS\nset whose=plug.home=abc\nset from=plug.from=fe80::1/123456/00ff\n" {
+		t.Error(got)
+	}
+	if got := string((&starter{whole: "1/2"}).whose("")); got != "# BytesOS\n" { // never empty: a file of no size is one that GRUB does not expect
+		t.Error(got)
+	}
+}
+
+func TestWhere(t *testing.T) {
+	sum := strings.Repeat("0a", 32)
+	at, size, got, err := where("fe80::12/4096/"+sum, 5000)
+	if err != nil || at.String() != "fe80::12" || size != 4096 || hex.EncodeToString(got) != sum {
+		t.Error(at, size, got, err)
+	}
+	for _, bad := range []string{"", "fe80::12/4096", "fe80::12/4096/" + sum[2:], "2001:db8::1/4096/" + sum, "192.0.2.1/4096/" + sum, "fe80::12%eth0/4096/" + sum, "fe80::12/-1/" + sum, "fe80::12/5001/" + sum, "fe80::12/4096/" + sum + "/", "::ffff:169.254.1.1/4096/" + sum, "fe80::12/x/" + sum} {
+		if _, _, _, err := where(bad, 5000); err == nil {
+			t.Error(bad)
+		}
+	}
+}
+
+func TestDraw(t *testing.T) {
+	drive := bytes.Repeat([]byte("BytesOS "), 50_000)
+	sum := sha256.Sum256(drive)
+	l, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skip("no such network here")
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			pour(c, bytes.NewReader(drive))
+			c.Close()
+		}
+	}()
+	at := l.Addr().String()
+	if b, err := draw(context.Background(), at, int64(len(drive)), sum[:]); err != nil || !bytes.Equal(b, drive) {
+		t.Error(len(b), err)
+	}
+	if _, err := draw(context.Background(), at, int64(len(drive)-1), sum[:]); err == nil {
+		t.Error("it took a part of it")
+	}
+	if _, err := draw(context.Background(), at, int64(len(drive)+1), sum[:]); err == nil {
+		t.Error("it took less than it wanted")
+	}
+	other := sha256.Sum256(drive[1:])
+	if _, err := draw(context.Background(), at, int64(len(drive)), other[:]); err == nil {
+		t.Error("it took another one")
+	}
+	l.Close()
+	if _, err := draw(context.Background(), at, 5, sum[:]); err == nil {
+		t.Error("nobody is there")
 	}
 }

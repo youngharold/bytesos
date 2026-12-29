@@ -18,8 +18,8 @@ import (
 
 // A computer with BytesOS talks only to its home. It asks for an address in the
 // internet when its owner wants something from there, which is now a stronger AI,
-// and it gives the address back when that is over. No program of ours listens to
-// that address.
+// and it gives the address back when that is over. The only program of ours that
+// listens to that address starts another computer, see give_linux.go.
 
 const (
 	onWay   = "on-way"

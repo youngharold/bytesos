@@ -31,6 +31,7 @@ import (
 	"time"
 	"unicode"
 
+	"bytesos/cable"
 	"bytesos/door"
 )
 
@@ -168,7 +169,7 @@ func main() {
 // have its own key, and the old computer would then open its door only to that one
 func sameHome(do []string, sudo string, given bool) error {
 	if len(do) > 0 && do[0] == "start" && sudo != "" && !given {
-		how := lowDoors
+		how := cable.LowDoors
 		if runtime.GOOS == "darwin" { // everybody may open them there
 			how = "Start it without sudo"
 		}
@@ -212,13 +213,7 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 				return fmt.Errorf("%q is no network card, it looks like 00:11:22:33:44:55", do[2])
 			}
 		}
-		ctx, stop := context.WithTimeout(context.Background(), 20*time.Minute)
-		defer stop()
-		if err := startOne(ctx, out, door.Name(door.Public(key)), do[1], only); err != nil {
-			return err
-		}
-		fmt.Fprintln(out, "In a minute say: reach new")
-		return nil
+		return startOne(out, door.Name(door.Public(key)), do[1], only)
 	}
 	cards := file + ".cards"
 	if do[0] == "wake" && len(do) == 2 {

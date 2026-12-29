@@ -54,6 +54,7 @@ type Look struct {
 	Found   string `json:"found"`   // what that one says about itself, once somebody wanted to know
 	Tall    bool   `json:"tall"`    // the picture can be turned
 	Rises   bool   `json:"rises"`   // it can be set when it starts by itself
+	Gives   bool   `json:"gives"`   // it can start another computer
 }
 
 type Remark struct {
@@ -63,7 +64,7 @@ type Remark struct {
 
 // Order is what the person wants, or a question to the model.
 type Order struct {
-	Do   string `json:"do"` // off, restart, look, install, home, wifi, wake, ask, wish, recall, key, strong, check, files, turn
+	Do   string `json:"do"` // off, restart, look, install, home, wifi, wake, ask, wish, recall, key, strong, check, files, turn, bios, next
 	Body []byte `json:"body,omitempty"`
 }
 
@@ -371,9 +372,9 @@ func (s *Screen) stroke(k string) {
 	// The same letters as on the plain page of text. One in the middle of a word is
 	// no order: whoever writes a question must not switch the computer off with it
 	k = strings.ToLower(k)
-	do := map[string]string{"o": "off", "r": "restart", "l": "look", "i": "install", "h": "home", "w": "wifi", "k": "key", "s": "strong", "c": "check", "f": "files", "t": "turn", "b": "bios"}[k]
+	do := map[string]string{"o": "off", "r": "restart", "l": "look", "i": "install", "h": "home", "w": "wifi", "k": "key", "s": "strong", "c": "check", "f": "files", "t": "turn", "b": "bios", "n": "next"}[k]
 	switch {
-	case page == "ask" || page == "code" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air, do == "strong" && p.look.Strong == "", (do == "check" || do == "files") && !p.look.Windows, do == "turn" && !p.look.Tall, do == "bios" && !p.look.Rises:
+	case page == "ask" || page == "code" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air, do == "strong" && p.look.Strong == "", (do == "check" || do == "files") && !p.look.Windows, do == "turn" && !p.look.Tall, do == "bios" && !p.look.Rises, do == "next" && !p.look.Gives:
 	case do != "" && !quick:
 		p.want(do)
 	case k == "a" && p.look.Asks:
@@ -755,7 +756,7 @@ func (s *Screen) pcHome(c *canvas) {
 		}
 		all = append(all, row{"wake", title, "", l.Brain})
 	}
-	for _, do := range []string{"check", "files", "install", "wifi", "home", "strong", "key"} {
+	for _, do := range []string{"check", "files", "install", "next", "wifi", "home", "strong", "key"} {
 		d, ok := l.offer(do)
 		if !ok || do == "wifi" && strings.Contains(l.row("Network"), "joined") || do == "strong" && l.Asks ||
 			do == "key" && len(all) >= 8 { // it is the least important one, and K does it too
@@ -785,7 +786,7 @@ func (s *Screen) pcHome(c *canvas) {
 		r := rect{left, top + i*each, wide, each}
 		s.touchable(c, r, func(s *Screen) {
 			switch a.page {
-			case "install", "home", "wifi", "key", "strong", "check", "files": // the first program asks everything about it
+			case "install", "next", "home", "wifi", "key", "strong", "check", "files": // the first program asks everything about it
 				s.pc.want(a.page)
 				return
 			case "wake":

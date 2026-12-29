@@ -1,11 +1,11 @@
-package main
+package cable
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 )
 
@@ -20,7 +20,7 @@ type image struct {
 	left    int64 // so much may still be read
 }
 
-var notOurs = errors.New("this is no drive of BytesOS, take out/plug.img")
+var notOurs = errors.New("this is no drive of BytesOS")
 
 const mostOfFile, mostOfFolder = 256 << 20, 2 << 20
 
@@ -46,7 +46,10 @@ func openImage(f io.ReaderAt) (*image, error) {
 
 // read follows a file from cluster to cluster
 func (i *image) read(c uint32, size int64) ([]byte, error) {
-	var all []byte
+	if size > i.left {
+		return nil, notOurs
+	}
+	all := make([]byte, 0, max(size, 0)+i.size) // growing would take twice as much
 	one, next := make([]byte, i.size), make([]byte, 4)
 	most := size
 	if size < 0 {
@@ -112,19 +115,69 @@ func (i *image) file(path string) ([]byte, error) {
 	return i.read(at, size)
 }
 
-func filesOf(name string) (map[string][]byte, error) {
-	f, err := os.Open(name)
+// wholeOf is how much of a drive belongs to BytesOS: a stick or a disk goes on behind it
+func wholeOf(f io.ReaderAt, size int64) (int64, error) {
+	b := make([]byte, 512)
+	if _, err := f.ReadAt(b, 0); err != nil {
+		return 0, notOurs
+	}
+	end := (int64(binary.LittleEndian.Uint32(b[454:])) + int64(binary.LittleEndian.Uint32(b[458:]))) * 512
+	if end <= 512 || end > size || end > mostOfFile {
+		return 0, notOurs
+	}
+	return end, nil
+}
+
+// Ours is the part of a drive that belongs to BytesOS. What is left there of files that
+// were deleted, for example the key of a Wi-Fi, is not in it any more
+func Ours(f io.ReaderAt, size int64) ([]byte, error) {
+	end, err := wholeOf(f, size)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	b := make([]byte, end)
+	if _, err := f.ReadAt(b, 0); err != nil && err != io.EOF {
+		return nil, err
+	}
+	i, err := openImage(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	if i.fat+int64(i.many)*4 > end || i.at > end {
+		return nil, notOurs
+	}
+	for c := int64(2); c < int64(i.many); c++ {
+		from := i.at + (c-2)*i.size
+		if from >= end {
+			break
+		}
+		if binary.LittleEndian.Uint32(b[i.fat+c*4:])&0xfffffff == 0 {
+			clear(b[from:min(from+i.size, end)])
+		}
+	}
+	return b, nil
+}
+
+// filesOf are those that another computer needs, by the names under which it asks for them
+func filesOf(f io.ReaderAt) (map[string][]byte, error) {
 	i, err := openImage(f)
 	if err != nil {
 		return nil, err
 	}
+	// The whole drive goes to whoever asks, so nothing may be on it that only one stick has
+	top, err := i.read(i.root, -1)
+	if err != nil {
+		return nil, err
+	}
+	for ; len(top) >= 32 && top[0] != 0; top = top[32:] {
+		name := strings.TrimRight(string(top[:8]), " ") + "." + string(top[8:11])
+		if top[11]&0x08 == 0 && (name == "HOME.CFG" || name == "AI.CFG" || strings.HasPrefix(name, "WIFI") && strings.HasSuffix(name, ".CPI")) {
+			return nil, errors.New("this drive has more on it than BytesOS alone, for example the key of a Wi-Fi. Take the one that was built, before it became a stick")
+		}
+	}
 	all := map[string][]byte{}
 	for as, path := range map[string]string{
-		"bytesos.pxe": "net/bios.pxe", "shimx64.efi": "efi/boot/bootx64.efi", "grubx64.efi": "net/grub.efi",
+		forOld: "net/bios.pxe", "shimx64.efi": "efi/boot/bootx64.efi", "grubx64.efi": "net/grub.efi",
 		"grub.cfg": "net/grub.cfg", "kernel": "plug/kernel", "system": "plug/system",
 	} {
 		if all[as], err = i.file(path); err != nil {

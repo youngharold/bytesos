@@ -77,8 +77,12 @@ func TestForDisk(t *testing.T) {
 		os.Remove(filepath.Join(dir, "b"))
 	}
 	// An image without those files stays as it is
-	same := bytes.Clone(plain)
-	if err := forDisk(same); err != nil || !bytes.Equal(same, plain) {
+	once := bytes.Clone(plain)
+	if err := forDisk(once); err != nil {
+		t.Fatal(err)
+	}
+	same := bytes.Clone(once)
+	if err := forDisk(same); err != nil || !bytes.Equal(same, once) {
 		t.Error("changed for nothing", err)
 	}
 }

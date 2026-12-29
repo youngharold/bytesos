@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	wire "bytesos/cable"
 )
 
 // An installed computer always starts the system that the phone put on its disk.
@@ -185,7 +187,7 @@ func nextLine(now, place, guest string) string {
 		now += " plug.home=" + guest
 	}
 	words := slices.DeleteFunc(strings.Fields(now), func(w string) bool {
-		return (strings.HasPrefix(w, "plug.home=") || strings.HasPrefix(w, loadMark) || w == carried || w == overCable) && place != "memory" || strings.HasPrefix(w, "plug.place=") || strings.HasPrefix(w, "panic=") || strings.HasPrefix(w, "oops=")
+		return (strings.HasPrefix(w, "plug.home=") || strings.HasPrefix(w, loadMark) || w == carried || w == overCable || strings.HasPrefix(w, wire.From)) && place != "memory" || strings.HasPrefix(w, "plug.place=") || strings.HasPrefix(w, "panic=") || strings.HasPrefix(w, "oops=")
 	})
 	return strings.Join(append(words, "plug.place="+place, "panic=20", "oops=panic"), " ")
 }

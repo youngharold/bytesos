@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"bytesos/ai"
+	wire "bytesos/cable"
 	"bytesos/door"
 	"bytesos/wifi"
 )
@@ -63,6 +65,8 @@ func (h *hardware) setUp(what byte, f *face, d *doorway) {
 			err = h.saveHere(f)
 		case 'b':
 			err = riseHere(f, "/sys")
+		case 'n':
+			err = h.startOther(f)
 		}
 		if err != nil {
 			note("setting up: %v", err)
@@ -82,7 +86,8 @@ func (h *hardware) installHere(f *face, d *doorway) error {
 	if len(fits) == 0 {
 		return errors.New("there is no disk in this computer that BytesOS could go on")
 	}
-	if startedOver(overCable) {
+	far := startedOver(overCable)
+	if far && startWord(text("/proc/cmdline"), wire.From) == "" {
 		f.ask(homeInstalls(fits), patience, nil)
 		return nil
 	}
@@ -121,9 +126,21 @@ func (h *hardware) installHere(f *face, d *doorway) error {
 	if !isYes(f.ask(maySheet(to, again), patience, nil), "erase") {
 		return nil
 	}
-	end := f.hold(sheet("One moment", "I read the system from the drive that this computer was started from."))
-	image, err := h.ownDrive()
-	end()
+	var image []byte
+	var err error
+	if far {
+		_, err = waiting(f, "the system", "I fetch the system from the computer that has started this one.", func(ctx context.Context) (_ string, err error) {
+			image, err = fetched(ctx)
+			return "", err
+		})
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
+	} else {
+		end := f.hold(sheet("One moment", "I read the system from the drive that this computer was started from."))
+		image, err = h.ownDrive()
+		end()
+	}
 	if err != nil {
 		return fmt.Errorf("%w. Nothing was changed", err)
 	}
