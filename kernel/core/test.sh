@@ -7,7 +7,7 @@
 set -u; cd "$(dirname "$0")"; t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; n=${1:-20000}
 docker run --rm --network none -v "$PWD:/w:ro" -v "$t:/t" "${BUILDER:-second-shift-builder:1}" gcc -O2 -Wall -Wextra -Werror -o /t/arm /w/test.c /w/check.c /w/translate-arm64.c || exit 1
 printf '#pragma once\nstruct frame { u64 r[13], word, reached; };\n' >"$t/frame.h"
-clang -O1 -fsanitize=address,undefined -Wall -Wextra -I"$t" -o "$t/rights" test-run.c run.c check.c || exit 1
+clang -O1 -fsanitize=address,undefined -Wall -Wextra -I"$t" -o "$t/rights" test-run.c run.c card.c check.c || exit 1
 clang -arch x86_64 -O2 -Wall -o "$t/x86" test.c check.c translate-x86-64.c || exit 1
 docker run --rm --network none -v "$t:/t" "${BUILDER:-second-shift-builder:1}" nice /t/arm "$n" 11 >"$t/1" 2>&1 & a=$!
 nice "$t/x86" "$n" 12 >"$t/2" 2>&1 & b=$!

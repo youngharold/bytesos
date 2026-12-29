@@ -14,6 +14,15 @@ static void empty(void *room, u32 bytes)
 
 struct program *program(u32 n) { return n < PROGRAMS ? &programs[n] : 0; }
 
+// end: the program is gone. First its card is stopped, then its memory may be used again
+void end(u32 n)
+{
+        card_off(n);
+        if (has_it == n + 1)
+                has_it = 0;
+        programs[n].state = NOTHING;
+}
+
 // load: 0, or in words why not. `given` is what the owner allows. A program gets what it
 // asks for if every wish lies inside something given, and then only its wish. What is given
 // is given once
@@ -23,17 +32,15 @@ const char *load(u32 n, const void *file, u32 bytes, const struct given *given, 
         const struct head *h = file;
         u32 where, taken = 0;
         const char *no = check(file, bytes, &where);
-        p->state = NOTHING;
+        end(n);
         p->wrong_at = where;
-        if (has_it == n + 1)
-                has_it = 0;
         if (no)
                 return no;
         for (u32 i = 0; i < h->rights; i++) {
                 const struct right *r = &rights_of(h)[i];
                 u32 k = 0;
                 while (k < count && !(!(taken >> k & 1) && given[k].right.kind == r->kind && r->a <= given[k].right.a && r->b <= given[k].right.b &&
-                                      (r->kind != POST || r->a == given[k].right.a)))
+                                      ((r->kind != POST && r->kind != CARD) || r->a == given[k].right.a)))
                         k++;
                 if (k == count || k >= 32)
                         return "it asks for more than it is given";
@@ -56,6 +63,9 @@ const char *load(u32 n, const void *file, u32 bytes, const struct given *given, 
         p->put = p->taken = p->asked = p->stopped = 0;
         p->used = 0;
         frame_new(n, &p->frame);
+        for (u32 i = 0; i < p->count; i++)              // last, now nothing of the one before is left
+                if (p->rights[i].kind == CARD && (no = card_on(n)))
+                        return no;
         p->state = READY;
         return 0;
 }
@@ -65,7 +75,7 @@ const char *load(u32 n, const void *file, u32 bytes, const struct given *given, 
 int send(u32 n, const struct message *m, u32 room)
 {
         struct program *p = program(n);
-        if (!p || p->state == NOTHING || p->state == OVER || p->put - p->taken + room > BOX)
+        if (!p || p->state == NOTHING || p->state >= OVER || p->put - p->taken + room > BOX)
                 return 0;
         p->box[p->put++ % BOX] = *m;
         return 1;
@@ -89,7 +99,7 @@ void finger_at(int down, u32 x, u32 y)
         u32 to = 0;
         for (u32 n = 0; down && !to && n < PROGRAMS; n++) {
                 struct program *p = &programs[n];
-                for (u32 i = 0; p->state != NOTHING && p->state != OVER && i < p->count; i++)
+                for (u32 i = 0; p->state != NOTHING && p->state < OVER && i < p->count; i++)
                         if (p->rights[i].kind == WINDOW && x - p->x[i] < p->rights[i].a && y - p->y[i] < p->rights[i].b) {
                                 to = n + 1;
                                 m.x = x - p->x[i];
@@ -119,6 +129,8 @@ static const char *answer(struct program *p, u32 n)
                 return "it has no such right";
         struct right *right = &p->rights[slot];
         p->asked++;
+        if (right->kind >= CARD)
+                return card_answer(p, n, right->kind << 8 | question);
         switch (right->kind << 8 | question) {
         case WORDS << 8 | WORDS_WRITE:
                 if (!inside(r[0], r[1]))
@@ -156,6 +168,7 @@ static const char *answer(struct program *p, u32 n)
         case MAIL << 8 | MAIL_WAIT:
                 if (!inside(r[0], sizeof(struct message)))
                         return "this place is not in its memory";
+                p->waits = MAIL;
                 p->place = r[0];
                 if (hand_over(p, n)) {
                         r[0] = 1;
@@ -186,7 +199,7 @@ u64 turn(void)
                 struct program *p = &programs[n];
                 u64 t = now_us();
                 if (p->state == WAITING) {
-                        int got = hand_over(p, n);
+                        u64 got = p->waits == MAIL ? (u64)hand_over(p, n) : card_hand_over(p, n);
                         if (got || t >= p->until) {
                                 p->frame.r[0] = got;
                                 p->state = READY;
@@ -194,6 +207,8 @@ u64 turn(void)
                 }
                 if (p->state == RESTING && t >= p->until)
                         p->state = READY;
+                if (p->state == FALLEN && t >= p->until)
+                        start_again(n);
                 for (u64 end = t + PIECE; p->state == READY && t < end;) {
                         const char *why = 0;
                         enum why w = enter(n, &p->frame, end);
@@ -206,8 +221,11 @@ u64 turn(void)
                                 p->state = OVER;
                         else if (w == REACHED)
                                 why = "it reached for something it does not have";
-                        if (why) {
+                        if (why)
                                 p->state = OVER;
+                        if (p->state == OVER)           // before anybody hears of it
+                                card_off(n);
+                        if (why) {
                                 p->stopped = 1;
                                 gone(n, why, frame_step(n, &p->frame) - (w == ASKED));       // then it is one further already
                         } else if (p->state == OVER) {
@@ -216,11 +234,11 @@ u64 turn(void)
                 }
                 if (p->state == READY)
                         next = 0;
-                else if ((p->state == RESTING || p->state == WAITING) && p->until < next)
+                else if ((p->state == RESTING || p->state == WAITING || p->state == FALLEN) && p->until < next)
                         next = p->until;
         }
         for (u32 n = 0; n < PROGRAMS; n++)              // written to after its turn
-                if (programs[n].state == WAITING && programs[n].put != programs[n].taken)
+                if (programs[n].state == WAITING && (programs[n].waits == MAIL ? programs[n].put != programs[n].taken : card_calls(&programs[n])))
                         next = 0;
         return next;
 }

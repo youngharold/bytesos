@@ -8,7 +8,7 @@ static u64 began, in_us, alarm_speed;           // in_us: microseconds for a tic
 static u32 other;                               // the clock of the firmware (ACPI), when the processor's own is not even
 static u32 with_msr;                            // how to reach the alarm chip of the processor
 static u8 *chip;
-static volatile u32 in_time;
+static volatile u32 in_time, awake;             // the alarm came, the network card called
 static u32 steady;                              // the alarm goes on in every kind of sleep
 u64 rests, asleep, latest, strays;
 
@@ -72,6 +72,8 @@ static void stay_awake(void)
         }
 }
 
+u32 my_number(void) { return with_msr ? look(0x20) : look(0x20) >> 24; }
+
 // line_on: this line calls us with this number. The chip with the lines has a pair of
 // registers to choose and to read or write (Intel 82093AA)
 void line_on(struct call c, u8 number)
@@ -81,7 +83,7 @@ void line_on(struct call c, u8 number)
         if (c.line > (lines[4] >> 16 & 255))
                 return;
         lines[0] = 0x11 + 2 * c.line;
-        lines[4] = with_msr ? look(0x20) << 24 : look(0x20) & 0xff000000;       // to this processor
+        lines[4] = my_number() << 24;           // to this processor
         lines[0] = 0x10 + 2 * c.line;
         lines[4] = number | ((c.how & 3) == 3) << 13 | ((c.how >> 2 & 3) == 3) << 15;
 }
@@ -155,6 +157,8 @@ void interrupt(u32 number)
                 in_time = 1;
         else if (number == KEYS)
                 keys_called();
+        else if (number == CARD_CALLS)
+                card_called(), awake = 1;
         else
                 strays++;
         if (number != STRAY)
@@ -167,11 +171,11 @@ void rest(u64 until)
         if (until <= from)
                 return;
         rests++;
-        in_time = 0;
+        in_time = awake = 0;
         alarm(until);
         if (!steady) {                          // here the end needs no interrupt at all
                 asm volatile("sti");
-                while (!in_time && !keys_wait() && now_us() < until)
+                while (!in_time && !awake && !keys_wait() && now_us() < until)
                         asm volatile("pause" ::: "memory");
                 asm volatile("cli");
                 return;

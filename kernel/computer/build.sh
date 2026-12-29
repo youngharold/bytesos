@@ -13,13 +13,13 @@ set -eu; cd "$(dirname "$0")"; o=${OUT:-out}; mkdir -p "$o"
 cc=${CC:-}; [ -n "$cc" ] || { clang --version >/dev/null 2>&1 && cc="clang -target x86_64-unknown-none-elf -fdirect-access-external-data" || cc=gcc; }
 [ "$o/logo.bin" -nt ../nexus-6p/logo.png ] || python3 ../nexus-6p/picture.py ../nexus-6p/logo.png "$o/logo.bin"
 python3 letters.py ../../start/letters.png ../../start/letters.json "$o/letters.bin"
-for p in button counter sums; do python3 ../core/make.py ../programs/$p.txt "$o/$p.bin" >/dev/null; done
+for p in button counter sums network talk; do python3 ../core/make.py ../programs/$p.txt "$o/$p.bin" >/dev/null; done
 python3 ../programs/all-bad.py ../programs/bad-*.txt >"$o/bad.bin"
 seconds=${SECONDS_:-5}; [ -z "${TRY:-}" ] || seconds=${SECONDS_:-60}
 parts=()
-for f in *.S *.c ../core/{check.c,translate-x86-64.c,run.c,first.c,words.c,files.S}; do
+for f in *.S *.c ../core/{check.c,translate-x86-64.c,run.c,card.c,first.c,words.c,files.S}; do
     n=${f##*/}; parts+=("$o/${n%.*}.o")
-    $cc -c -DFAULT="${FAULT:-0}" -DSECONDS="$seconds" ${TRY:+-DTRY} ${FIVE:+-DFIVE} ${BARE:+-DBARE} ${DEAF:+-DDEAF} ${HARM:+-DHARM} ${PRESS:+-DPRESS=$PRESS} ${STRESS:+-DPIECE=50} -std=gnu11 -O2 -Wall -Wextra -Werror \
+    $cc -c -DFAULT="${FAULT:-0}" -DSECONDS="$seconds" -DPROGRAMS=5 ${KILL:+-DKILL=$KILL} ${TRY:+-DTRY} ${FIVE:+-DFIVE} ${BARE:+-DBARE} ${DEAF:+-DDEAF} ${HARM:+-DHARM} ${PRESS:+-DPRESS=$PRESS} ${STRESS:+-DPIECE=50} -std=gnu11 -O2 -Wall -Wextra -Werror \
         -ffreestanding -fpie -fno-stack-protector -fno-asynchronous-unwind-tables -fno-builtin -mno-red-zone -mgeneral-regs-only \
         -I. -Wa,-I"$o" -o "$o/${n%.*}.o" "$f"
 done

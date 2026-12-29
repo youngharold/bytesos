@@ -11,6 +11,7 @@
 #define STACKS     0xffffb00000000000
 #define ALARM      0xf0                         // the numbers of our interrupts. All below are held back
 #define KEYS       0xf1
+#define CARD_CALLS 0xf2
 #define STRAY      0xff
 
 struct screen { u8 *at; u32 wide, high, line, bytes; u8 place[3], bits[3]; };   // line: bytes from one line to the next,
@@ -49,7 +50,9 @@ void arrow(int x, int y);
 void letter(u32 x, u32 y, char);
 int is_acpi(const u8 *);                // acpi.c
 void tables_read(const u8 *first, u64 end);     // from there on we cannot read
-void devices_silent(int old);           // devices.c
+void devices_silent(int old);           // devices.c. And it looks for a network card
+void card_map(void (*)(const void *, const void *));    // its registers on our map
+void card_ready(void);                  // it can call us
 void keys_on(void);                     // keys.c
 void keys_called(void);
 int keys_wait(void);
@@ -61,6 +64,7 @@ void tables_on(void);                   // traps.c
 void restart(void) __attribute__((noreturn));
 void time_on(u64 ticks_in_50_ms);       // time.c
 void line_on(struct call, u8 number);
+u32 my_number(void);                    // of this processor
 void alarm(u64 at);                     // microseconds since the start
 void rest(u64 until);                   // comes back earlier when something happens
 void interrupt(u32 vector);

@@ -4,7 +4,7 @@
 // so nobody can change it later, not even we. See ../nexus-6p/map.c, it is the same idea.
 #include "pc.h"
 
-#define TABLES    64                            // about 40 are needed, more if the screen lies far away or for five levels
+#define TABLES    96                            // about 60 are needed, more if the screen lies far away or for five levels
 #define THERE     1UL
 #define WRITE     2UL
 #define PROGRAM   4UL                           // a program may use it
@@ -65,6 +65,8 @@ static void add(u64 *top, u64 there, u64 from, u64 to, u64 what)
 
 static void ours(const void *from, const void *to, u64 what) { add(map[0], (u64)from, (u64)from, (u64)to, what); }
 
+static void registers(const void *from, const void *to) { ours(from, to, DATA | NO_CACHE); }
+
 void draw_map(void)
 {
         const u8 *first = stack_of_kernel, *second = stack_for_faults;  // two pages of nothing
@@ -88,6 +90,7 @@ void draw_map(void)
                 u8 *lines = (u8 *)(computer.lines & ~(PAGE - 1));
                 ours(lines, lines + PAGE, DATA | NO_CACHE);
         }
+        card_map(registers);
         map_of_kernel = (u64)map[0];
         for (u32 n = 0; n < PROGRAMS; n++) {            // the same, and its own parts in the upper half
                 u64 *top = fresh(), memory = (u64)room_memory(n), code = memory + MOST_MEMORY, stack = code + CODE_ROOM;

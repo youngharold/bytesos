@@ -5,7 +5,7 @@
 // it uses, it lands in the program's own memory or in the nothing behind it.
 #include "program.h"
 
-static const u8 questions[KINDS] = { [WORDS] = 1, [TIME] = 2, [WINDOW] = 2, [MAIL] = 1, [POST] = 1 };
+static const u8 questions[KINDS] = { [WORDS] = 1, [TIME] = 2, [WINDOW] = 2, [MAIL] = 1, [POST] = 1, [CARD] = 8, [NET] = 2 };
 
 // what a step uses: 1 a, 2 b, 4 c, 8 any number k, 16 k from 0 to 63, 32 k from 0 up, 64 k is a step
 static const u8 uses[WHATS] = {

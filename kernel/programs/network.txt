@@ -1,0 +1,167 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; The driver of the network card of a virtual computer ("virtio"). It has one right: this card.
+; It has never seen the address of anything: the kernel tells the card where the buffers are.
+; It keeps nothing that would be missed, so it can be ended at any moment and started again.
+; The numbers are those of the specification, version 1.2: 4.1.4.3, 5.1.4, 5.1.6, 2.7
+right card 0
+let STATE = 20                  ; registers that every card has
+let OWN = 0x1000                ; from here on the ones of a network card: its address first
+let IN = 0x800                  ; the ring of what comes: what the card is done with, then 32 buffers
+let OUT = 0x11000               ; the same for what goes
+let FREE = 0x100                ; the numbers of the buffers for sending that nobody uses
+let HEAD = 12                   ; bytes before each packet. They say nothing, and are zero
+memory 0x21800
+
+        r2 = 3                  ; we have seen you, we know how to drive you
+        call state
+        r9 = 1                  ; what it can do: 32 to 63 first
+        call can
+        r3 = 1
+        r0 = r0 & r3
+        if r0 != r3 go stop     ; it does not follow version 1
+        r9 = 0
+        call can
+        r3 = 32
+        r0 = r0 & r3
+        if r0 != r3 go stop     ; it has no address of its own
+        r9 = 0                  ; only these two we want
+        r2 = 32
+        call want
+        r9 = 1
+        r2 = 1
+        call want
+        r2 = 11                 ; is that all right?
+        call state
+        r0 = STATE
+        r1 = 1
+        ask card look
+        r3 = 8
+        r0 = r0 & r3
+        if r0 != r3 go stop
+        r0 = 0
+        r1 = IN
+        ask card ring
+        r0 = 1
+        r1 = OUT
+        ask card ring
+        r2 = 15                 ; go
+        call state
+
+        r9 = 0                  ; every buffer for receiving goes to the card, the others are free
+        r10 = 32
+fill:   r0 = 0
+        r1 = r9
+        r2 = 2048
+        ask card offer
+        store1 r9 + FREE = r9
+        r9 = r9 + 1
+        if r9 < r10 go fill
+        r0 = 0
+        ask card call
+
+        r9 = 0                  ; its address, 6 bytes, is the first thing that we hand up
+        r10 = 6
+name:   r0 = r9 + OWN
+        r1 = 1
+        ask card look
+        store1 r9 = r0
+        r9 = r9 + 1
+        if r9 < r10 go name
+        r0 = 0
+        r1 = 6
+        ask card up
+
+        r6 = 0                  ; so many have come
+        r7 = 32                 ; so many buffers for sending are free
+        r8 = 0                  ; so many have gone
+
+look:   r11 = 0
+came:   r3 = IN
+        r4 = load2 r3 + 2       ; the card counts up to 65535 and begins again, so do we
+        if r4 == r6 go refill
+        r5 = r6 & 31
+        r5 = r5 << 3
+        r5 = r5 + IN
+        r9 = load4 r5 + 4       ; which buffer, and how many bytes are in it
+        r10 = load4 r5 + 8
+        r6 = r6 + 1
+        r6 = r6 & 0xffff
+        r1 = r10 - HEAD
+        r3 = 14
+        if r1 s< r3 go again    ; no packet is that short, or that long
+        r3 = 1514
+        if r1 s> r3 go again
+        r0 = r9 << 11
+        r0 = r0 + 0x100c        ; IN, the page before the buffers, HEAD
+        ask card up
+again:  r0 = 0                  ; the card may use it again
+        r1 = r9
+        r2 = 2048
+        ask card offer
+        r11 = 1
+        go came
+refill: r3 = 1
+        if r11 != r3 go gone
+        r0 = 0
+        ask card call
+
+gone:   r3 = OUT                ; what has it sent?
+        r4 = load2 r3 + 2
+        if r4 == r8 go send
+        r5 = r8 & 31
+        r5 = r5 << 3
+        r5 = r5 + OUT
+        r9 = load4 r5 + 4
+        store1 r7 + FREE = r9
+        r7 = r7 + 1
+        r8 = r8 + 1
+        r8 = r8 & 0xffff
+        go gone
+send:   r11 = 0
+more:   r3 = 0
+        if r7 == r3 go full
+        r9 = load1 r7 + 0xff    ; FREE - 1: the last of them
+        r0 = r9 << 11
+        r0 = r0 + 0x1180c       ; OUT, the page before the buffers, HEAD
+        ask card down
+        r3 = 0
+        if r0 == r3 go full     ; nobody wants to send anything
+        r7 = r7 - 1
+        r2 = r0 + HEAD
+        r0 = 1
+        r1 = r9
+        ask card offer
+        r11 = 1
+        go more
+full:   r3 = 1
+        if r11 != r3 go wait
+        r0 = 1
+        ask card call
+wait:   r0 = r7                 ; without a free buffer we do not want to hear of packets to send
+        r1 = -1
+        ask card wait
+        go look
+stop:   end
+
+state:  r0 = STATE
+        r1 = 1
+        ask card set
+        back
+can:    r0 = 0                  ; the half r9 of what the card can do
+        r1 = 4
+        r2 = r9
+        ask card set
+        r0 = 4
+        r1 = 4
+        ask card look
+        back
+want:   r10 = r2                ; we want r2 of the half r9
+        r0 = 8
+        r1 = 4
+        r2 = r9
+        ask card set
+        r0 = 12
+        r1 = 4
+        r2 = r10
+        ask card set
+        back

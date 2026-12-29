@@ -50,14 +50,29 @@ What comes next, in which order, and how we know that a piece is done: [the way 
 | K4 | Time and sleep | the power it needs while it waits is measured and lower than with the scaffolding | cores went off and came back on the phone, power not measured. The current code has run on a virtual phone only |
 | K5 | Touch and buttons | a finger moves something on the screen | the touch chip answered on the phone, no finger yet |
 | K6 | Checked programs | a harmful program is refused, a good one runs at the speed of machine code | on an ordinary computer (virtual) and a virtual phone, not on the real one yet |
-| K7 | The same kernel on a computer | a virtual one first, then a real old one | virtual ones done, December 28, 2026, started by UEFI and by an old BIOS, with keyboard and mouse: [106 checks](../kernel/computer/README.md). A real one is next, [from the plug](plug.md#the-first-try-of-our-own-kernel) |
+| K7 | The same kernel on a computer | a virtual one first, then a real old one | virtual ones done, December 28, 2026, started by UEFI and by an old BIOS, with keyboard and mouse: [126 checks](../kernel/computer/README.md). A real one is next, [from the plug](plug.md#the-first-try-of-our-own-kernel) |
 | K8 | The cable | the phone is a drive, a keyboard and a network card with this kernel, see [the plug](plug.md) | |
-| K9 | Storage and network | it keeps something, and answers over Wi-Fi | |
+| K9 | Storage and network | it keeps something, and answers over Wi-Fi | a wired card of virtual computers answers, December 28, 2026 |
 | K10 | A model on the kernel | it answers, with its energy measured | |
 | K11 | The agent writes a program | asked in one sentence, checked and running without help. It may take a day | |
 | K12 | The agent writes a driver | for a part that nobody has prepared | |
 | K13 | The scaffolding goes | the phone does its daily job for a month on the Bytes Kernel alone | |
 | K14 | Copy yourself | one sentence, one hour, another machine | |
+
+## A network card in a virtual computer
+The driver is a program with one right: this card. It works with virtual computers (QEMU 10) only, no real card yet. How it is built: [a driver is a program](../kernel/core/README.md#a-driver-is-a-program).
+
+What was tested, all of it in [test.sh](../kernel/computer/test.sh): 70,000 echoes of all lengths up to 1,514 bytes came back as they were and none had to be asked for again. That is more than 65,536, where the card begins to count from zero. 4,014 packets that were cut, turned or meant for others did no harm. While nothing comes, the processor sleeps. The kernel started by UEFI and from an old BIOS, on two kinds of virtual boards. Once we also let the network code of an ordinary Linux talk to it, 2,000 echoes, because our own test could have the same mistake as our program.
+
+Where the facts come from:
+
+| What | From |
+| --- | --- |
+| How the card is found and started, its registers, tables and signals | [Virtual I/O Device, version 1.2](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html), OASIS: 2.1, 2.7 (rings), 3.1.1 (order of the start), 4.1.4 and 4.1.5 (registers, signals), 5.1.4 to 5.1.6 (network card) |
+| The table of signals in a card (MSI-X), the right to reach the memory | the PCI specification. It can be read in the papers of cards too, for example Intel's data sheet of the 82574 |
+| Where a card writes to call the processor | Intel 64 and IA-32 Architectures Software Developer's Manual, volume 3, "Message Signalled Interrupts" |
+| Addresses, packets, sums | RFC 8200 (IPv6), 4291 (addresses), 4443 (echo), 4861 (who has this address), 768 (UDP) |
+| The kernel looks at what a driver tells its device, instead of trusting it | the idea is in [Nexus](https://www.usenix.org/legacy/events/osdi08/tech/full_papers/williams/williams_html/index.html) (Williams and others, 2008) |
 
 ## Who had parts of this idea before
 - [Synthesis](https://academiccommons.columbia.edu/doi/10.7916/D8H420CR/download) (Pu, Massalin, Ioannidis, 1988): a kernel that writes the fitting machine code for a call while it runs.

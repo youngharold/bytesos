@@ -32,6 +32,7 @@ void words(u32 n, const char *s, u32 l) { (void)n; memcpy(said, s, l); said[l] =
 void gone(u32 n, const char *why, u32 step) { (void)n; (void)step; last_word = why ? why : "end"; }
 void window_fill(int x, int y, int w, int h, u32 c) { (void)c; fills++; if (x < 100 || y < 100 || x + w > 150 || y + h > 120) { bad++; puts("WRONG: outside the window"); } }
 void window_show(void) { }
+void start_again(u32 n) { (void)n; }
 u32 translate(const struct head *h, void *c, u32 room, u32 *at) { (void)h; (void)c; (void)room; at[0] = 0; at[1] = 4; return 4; }
 
 #define FRAME(r) ((struct frame *)(r)[12])

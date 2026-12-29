@@ -5,6 +5,9 @@
 #define FILE(name) name, (u32)(name##_end - name)
 extern const u8 button[], button_end[], counter[], counter_end[], sums[], sums_end[], bad[], bad_end[];
 
+#define DRIVER 3                                // the program that drives the network card, and
+#define TALK   4                                // the one that speaks through it
+
 // What the owner allows. One day the owner says it, today it is written here
 static const struct given for_counter[] = { { { MAIL, 0, 0, 0 }, 0, 0 }, { { WORDS, 4000, 0, 0 }, 0, 0 } };
 static const struct given for_guest[] = {
@@ -37,6 +40,42 @@ void programs_start(u32 x, u32 y)               // where the button is on the sc
         START(0, button, for_button);
 }
 
+// The driver of the network card is a program like any other. If it falls, it is started again.
+// Who speaks through the card does not notice more than a few lost packets, and those are
+// lost on every network now and then
+static struct { const void *file; u32 bytes, keep, times, in_vain; } driver;
+#if PROGRAMS > 3
+extern const u8 network[], network_end[], talk[], talk_end[];
+static const struct given for_driver[] = { { { CARD, 0, 0, 0 }, 0, 0 } };
+static const struct given for_talk[] = { { { NET, 0, 0, 0 }, 0, 0 }, { { WORDS, 2000, 0, 0 }, 0, 0 } };
+
+static int start_driver(const void *file, u32 bytes, u32 keep)
+{
+        driver.file = file;
+        driver.bytes = bytes;
+        driver.keep = keep;
+        driver.in_vain = 0;
+        return start_program(DRIVER, file, bytes, for_driver, 1);
+}
+
+void programs_net(void)
+{
+        if (!card_there())
+                return;
+        start_driver(FILE(network), 1);
+        START(TALK, talk, for_talk);
+}
+
+void start_again(u32 n)
+{
+        driver.times++;
+        start_program(n, driver.file, driver.bytes, for_driver, 1);
+}
+#else
+void programs_net(void) { }
+void start_again(u32 n) { (void)n; }
+#endif
+
 void programs_speed(void)                       // the same work as a program, and in C
 {
         u64 t = now_us(), x = 1;
@@ -52,6 +91,7 @@ void programs_speed(void)                       // the same work as a program, a
                 while (program(2)->state != OVER)
                         turn();
         print(*(u64 *)(room_memory(2) + 1024) == x ? "both have the same result\n" : "THE RESULTS DIFFER\n");
+        end(2);
 }
 
 void programs_harm(void)                        // each of these must be refused or stopped
@@ -67,7 +107,7 @@ void programs_harm(void)                        // each of these must be refused
                                 print("it still runs, "); decimal(program(2)->used); print(" us, and the others too\n");
                         }
                 }
-                program(2)->state = NOTHING;
+                end(2);
                 p += 32 + ((bytes + 7) & ~7U);
         }
 #endif
@@ -95,7 +135,7 @@ void programs_walls(void)
                         turn();
                 all++;
                 held += program(2)->state == OVER && program(2)->stopped;
-                program(2)->state = NOTHING;
+                end(2);
         }
         print("the second wall held "); decimal(held); print(" of "); decimal(all);
         print(secret == 0x5ec2e7 ? ", our memory is as it was\n" : ", OUR MEMORY WAS CHANGED\n");
@@ -126,14 +166,29 @@ void gone(u32 n, const char *why, u32 step)
                 print(" came to its end after "); decimal(p->used); print(" us");
         }
         line();
+        if (n != DRIVER || !why || !driver.keep)        // who ends by itself has a reason
+                return;
+        driver.in_vain = card_carried() ? 0 : driver.in_vain + 1;
+        if (driver.in_vain == 10) {
+                print("it fell ten times without carrying a single packet, it stays off\n");
+                return;
+        }
+        p->state = FALLEN;                              // at once, or after 1, 2, 4 ... 256 ms
+        p->until = driver.in_vain ? now_us() + (500UL << driver.in_vain) : 0;
 }
 
 void programs_report(void)
 {
-        for (u32 n = 0; n < 2; n++) {
+        for (u32 n = 0; n < PROGRAMS; n++) {
+                if (program(n)->state == NOTHING)
+                        continue;
                 print("program "); decimal(n);
                 print(": state "); decimal(program(n)->state);
                 print(", asked "); decimal(program(n)->asked);
                 print(", ran "); decimal(program(n)->used); print(" us\n");
+        }
+        if (card_there()) {
+                print("the driver was started again "); decimal(driver.times);
+                print(" times, packets without room "); decimal(card_lost()); line();
         }
 }

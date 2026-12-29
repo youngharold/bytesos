@@ -7,6 +7,8 @@ A program is a text like the ones in this folder. [make.py](../core/make.py) tur
 | [button.txt](button.txt) | draws a button, hears of fingers in its window, tells program 1 when it is pressed |
 | [counter.txt](counter.txt) | program 1: writes down how often. It has no window |
 | [sums.txt](sums.txt) | 10 million rounds of work, to compare with the same in C |
+| [network.txt](network.txt) | the driver of the network card of a virtual computer. Its only right is this card |
+| [talk.txt](talk.txt) | speaks through that card: gives itself an address, says who has it, answers an echo ("ping"), receives a file in pieces |
 | bad-*.txt | nine harmful ones. Eight must be refused or stopped. The ninth runs for ever, and the others must not notice |
 
 ## Write one
@@ -34,7 +36,7 @@ again:  r1 = r1 - 1
 - What is not a right of the program cannot be written down: `ask` names a right by its place in the program's own list.
 
 ## Ask for something
-Registers 0 to 2 go in, register 0 comes back.
+Registers 0 to 2 go in, register 0 comes back. `card` is only for drivers.
 
 | Ask | In | Back |
 | --- | --- | --- |
@@ -45,6 +47,16 @@ Registers 0 to 2 go in, register 0 comes back.
 | `window show` | | |
 | `mail wait` | address for 32 bytes, microseconds to wait or -1 for ever | 1 = there is a message |
 | `post send` | address of 32 bytes | 1 = sent, 0 = the box of the other is full |
+| `net send` | address, length | 1 = it is on its way, 0 = no room |
+| `net wait` | address for 1520 bytes, microseconds to wait or -1 for ever | the length of a packet that came, 0 = none |
+| `card look` | register, 1, 2 or 4 bytes | what is in it. From 0x1000 on: the registers of this kind of card |
+| `card set` | register, bytes, value | |
+| `card ring` | 0 = for receiving, 1 = for sending; where in the own memory, a multiple of 2048 | the card has 32 buffers of 2048 bytes there, after one more where it writes which it is done with |
+| `card offer` | 0 or 1, number of the buffer, length | from now on the card may use it |
+| `card call` | 0 or 1 | tells the card that something is on offer |
+| `card wait` | 1 = also when there is a packet to send, microseconds | 1 = something happened, 0 = the time is over |
+| `card up` | address, length | hands a packet on to the program with `net`. 0 = no room. The first one is the address of the card, 6 bytes |
+| `card down` | address for 1520 bytes | the length of a packet to send, 0 = none |
 
 A message is eight numbers of 4 bytes. The first says what it is: 1 a finger came, 2 it moved, 3 it went, 16 + n it is from program n. When a finger comes or moves, x and y follow, counted from the corner of the window.
 

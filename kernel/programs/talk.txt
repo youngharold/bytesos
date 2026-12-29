@@ -1,0 +1,276 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; The one that speaks through the network card. It gives itself an address that needs nobody
+; else (IPv6, "link-local", made from the address of the card), says who has it, answers an
+; echo ("ping"), and receives a file in numbered pieces: whoever sends hears after each piece
+; which one is wanted next, and sends it again until it was heard. What does not fit is
+; dropped without a word. From RFC 4291, 4443, 4861, 8200 and 768
+right net
+right words 2000
+text line "a transfer arrived whole, pieces:       "
+let P = 0x800                   ; the packet. Numbers in it begin with their largest byte
+let CARD = 0x40                 ; the address of the card, 6 bytes
+let US = 0x48                   ; ours, 16 bytes
+let FILE = 0x60                 ; which transfer, 4 bytes. Which piece is wanted, 4 bytes. The sum, 8 bytes
+let UDP = 17
+let ICMP = 58
+let PORT = 0x5f1b               ; 7007: for the pieces
+memory 4096
+
+next:   r0 = P
+        r1 = -1
+        ask net wait
+        r10 = r0                ; its length
+        r2 = P
+        r1 = 6
+        if r10 != r1 go packet
+        r3 = load4 r2           ; from the driver: the address of the card
+        r4 = load2 r2 + 4
+        r1 = CARD
+        store4 r1 = r3
+        store2 r1 + 4 = r4
+        r1 = US
+        r5 = 0x80fe             ; fe80::, then its three bytes, ff fe, three bytes
+        store8 r1 = r5
+        r5 = r3 & 0xffffff
+        r5 = r5 ^ 2
+        r6 = 0xff000000
+        r5 = r5 | r6
+        store4 r1 + 8 = r5
+        r5 = r3 >> 24
+        r5 = r5 << 8
+        r5 = r5 | 0xfe
+        r4 = r4 << 16
+        r5 = r5 | r4
+        store4 r1 + 12 = r5
+        go next
+
+packet: r3 = 62                 ; is it whole, and one of the two kinds that we know?
+        if r10 < r3 go next
+        r3 = load2 r2 + 12
+        r4 = 0xdd86
+        if r3 != r4 go next
+        r3 = load1 r2 + 14
+        r3 = r3 >> 4
+        r4 = 6
+        if r3 != r4 go next
+        r9 = load1 r2 + 18      ; so many bytes follow its head
+        r9 = r9 << 8
+        r3 = load1 r2 + 19
+        r9 = r9 | r3
+        r3 = r9 + 54
+        if r3 > r10 go next
+        r4 = 8
+        if r9 < r4 go next
+        r8 = load1 r2 + 20
+        r4 = UDP
+        if r8 == r4 go known
+        r4 = ICMP
+        if r8 != r4 go next
+known:  call sum
+        r4 = 0xffff
+        if r3 != r4 go next     ; something was lost on the way
+        r4 = UDP
+        if r8 == r4 go piece
+        r3 = load2 r2 + 54
+        r4 = 135
+        if r3 == r4 go who
+        r4 = 128
+        if r3 != r4 go next
+        call ours
+        r4 = 1
+        if r3 != r4 go next
+        r3 = 129                ; an echo: the same back
+        store1 r2 + 54 = r3
+        go icmp
+
+who:    r3 = load1 r2 + 21      ; "who has this address?" It must come from this cable
+        r4 = 255
+        if r3 != r4 go next
+        r4 = 24
+        if r9 < r4 go next
+        r1 = US
+        r3 = load8 r2 + 62
+        r4 = load8 r1
+        if r3 != r4 go next
+        r3 = load8 r2 + 70
+        r4 = load8 r1 + 8
+        if r3 != r4 go next
+        r3 = load8 r2 + 22      ; from somebody who has none yet: not our business
+        r4 = 0
+        if r3 == r4 go next
+        r3 = 136                ; "we do, and this is our card"
+        store4 r2 + 54 = r3
+        r3 = 0x60
+        store4 r2 + 58 = r3
+        r3 = 0x0102
+        store2 r2 + 78 = r3
+        r1 = CARD
+        r3 = load4 r1
+        store4 r2 + 80 = r3
+        r3 = load2 r1 + 4
+        store2 r2 + 84 = r3
+        r9 = 32
+icmp:   r11 = P
+        r11 = r11 + 56          ; where its sum stands
+        go reply
+
+piece:  call ours
+        r4 = 1
+        if r3 != r4 go next
+        r3 = load2 r2 + 56
+        r4 = PORT
+        if r3 != r4 go next
+        r3 = load2 r2 + 58      ; both lengths must be the same
+        r4 = load2 r2 + 18
+        if r3 != r4 go next
+        r4 = 24
+        if r9 < r4 go next
+        r1 = FILE
+        r3 = load4 r2 + 62      ; 0 which transfer, 4 which piece, 8 of how many, 12 bytes in it, 16 the bytes
+        r4 = load4 r1
+        if r3 == r4 go same
+        store4 r1 = r3          ; a new one
+        r4 = 0
+        store4 r1 + 4 = r4
+        store8 r1 + 8 = r4
+same:   r3 = load4 r2 + 66
+        r4 = load4 r1 + 4
+        if r3 != r4 go answer   ; not the one that we want
+        r5 = load4 r2 + 70
+        if r3 >= r5 go answer
+        r6 = load4 r2 + 74
+        r7 = r6 + 24
+        if r7 != r9 go next
+        r7 = r6 & 7
+        r0 = 0
+        if r7 != r0 go next
+        r4 = r4 + 1
+        store4 r1 + 4 = r4
+        r7 = load8 r1 + 8       ; the sum: any piece that is missing, wrong, twice or in another order changes it
+        r3 = r2 + 78
+        r6 = r6 + r3
+        r10 = 0x9e3779b97f4a7c15
+add:    if r3 >= r6 go added
+        r0 = load8 r3
+        r7 = r7 ^ r0
+        r7 = r7 * r10
+        r0 = r7 >> 29
+        r7 = r7 ^ r0
+        r3 = r3 + 8
+        go add
+added:  store8 r1 + 8 = r7
+        if r4 != r5 go answer
+        r5 = 0x202020202020203a ; that was the last one
+        r3 = line
+        store8 r3 + 32 = r5
+        r5 = line
+        r5 = r5 + 39
+        r8 = 10
+digit:  r6 = r4 % r8
+        r6 = r6 + 48
+        store1 r5 = r6
+        r5 = r5 - 1
+        r4 = r4 / r8
+        r7 = 0
+        if r4 != r7 go digit
+        r0 = line
+        r1 = line.length
+        ask words write
+        r2 = P
+        r8 = UDP
+answer: r1 = FILE               ; which transfer, which piece we want, the sum so far
+        r3 = load4 r1
+        store4 r2 + 62 = r3
+        r3 = load4 r1 + 4
+        store4 r2 + 66 = r3
+        r3 = load8 r1 + 8
+        store8 r2 + 70 = r3
+        r3 = load2 r2 + 54      ; back to the port that it came from
+        store2 r2 + 56 = r3
+        r3 = PORT
+        store2 r2 + 54 = r3
+        r3 = 0x1800
+        store2 r2 + 58 = r3
+        r9 = 24
+        r11 = P
+        r11 = r11 + 60
+
+reply:  r3 = load4 r2 + 6       ; to the card that it came from, from ours
+        store4 r2 = r3
+        r3 = load2 r2 + 10
+        store2 r2 + 4 = r3
+        r1 = CARD
+        r3 = load4 r1
+        store4 r2 + 6 = r3
+        r3 = load2 r1 + 4
+        store2 r2 + 10 = r3
+        r3 = 0x60
+        store4 r2 + 14 = r3
+        r3 = r9 >> 8
+        store1 r2 + 18 = r3
+        store1 r2 + 19 = r9
+        r3 = 255
+        store1 r2 + 21 = r3
+        r3 = load8 r2 + 22      ; and the same with the addresses
+        store8 r2 + 38 = r3
+        r3 = load8 r2 + 30
+        store8 r2 + 46 = r3
+        r1 = US
+        r3 = load8 r1
+        store8 r2 + 22 = r3
+        r3 = load8 r1 + 8
+        store8 r2 + 30 = r3
+        r3 = 0
+        store2 r11 = r3
+        call sum
+        r3 = r3 ^ 0xffff
+        r4 = 0
+        if r3 != r4 go nonzero
+        r3 = 0xffff             ; 0 would mean that there is none
+nonzero: store2 r11 = r3
+        r0 = P
+        r1 = r9 + 54
+        ask net send
+        go next
+
+ours:   r1 = US                 ; r3 = 1: it was sent to us
+        r3 = load8 r2 + 38
+        r4 = load8 r1
+        if r3 != r4 go others
+        r3 = load8 r2 + 46
+        r4 = load8 r1 + 8
+        if r3 != r4 go others
+        r3 = 1
+        back
+others: r3 = 0
+        back
+
+sum:    r5 = r2 + 54            ; r3 = the sum of both addresses, the kind r8, the length r9 and what follows
+        r5 = r5 + r9
+        r3 = 0
+        store8 r5 = r3          ; an odd end counts as if zeros followed
+        r3 = load2 r2 + 18
+        r4 = r8 << 8
+        r3 = r3 + r4
+        r4 = r2 + 22
+        r7 = 0xffffffff
+adds:   r6 = load4 r4
+        r3 = r3 + r6
+        r4 = r4 + 4
+        if r4 < r5 go adds
+        r6 = r3 >> 32
+        r3 = r3 & r7
+        r3 = r3 + r6
+        r6 = r3 >> 32
+        r3 = r3 & r7
+        r3 = r3 + r6
+        r6 = r3 >> 16
+        r3 = r3 & 0xffff
+        r3 = r3 + r6
+        r6 = r3 >> 16
+        r3 = r3 & 0xffff
+        r3 = r3 + r6
+        r6 = r3 >> 16
+        r3 = r3 & 0xffff
+        r3 = r3 + r6
+        back

@@ -8,6 +8,7 @@ This part of the kernel knows no machine. It is the same on a [Nexus 6P](../nexu
 | [check.c](check.c) | one pass over the program, nothing is run. Says at which step it is wrong, and why |
 | [translate-arm64.c](translate-arm64.c), [translate-x86-64.c](translate-x86-64.c) | checked steps become the machine code of this processor |
 | [run.c](run.c) | programs in turn, their rights, time and messages. Everything a program asks for is checked again here |
+| [card.c](card.c) | a network card and the program that drives it: which registers it may use, and every address that the card gets |
 | [first.c](first.c) | the first programs and what they are allowed |
 | [machine.h](machine.h) | the short list of things each machine does in its own way |
 | [make.py](make.py) | turns the readable form of a program, see [programs](../programs), into the one the kernel reads |
@@ -32,6 +33,17 @@ A program asks for its rights in its head. The kernel compares them with what th
 | `window W H` | that many dots of the screen. Where they are the program does not know |
 | `mail` | receive messages, from the screen if it has a window, and from others |
 | `post N` | send messages to program N. The kernel writes on each who sent it, so nobody can pretend to be the screen |
+| `card N` | drive network card N: most of its registers, its signal, and buffers that it shares with the card. Only one program at a time |
+| `net` | send and receive packets, through whoever drives the card |
+
+## A driver is a program
+The driver of the network card, [network.txt](../programs/network.txt), has one right, `card`. So far it drives the card that virtual computers have ("virtio"), and only the [ordinary computer](../computer/README.md) looks for one.
+
+1. **A card writes into the memory by itself**, and an old computer has nothing that holds it back. So the driver never tells the card an address. It says where in its own memory the buffers shall be, the kernel looks whether that is inside, and tells the card. The table with the addresses and the list of what the card may use lie in the memory of the kernel, where the driver cannot reach them. A card can do no harm that its driver could not do as well.
+2. **Every buffer keeps its place.** The driver only says which one is on offer, and how long it is. So the card can never see the address of one buffer with the length of another, whatever the two do at the same time.
+3. **Of the registers** the driver can write three that choose what the card shall be able to do, and its state. All others hold an address, or say where the signal goes. What a card can do more than the least is refused, unless we know that it leaves the way it reads the memory as it is.
+4. **When the driver ends**, for whatever reason, the card first loses the right to reach the memory, then it is told to forget everything. Only then can the memory of the driver be used again.
+5. **Packets go by the kernel**, 16 at most in each direction. What finds no room is dropped, as on every network. They outlive the driver.
 
 ## Tests
 `./test.sh` makes 20,000 random programs per processor and runs each in two ways, translated and step by step with a slow and simple reader. Both must end the same. Then it damages programs at random places: each must be refused, or stay inside its own memory. The longest run so far, on the ARM side: 200,000 programs with the same result both ways, 200,000 damaged ones of which 159,904 were refused and 40,096 ran and stayed inside.

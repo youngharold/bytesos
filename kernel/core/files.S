@@ -10,6 +10,10 @@
         file    button
         file    counter
         file    sums
+#if PROGRAMS > 3
+        file    network
+        file    talk
+#endif
 #ifdef HARM
         .globl  bad, bad_end
         .balign 8
