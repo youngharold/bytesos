@@ -146,8 +146,13 @@ func (h *hardware) write(name, id string, do func(d disk, size int64) error) (wr
 	return wrote, err
 }
 
+// startedOver looks for a word in the start line
+func startedOver(word string) bool {
+	return slices.Contains(strings.Fields(text("/proc/cmdline")), word)
+}
+
 func plugged() bool {
-	if line := text("/proc/cmdline"); guestOf(line) != nil || slices.Contains(strings.Fields(line), carried) {
+	if guestOf(text("/proc/cmdline")) != nil || startedOver(carried) {
 		return true // a stick is as good as the phone
 	}
 	return slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Kind == "plug" }) ||

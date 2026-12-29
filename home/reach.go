@@ -41,6 +41,11 @@ const help = `reach  works on a computer that was started from the plug, through
                               has got BytesOS from it at its own screen
   reach name                  who home is: write this into the phone's
                               start.json as "door"
+  reach start DRIVE.IMG       start an old computer over its network cable, without
+                              the phone and without a stick: out/plug.img. The
+                              next one that asks its network for a start gets
+                              it, or only the one whose card you name:
+                              reach start DRIVE.IMG 00:11:22:33:44:55
   reach wake "Kitchen laptop" start it over the network cable, when it is off
                               and its BIOS allows that
   reach off                   switch it off. BytesOS must be installed there. When
@@ -146,10 +151,25 @@ func main() {
 	file := flag.String("key", filepath.Join(dir, "bytesos", "home.key"), "")
 	flag.Usage = func() { fmt.Fprintln(os.Stderr, help) }
 	flag.Parse()
+	given := false
+	flag.Visit(func(f *flag.Flag) { given = given || f.Name == "key" })
+	if err := sameHome(flag.Args(), os.Getenv("SUDO_USER"), given); err != nil {
+		fmt.Fprintln(os.Stderr, "reach:", err)
+		os.Exit(1)
+	}
 	if err := run(os.Stdout, *at, *phone, *on, *file, flag.Args()); err != nil {
 		fmt.Fprintln(letters{os.Stderr}, "reach:", err)
 		os.Exit(1)
 	}
+}
+
+// sameHome keeps an administrator from making another home without noticing it: it would
+// have its own key, and the old computer would then open its door only to that one
+func sameHome(do []string, sudo string, given bool) error {
+	if len(do) > 0 && do[0] == "start" && sudo != "" && !given {
+		return errors.New("with sudo you would be another home, with another key. " + lowDoors)
+	}
+	return nil
 }
 
 func run(out io.Writer, at, phone, on, file string, do []string) error {
@@ -179,6 +199,21 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 	}
 	if do[0] == "new" && len(do) == 1 {
 		return meetNew(out, os.Stdin, key, book(computers), computers, guest, 5*time.Second)
+	}
+	if do[0] == "start" && (len(do) == 2 || len(do) == 3) {
+		var only net.HardwareAddr
+		if len(do) == 3 {
+			if only, err = net.ParseMAC(do[2]); err != nil || len(only) != 6 {
+				return fmt.Errorf("%q is no network card, it looks like 00:11:22:33:44:55", do[2])
+			}
+		}
+		ctx, stop := context.WithTimeout(context.Background(), 20*time.Minute)
+		defer stop()
+		if err := startOne(ctx, out, door.Name(door.Public(key)), do[1], only); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "In a minute say: reach new")
+		return nil
 	}
 	cards := file + ".cards"
 	if do[0] == "wake" && len(do) == 2 {

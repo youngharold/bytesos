@@ -105,6 +105,16 @@ func maySheet(d Disk, again bool) string {
 		"The computer starts with BytesOS from then on.", "Type the word erase and press Enter to do it. Esc goes back, and nothing is changed.")
 }
 
+// homeInstalls is for a computer that has no drive from which it could take the system
+func homeInstalls(all []Disk) string {
+	l := []string{}
+	for _, d := range all {
+		l = append(l, d.Name)
+	}
+	return sheet("Home can put it on this computer", "It was started over its network cable, so the drive with BytesOS is at home. There, say:",
+		"    reach new\n    reach -on NAME install DISK out/plug.img", "DISK is "+strings.Join(l, " or ")+".", "Nothing was changed. Press Enter to go on.")
+}
+
 // whatName asks how this computer is called. was: it has a name already
 func whatName(was string) string {
 	none := "Press Enter alone, and its maker and its model stay its name."

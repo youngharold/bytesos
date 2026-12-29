@@ -17,6 +17,7 @@ var onlyOnSticks = []string{carried[len("plug."):], "home.cfg", "wifi.cpio", "ai
 
 const (
 	carried   = "plug.carried"
+	overCable = "plug.net" // home started this computer over the network, there is no drive
 	buildMark = "plug.build="
 )
 

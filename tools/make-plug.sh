@@ -141,6 +141,42 @@ sed -i "s/ESCAPE/$(printf '\033')/" "$w/files/EFI/debian/grub.cfg"
 # A number of its own, so that a computer with two such drives in it knows its own one
 sed -i "s/ PLUGARGS/ plug.build=$(cat "$w/files/plug/kernel" "$w/files/plug/system" | sha256sum | cut -c1-16) PLUGARGS/" "$w/files/EFI/debian/grub.cfg"
 sed -i "s/ PLUGARGS/${PLUG_ARGS:+ $PLUG_ARGS}/" "$w/files/EFI/debian/grub.cfg"
+# For computers that start over their network cable, see home/cable.go. The first program
+# there finds everything by its name alone, wherever it looks for it
+mkdir -p "$w/files/net"
+cp "$pc/usr/lib/grub/x86_64-efi-signed/grubnetx64.efi.signed" "$w/files/net/grub.efi"
+{
+    sed -n '1,/^fi$/{s/ and take this drive out//;p;}' "$w/files/EFI/debian/grub.cfg"
+    echo 'source /home.cfg'
+    echo 'echo "BytesOS comes over the network cable. This can take a minute."'
+    sed -n 's/^ *linux \/plug\/kernel \(.*\) \$carried \$whose \$ai$/linux \/kernel \1 plug.net $whose/p' "$w/files/EFI/debian/grub.cfg"
+    printf 'initrd /system\nboot\necho "It did not come. This computer goes on as always."\nsleep 10\nexit\n'
+} >"$w/files/net/grub.cfg"
+grep -q '^linux /kernel .* plug.build=[0-9a-f]* .*$whose$' "$w/files/net/grub.cfg" || { echo "the start over the network has no kernel line"; exit 1; }
+# An old BIOS keeps only what the router has said, and the router does not know who has the
+# files. So home writes its address into a part of this program that is not used, when it
+# gives it away (withHome in home/cable.go), and the program reads it there in the memory
+# with these simple words: it does not know "if" yet
+cat >"$w/net.cfg" <<'CFG'
+read_byte -v a 0x7c48
+read_byte -v b 0x7c49
+read_byte -v c 0x7c4a
+read_byte -v d 0x7c4b
+set net_default_server=0x$a.0x$b.0x$c.0x$d
+configfile (pxe)/grub.cfg
+echo "Home did not give the rest of BytesOS. This computer goes on as always."
+sleep 10
+exit
+CFG
+grub-mkimage -O i386-pc-pxe -d "$pc/usr/lib/grub/i386-pc" -p '(pxe)' -c "$w/net.cfg" -o "$w/files/net/bios.pxe" \
+    pxe tftp memrw linux normal configfile echo minicmd all_video gfxterm cpuid test true sleep halt reboot
+python3 - "$w/files/net/bios.pxe" <<'PY'
+import sys
+b = bytearray(open(sys.argv[1], "rb").read())
+assert not any(b[0x40:0x50]), "this part of the start program is used"
+b[0x40:0x48] = b"HOME IS "    # and its address behind it, which is 0x7c48 in the memory
+open(sys.argv[1], "wb").write(b)
+PY
 echo "This drive is no disk of a computer." >"$w/files/carried"
 cat >"$w/files/README.txt" <<'TXT'
 BytesOS, the plug
@@ -168,7 +204,7 @@ search --no-floppy --hint $root --fs-uuid --set=root 4279-5465
 configfile /EFI/debian/grub.cfg
 CFG
 grub-mkimage -O i386-pc -d "$pc/usr/lib/grub/i386-pc" -p '(,msdos1)/EFI/debian' -c "$w/early.cfg" -o "$w/core" \
-    biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm cpuid test sleep halt reboot
+    biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm cpuid test true sleep halt reboot
 python3 - "$w" "$pc/usr/lib/grub/i386-pc/boot.img" <<'PY'
 import struct, sys
 w, boot = sys.argv[1:]

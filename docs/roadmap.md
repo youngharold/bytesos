@@ -7,7 +7,7 @@ Our own kernel comes later. Until then a Linux kernel does its work below, and o
 
 | | What you can do then | State |
 | --- | --- | --- |
-| A | Start an old computer from the phone or a stick, look at it from home, install BytesOS on it, start programs and a small AI model there | works with virtual computers, a real one comes next |
+| A | Start an old computer from the phone, from a stick or [over its network cable](plug.md#over-the-network-cable), look at it from home, install BytesOS on it, start programs and a small AI model there | works with virtual computers, a real one comes next |
 | B | Use that computer at its own screen, with mouse, keyboard or finger: the same start screen as on the phone, and "Ask" with the model that runs on it | works with virtual computers, with mouse, keyboard and finger. Without a keyboard there are keys on the screen, and on a tablet the picture can be turned |
 | C | Set it up there: its name, its Wi-Fi, its home. No second computer and no terminal needed | works with virtual computers: [its disk, its Wi-Fi, its home and an AI from the stick](plug.md#at-its-own-screen-without-a-second-computer). Its name and the right time are there too, and a finger is enough for all of it |
 | D | Find the fault of a Windows: plug the phone into one that runs, or start the computer from the phone and [check the one on its disk](plug.md#checking-a-windows-that-does-not-start), [save its files](plug.md#saving-the-files-first), and [repair three things](plug.md#three-repairs) that keep it from starting | tested in parts, [not yet on a real Windows](helper.md) |

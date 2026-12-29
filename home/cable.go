@@ -1,0 +1,511 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+// Most computers can start over their network cable, without a stick and without the
+// phone. Such a computer asks two things into its network: which address is mine, and who
+// has a system for me? The router of the house answers the first one as always. This here
+// answers only the second one, and only to one computer.
+
+// asks is what we want to know about a computer that wants to be started
+type asks struct {
+	id    []byte // its own number of this question
+	card  net.HardwareAddr
+	from  []byte // the relay between us, or nothing
+	at    []byte // the address that it has already
+	kind  uint16 // of its BIOS
+	what  byte
+	mark  []byte // the number of the computer, it wants to hear it again
+	thing string // who made it do that
+}
+
+const (
+	oldBIOS, uefi32           = 0, 6
+	uefi64, uefi64too         = 7, 9 // makers mix these two up
+	wants, offers, asksForOne = 1, 2, 3
+	agrees                    = 5
+	aHeader                   = 240
+	forOld                    = "bytesos.pxe"
+)
+
+var cookie = []byte{99, 130, 83, 99}
+
+// startAsked reads such a question. Everything else in this network is none of our business
+func startAsked(b []byte) *asks {
+	if len(b) < aHeader || b[0] != 1 || b[1] != 1 || b[2] != 6 || !bytes.Equal(b[236:240], cookie) {
+		return nil
+	}
+	q := &asks{id: b[4:8], card: net.HardwareAddr(b[28:34]), at: b[12:16], from: b[24:28], kind: 0xffff}
+	for o := b[aHeader:]; len(o) > 0 && o[0] != 255; {
+		if o[0] == 0 {
+			o = o[1:]
+			continue
+		}
+		if len(o) < 2 || len(o) < 2+int(o[1]) {
+			return nil
+		}
+		v := o[2 : 2+int(o[1])]
+		switch {
+		case o[0] == 53 && len(v) == 1:
+			q.what = v[0]
+		case o[0] == 60:
+			q.thing = string(v)
+		case o[0] == 93 && len(v) >= 2:
+			q.kind = binary.BigEndian.Uint16(v)
+		case o[0] == 97 && len(v) == 17:
+			q.mark = v
+		}
+		o = o[2+len(v):]
+	}
+	if !strings.HasPrefix(q.thing, "PXEClient") || q.kind == 0xffff || q.what != wants && q.what != asksForOne || q.card[0]&1 != 0 {
+		return nil
+	}
+	return q
+}
+
+func (q *asks) can() bool { return q.kind == oldBIOS || q.kind == uefi64 || q.kind == uefi64too }
+
+func (q *asks) file() string {
+	if q.kind == oldBIOS {
+		return forOld
+	}
+	return "shimx64.efi" // signed by Microsoft, so Secure Boot can stay on
+}
+
+// answer says who has a system. It gives no address: that is the router's job
+func (q *asks) answer(us net.IP, what byte) []byte {
+	b := make([]byte, aHeader, 400)
+	b[0], b[1], b[2] = 2, 1, 6
+	copy(b[4:], q.id)
+	if what == offers {
+		b[10] = 0x80 // it has no address yet, so everybody hears this
+	} else {
+		copy(b[12:], q.at)
+	}
+	copy(b[20:], us.To4())
+	copy(b[24:], q.from)
+	copy(b[28:], q.card)
+	copy(b[44:107], us.String())
+	copy(b[108:235], q.file())
+	copy(b[236:], cookie)
+	add := func(n byte, v []byte) { b = append(append(b, n, byte(len(v))), v...) }
+	add(53, []byte{what})
+	add(54, us.To4())
+	add(60, []byte("PXEClient"))
+	if q.mark != nil {
+		add(97, q.mark)
+	}
+	if q.kind == oldBIOS {
+		// Do not look for more, take this file. Newer ones get none of this, and ask again at
+		// the second door: many of them do not understand it, as Pixiecore found out
+		add(43, []byte{6, 1, 8, 255})
+	}
+	b = append(b, 255)
+	return append(b, make([]byte, max(0, 300-len(b)))...) // old ones drop shorter answers
+}
+
+// way is where something came from: the network card here, and our address there
+type way struct {
+	card int
+	us   net.IP
+}
+
+// info is what the kernel tells about the way of a packet, the same on Linux and on a Mac
+type info struct {
+	card     int32
+	src, dst [4]byte
+}
+
+func infoNumber() int {
+	if runtime.GOOS == "darwin" {
+		return 26
+	}
+	return 8
+}
+
+type gate struct{ *net.UDPConn }
+
+const lowDoors = "Allow it to this program once, and again when it is built anew: sudo setcap cap_net_bind_service=+ep out/reach\nThen start it without sudo"
+
+func openGate(n int) (*gate, error) {
+	u, err := net.ListenUDP("udp4", &net.UDPAddr{Port: n}) // a Mac lets everybody have such a low number, but only for all of its addresses at once
+	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return nil, fmt.Errorf("this machine does not let everybody answer at door %d. %s", n, lowDoors)
+		}
+		return nil, fmt.Errorf("door %d of this machine is taken: %w", n, err)
+	}
+	raw, err := u.SyscallConn()
+	if err == nil {
+		err = errors.Join(raw.Control(func(s uintptr) {
+			err = errors.Join(syscall.SetsockoptInt(int(s), syscall.IPPROTO_IP, infoNumber(), 1), syscall.SetsockoptInt(int(s), syscall.SOL_SOCKET, syscall.SO_BROADCAST, 1))
+		}), err)
+	}
+	if err != nil {
+		u.Close()
+		return nil, err
+	}
+	return &gate{u}, nil
+}
+
+func (g *gate) hear(b []byte) (n int, from *net.UDPAddr, w way, err error) {
+	more := make([]byte, 256)
+	n, m, _, from, err := g.ReadMsgUDP(b, more)
+	if err != nil {
+		return
+	}
+	all, _ := syscall.ParseSocketControlMessage(more[:m])
+	for _, c := range all {
+		if c.Header.Level == syscall.IPPROTO_IP && int(c.Header.Type) == infoNumber() && len(c.Data) >= int(unsafe.Sizeof(info{})) {
+			w.card = int(binary.NativeEndian.Uint32(c.Data))
+		}
+	}
+	w.us = homeOn(w.card, from.IP)
+	return
+}
+
+func (g *gate) say(b []byte, to *net.UDPAddr, w way) error {
+	i := info{card: int32(w.card), src: [4]byte(w.us.To4())}
+	more := make([]byte, syscall.CmsgSpace(int(unsafe.Sizeof(i))))
+	h := (*syscall.Cmsghdr)(unsafe.Pointer(&more[0]))
+	h.Level, h.Type = syscall.IPPROTO_IP, int32(infoNumber())
+	h.SetLen(syscall.CmsgLen(int(unsafe.Sizeof(i))))
+	copy(more[syscall.CmsgLen(0):], (*[unsafe.Sizeof(info{})]byte)(unsafe.Pointer(&i))[:])
+	_, _, err := g.WriteMsgUDP(b, more, to)
+	return err
+}
+
+// homeOn is our address on this card, best one in the same network as somebody there
+func homeOn(card int, near net.IP) (us net.IP) {
+	c, err := net.InterfaceByIndex(card)
+	if err != nil || c.Flags&net.FlagBroadcast == 0 {
+		return nil
+	}
+	all, _ := c.Addrs()
+	for _, a := range all {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil {
+			if n.Contains(near) {
+				return n.IP.To4()
+			}
+			if us == nil && (near == nil || near.IsUnspecified()) {
+				us = n.IP.To4()
+			}
+		}
+	}
+	return
+}
+
+// starter gives BytesOS to one computer
+type starter struct {
+	files map[string][]byte
+	only  net.HardwareAddr // or whoever asks first
+	out   io.Writer
+	mu    sync.Mutex
+	begun bool // the one computer has asked
+	told  map[string]bool
+	fed   map[string]bool
+	done  chan bool // it has all it needs
+}
+
+func (s *starter) say(once, text string, a ...any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.told[once] && len(s.told) < 100 { // anybody can make up cards
+		s.told[once] = true
+		fmt.Fprintf(s.out, text+"\n", a...)
+	}
+}
+
+// may says whether this one gets it, and remembers the first one
+func (s *starter) may(q *asks) bool {
+	if !q.can() {
+		s.say(q.card.String(), "%s asks too, but its processor or its BIOS is of a kind that BytesOS cannot start on yet.", q.card)
+		return false
+	}
+	s.mu.Lock()
+	if s.only == nil {
+		s.only = bytes.Clone(q.card)
+	}
+	yes := bytes.Equal(s.only, q.card)
+	s.begun = s.begun || yes
+	s.mu.Unlock()
+	if !yes {
+		s.say(q.card.String(), "%s asks too. It gets no answer.", q.card)
+		return false
+	}
+	s.say(q.card.String(), "%s asks for a system. It gets BytesOS.", q.card)
+	return true
+}
+
+// listen hears until the gate is closed. A network that is gone for a moment is no reason to stop
+func listen(p *gate, do func(b []byte, from *net.UDPAddr, w way)) error {
+	b := make([]byte, 1500)
+	for bad := 0; ; {
+		n, from, w, err := p.hear(b)
+		if errors.Is(err, net.ErrClosed) {
+			return nil
+		} else if err != nil {
+			if bad++; bad == 50 {
+				return err
+			}
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		if bad = 0; w.us != nil { // else it is not in the same network
+			do(b[:n], from, w)
+		}
+	}
+}
+
+func (s *starter) questions(p *gate, second bool) error {
+	return listen(p, func(b []byte, from *net.UDPAddr, w way) {
+		q := startAsked(b)
+		if q == nil || !second && q.what != wants || !s.may(q) {
+			return
+		}
+		var err error
+		if second {
+			err = p.say(q.answer(w.us, agrees), from, w)
+		} else {
+			err = p.say(q.answer(w.us, offers), &net.UDPAddr{IP: net.IPv4bcast, Port: 68}, w)
+		}
+		if err != nil {
+			s.say(err.Error(), "The answer did not go out: %v", err)
+		}
+	})
+}
+
+// hands gives out the files, and nothing but these. This way of doing it is as old as
+// 1981, and every computer knows it.
+func (s *starter) hands(p *gate) error {
+	busy := make(chan bool, 8)
+	return listen(p, func(b []byte, from *net.UDPAddr, w way) {
+		s.mu.Lock()
+		begun := s.begun
+		s.mu.Unlock()
+		name, how := fileAsked(b)
+		if name == "" || !begun { // nobody has a reason to ask
+			return
+		}
+		select {
+		case busy <- true:
+			go func() { defer func() { <-busy }(); s.hand(name, how, from, w.us) }()
+		default:
+		}
+	})
+}
+
+// withHome writes our address into the start program for old BIOSes. Such a BIOS keeps
+// only what the router has said, and the router does not know who has the files. So the
+// program would ask the router for them. tools/make-plug.sh has left room for it, in a
+// part that is not used.
+func withHome(program []byte, us net.IP) []byte {
+	if len(program) < homeAt+4 || string(program[homeAt-len(homeIs):homeAt]) != homeIs {
+		return program
+	}
+	b := bytes.Clone(program)
+	copy(b[homeAt:], us.To4())
+	return b
+}
+
+const homeAt, homeIs = 0x48, "HOME IS "
+
+func fileAsked(b []byte) (string, map[string]int) {
+	if len(b) < 6 || b[0] != 0 || b[1] != 1 {
+		return "", nil
+	}
+	w := strings.Split(string(b[2:]), "\x00")
+	if len(w) < 3 || !strings.EqualFold(w[1], "octet") {
+		return "", nil
+	}
+	name, _, _ := strings.Cut(w[0], "\xff") // some forget to end it
+	how := map[string]int{}
+	for i := 2; i+1 < len(w); i += 2 {
+		if n, err := strconv.Atoi(w[i+1]); err == nil {
+			how[strings.ToLower(w[i])] = n
+		}
+	}
+	return strings.ToLower(path.Base(strings.ReplaceAll(name, `\`, "/"))), how
+}
+
+func (s *starter) hand(name string, how map[string]int, to *net.UDPAddr, us net.IP) {
+	u, err := net.DialUDP("udp4", &net.UDPAddr{IP: us}, to)
+	if err != nil {
+		return
+	}
+	defer u.Close()
+	file, ok := s.files[name]
+	if !ok {
+		u.Write([]byte("\x00\x05\x00\x01there is no such file\x00"))
+		return
+	}
+	if name == forOld {
+		file = withHome(file, us)
+	}
+	size, window, wait := 512, 1, time.Second
+	yes := []byte{0, 6}
+	agree := func(k string, v int) { yes = append(yes, fmt.Sprintf("%s\x00%d\x00", k, v)...) }
+	if n, ok := how["blksize"]; ok && n >= 8 {
+		size = min(n, 1428)
+		agree("blksize", size)
+	}
+	if _, ok := how["tsize"]; ok {
+		agree("tsize", len(file))
+	}
+	if n, ok := how["windowsize"]; ok && n >= 1 {
+		window = min(n, 16)
+		agree("windowsize", window)
+	}
+	if n, ok := how["timeout"]; ok && n >= 1 && n <= 255 {
+		agree("timeout", n)
+	}
+	in := make([]byte, 600)
+	// heard waits for the number of a part that has arrived
+	heard := func(end time.Time) (uint16, bool, error) {
+		for {
+			u.SetReadDeadline(end)
+			n, err := u.Read(in)
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				return 0, false, nil
+			} else if err != nil {
+				return 0, false, err
+			}
+			if n >= 4 && in[1] == 4 {
+				return binary.BigEndian.Uint16(in[2:]), true, nil
+			} else if n >= 2 && in[1] == 5 { // it only wanted to know how big it is
+				return 0, false, io.EOF
+			}
+		}
+	}
+	const tries = 6
+	if len(yes) > 2 {
+		ok := false
+		for i := 0; i < tries && !ok; i++ {
+			u.Write(yes)
+			n, got, err := heard(time.Now().Add(wait))
+			if err != nil {
+				return
+			}
+			ok = got && n == 0
+		}
+		if !ok {
+			return
+		}
+	}
+	parts := len(file)/size + 1 // the last one is shorter, so the other side knows
+	b := make([]byte, 4, 4+size)
+	b[1] = 3
+	// Who has the last part goes on, and does not wait whether we have heard its thanks
+	last := func(done int) bool {
+		if done == parts-1 {
+			s.had(name)
+		}
+		return done == parts-1
+	}
+	for done, tried := 0, 0; done < parts; {
+		for i := done; i < min(done+window, parts); i++ {
+			binary.BigEndian.PutUint16(b[2:], uint16(i+1))
+			if _, err := u.Write(append(b[:4], file[i*size:min((i+1)*size, len(file))]...)); err != nil {
+				last(done)
+				return
+			}
+		}
+		for end := time.Now().Add(wait); ; {
+			n, got, err := heard(end)
+			if err != nil {
+				last(done)
+				return
+			}
+			if !got {
+				if tried++; tried == tries {
+					if last(done) {
+						return
+					}
+					s.say(name+to.IP.String(), "%s has stopped in the middle of %s.", to.IP, name)
+					return
+				}
+				break
+			}
+			if more := int(n - uint16(done)); more >= 1 && more <= min(window, parts-done) {
+				done, tried = done+more, 0
+				break
+			} // an old answer: to send again for each of these would double everything
+		}
+	}
+	s.had(name)
+}
+
+func (s *starter) had(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fed[name] = true; s.fed["kernel"] && s.fed["system"] {
+		select {
+		case s.done <- true:
+		default:
+		}
+	}
+}
+
+// startOne waits for one computer and gives it BytesOS
+func startOne(ctx context.Context, out io.Writer, name string, drive string, only net.HardwareAddr) error {
+	files, err := filesOf(drive)
+	if err != nil {
+		return err
+	}
+	files["home.cfg"] = []byte("set whose=plug.home=" + name + "\n")
+	s := &starter{files: files, only: only, out: out, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1)}
+	var gates []*gate
+	defer func() {
+		for _, p := range gates {
+			p.Close()
+		}
+	}()
+	for _, n := range []int{67, 4011, 69} {
+		p, err := openGate(n)
+		if err != nil {
+			return err
+		}
+		gates = append(gates, p)
+	}
+	ended := make(chan error, len(gates))
+	go func() { ended <- s.questions(gates[0], false) }()
+	go func() { ended <- s.questions(gates[1], true) }()
+	go func() { ended <- s.hands(gates[2]) }()
+	if only == nil {
+		fmt.Fprintln(out, "Put the old computer on the network cable, switch it on, and choose the network in its start menu.\nThe next computer that asks gets BytesOS, and no other one.")
+	} else {
+		fmt.Fprintf(out, "Switch it on, and choose the network in its start menu. Only %s gets BytesOS.\n", only)
+	}
+	select {
+	case <-s.done:
+		fmt.Fprintln(out, "It has everything. BytesOS starts there now, and all its disks stay locked.")
+		time.Sleep(time.Second) // for its last thank you
+		return nil
+	case err := <-ended:
+		return err
+	case <-ctx.Done():
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.begun {
+			return errors.New("a computer has asked, but it did not take everything. What does its screen say?")
+		}
+		return errors.New("no computer has asked. Is it on the cable, is the network switched on in its BIOS, and does no firewall on this machine keep it away?")
+	}
+}

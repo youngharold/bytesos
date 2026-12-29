@@ -82,6 +82,10 @@ func (h *hardware) installHere(f *face, d *doorway) error {
 	if len(fits) == 0 {
 		return errors.New("there is no disk in this computer that BytesOS could go on")
 	}
+	if startedOver(overCable) {
+		f.ask(homeInstalls(fits), patience, nil)
+		return nil
+	}
 	for i, disk := range fits {
 		if isOwn("/dev/" + disk.Name) { // it can only go there again
 			fits[i].Contents = "BytesOS"

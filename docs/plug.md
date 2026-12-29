@@ -104,6 +104,24 @@ out/reach system KERNEL SYSTEM       # start another BytesOS there
 out/reach install sda out/plug.img   # put BytesOS on that disk, after a yes on the phone
 ```
 
+### Over the network cable
+Without the phone, and without a stick. Most computers of the last twenty-five years can take their system from the network. Home gives it to them, and the router needs no change:
+
+```
+sudo setcap cap_net_bind_service=+ep out/reach    # only on Linux, once after each build
+out/reach start out/plug.img
+```
+
+A firewall on the machine at home has to let this through. A Mac asks about it when its firewall is on.
+
+Put the old computer on a network cable, switch it on, open its start menu, often with `F12`, and choose the network. The next computer that asks gets BytesOS, and only that one. Then home stops answering. The rest is as with a stick: `reach new`, and both sides show the same six digits. Its disks are locked, and nothing on them is changed. If you know the number of its network card, `reach start out/plug.img 00:11:22:33:44:55` waits for this one only.
+
+`tools/net-test.sh old|new|secure` does all of it in a pretended house with a router of its own: with an old BIOS, with UEFI, and with Secure Boot switched on. The virtual computers showed their start screen after about half a minute. No real computer has started that way yet. Three things to know:
+
+- **Only in a network that you trust.** A computer that starts from its network takes the first answer it gets, and cannot know who gave it. The six digits tell you afterwards whether you are talking to the right one.
+- **It needs a cable.** Hardly any computer can do this over Wi-Fi.
+- **Some have it switched off.** In the BIOS it is called PXE, network boot or LAN boot.
+
 ### The first try of our own kernel
 The drive also carries the [Bytes Kernel](kernel.md), to find out what a real old computer does with it. Nobody meets it by accident: without a key, BytesOS starts as always, and nothing waits.
 
@@ -447,4 +465,5 @@ Each one is finished when it has run and its result is written down.
 | 6d | [Its own Wi-Fi](#its-own-wi-fi) | a computer without any cable: a wrong password, a restart, a new network that does not work | works with simulated radios |
 | 6e | [A stronger AI with the owner's own key](#a-stronger-ai-with-your-own-key), and the way into the internet that it needs | nothing goes out before a yes, a wrong clock, a restart, and the key is gone after `0` | works with virtual computers and pretended companies |
 | 7 | The same on the first real old computer, then the phone is unplugged | it does its job for a week without help | planned |
+| 8a | Over the network cable, with neither | a computer on a cable | works with virtual computers: old BIOS, UEFI and Secure Boot |
 | 8 | A stick, for people without such a phone | a computer without the phone | works with virtual computers over a network cable: only its own home finds it, and installs after a yes. With simulated radios also without any cable: the stick brings the Wi-Fi along. No real computer has started from it yet |
