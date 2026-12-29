@@ -29,11 +29,12 @@ type pretend struct {
 	Names    bool                        `json:"names"`
 	Web      string                      `json:"web"`
 
-	did  []string // everything that was not only looking
-	slow func()   // called in every run
-	stub bool     // the service does not stop
-	dead string   // this service does not start
-	need []string // services that need the print service
+	did   []string // everything that was not only looking
+	slow  func()   // called in every run
+	stub  bool     // the service does not stop
+	dead  string   // this service does not start
+	hangs bool     // no service starts, and it takes for ever
+	need  []string // services that need the print service
 
 	fails bool // updates cannot be installed
 
@@ -221,8 +222,12 @@ func (p *pretend) stop(_ context.Context, name string) error {
 	return nil
 }
 
-func (p *pretend) start(_ context.Context, name string) error {
+func (p *pretend) start(ctx context.Context, name string) error {
 	defer p.note("start " + name)
+	if p.hangs {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	if p.dead == name {
 		return errors.New("it does not answer")
 	}

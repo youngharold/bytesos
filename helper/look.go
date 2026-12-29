@@ -468,6 +468,31 @@ func failed(all []update, now time.Time) (list []update) {
 	return
 }
 
+// What an update of Windows itself has in its title in every language: the build
+// that it makes, the month together with the name of Windows, or the name of a new
+// version. Drivers, Office, programs of the Store and lists of viruses have none
+// of them.
+var ofWindows = regexp.MustCompile(`\(\d{5}\.\d+\)|\b20\d\d-\d\d\b.*Windows.(1\d|Server)|Windows.1\d.*\b\d\dH[12]\b`)
+
+func (u update) renewsWindows() bool {
+	return u.Result == 2 && ofWindows.MatchString(u.Title) && !strings.Contains(u.Title, ".NET")
+}
+
+const piece, mostPieces = 200, 10
+
+// readBack reads the newest updates, and goes on further back as long as none of
+// them has renewed Windows: a few hundred lists of viruses can stand before it.
+func readBack(total int, read func(from, n int) ([]update, error)) (all []update, err error) {
+	for from := 0; from < min(total, mostPieces*piece); from += piece {
+		some, err := read(from, min(piece, total-from))
+		all = append(all, some...)
+		if err != nil || slices.ContainsFunc(some, update.renewsWindows) {
+			return all, err
+		}
+	}
+	return
+}
+
 func (h *helper) lookUpdates(ctx context.Context) (f finding) {
 	all, err := h.c.history(ctx)
 	if err != nil {
@@ -476,7 +501,7 @@ func (h *helper) lookUpdates(ctx context.Context) (f finding) {
 	}
 	var last time.Time
 	for _, u := range all {
-		if u.Result == 2 && u.When.After(last) && !definitions.MatchString(u.Title) { // new lists of viruses come every day, also to a Windows that is never renewed
+		if u.renewsWindows() && u.When.After(last) {
 			last = u.When
 		}
 	}
@@ -484,9 +509,9 @@ func (h *helper) lookUpdates(ctx context.Context) (f finding) {
 	case last.IsZero():
 		f.say(link.Careful, "There is no update of Windows itself in its list.")
 	case age > 45*24*time.Hour:
-		f.say(link.Careful, "The last update was %s.", ago(last, h.now()))
+		f.say(link.Careful, "The last update of Windows was %s.", ago(last, h.now()))
 	default:
-		f.say(link.Good, "The last update was %s.", ago(last, h.now()))
+		f.say(link.Good, "The last update of Windows was %s.", ago(last, h.now()))
 	}
 	bad := failed(all, h.now())
 	for _, u := range bad {

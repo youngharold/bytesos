@@ -134,7 +134,7 @@ func TestLooks(t *testing.T) {
 		{"space", link.Bad, []string{"Drive C: has 3.0 GB free of 237 GB. That is too little"}, nil},
 		{"disks", link.Bad, []string{"EXAMPLE SSD 256GB, 256 GB SSD: healthy, 9120 hours used, 12 % of its life used", "Windows warns about it", "17 places", "will fail soon"}, nil},
 		{"errors", link.Bad, []string{"cannot be read, 2 times", "without being shut down, 1 time", "photos.exe crashed, 6 times", "oldmail.exe stopped answering", "1 other entry"}, []string{"update"}},
-		{"updates", link.Careful, []string{"20 days ago", "Failed 7 days ago", "KB5099999", "the drive is too full"}, []string{"update", "temp"}},
+		{"updates", link.Careful, []string{"The last update of Windows was 74 days ago", "Failed 7 days ago", "KB5099999", "the drive is too full"}, []string{"update", "temp"}},
 		{"devices", link.Careful, []string{"A phone, camera or music player (VID_1234&PID_ABCF) does not work, code 10", "A Bluetooth device does not work", "Contrôleur Ethernet (VEN_10EC&DEV_8168) has no driver", "Webcam", "switched off"}, []string{"update"}},
 		{"autostart", link.Good, []string{"3 programs start with Windows, 1 more is switched off", "OldTool (old.exe), switched off"}, nil},
 		{"virus", link.Bad, []string{"Defender is on", "21 days old", "PUA:Win32/Example was found 8 days ago and is NOT dealt with"}, []string{"scan"}},
@@ -457,6 +457,22 @@ func TestRescue(t *testing.T) {
 	}
 }
 
+// A service does not come back, and the window is closed: whoever has the lock lets
+// go of it in time
+func TestRescueWaits(t *testing.T) {
+	r := begin(t, "sick.json")
+	r.c.stub, r.c.hangs = true, true
+	r.c.then = func(did string) {
+		if did == "stop Spooler" {
+			r.h.hurry()
+		}
+	}
+	at := time.Now()
+	if d := r.fix(t, "print", nil); d.State != link.Bad || time.Since(at) < 3*time.Second || time.Since(at) > 8*time.Second {
+		t.Error(d, time.Since(at))
+	}
+}
+
 // closed closes the window right after the helper did something
 func (r *try) closed(t *testing.T, name string, with map[string]string, at string, first ...func()) {
 	t.Helper()
@@ -768,7 +784,13 @@ func TestAutostart(t *testing.T) {
 		t.Error(d)
 	}
 	chat := id("Chat")
-	for _, none := range []func(){func() { r.c.WMI["AntiVirusProduct"] = []row{} }, func() { delete(r.c.WMI, "AntiVirusProduct") }} {
+	for _, none := range []func(){func() { r.c.WMI["AntiVirusProduct"] = []row{} },
+		func() {
+			r.c.WMI["AntiVirusProduct"] = []row{{"displayName": "A", "pathToSignedProductExe": `C:\Program Files\A\a.exe`}, {"displayName": "B"}}
+		},
+		func() {
+			r.c.WMI["AntiVirusProduct"] = []row{{"displayName": "B", "pathToSignedProductExe": "scan.exe"}}
+		}, func() { delete(r.c.WMI, "AntiVirusProduct") }} {
 		none()
 		if _, err := r.v.Plan("autostart", map[string]string{"entry": chat, "switch": "off"}); err == nil || !strings.Contains(err.Error(), "protect") {
 			t.Error("switched off without knowing what protects this computer", err)
@@ -792,12 +814,30 @@ func TestNotGood(t *testing.T) {
 		r.c.History[i].When = r.c.Now.AddDate(-1, 0, 0)
 	}
 	r.c.History = append(r.c.History, update{ID: "d", Title: "Sicherheitsinformationsupdate - KB2267602 (Version 1.1)", When: r.c.Now.Add(-time.Hour), Result: 2})
-	if f := r.look(t, "updates"); f.State != link.Careful || !has(f.Lines, "The last update was") {
+	if f := r.look(t, "updates"); f.State != link.Careful || !has(f.Lines, "The last update of Windows was") {
 		t.Error("a year without updates:", f)
 	}
 	r.c.History = r.c.History[len(r.c.History)-1:]
 	if f := r.look(t, "updates"); f.State != link.Careful || !has(f.Lines, "no update of Windows itself") {
 		t.Error(f)
+	}
+	for title, want := range map[string]bool{
+		"2026-12 Security Update (KB5099999) (26200.7462)":                                                        true,
+		"2026-12 Mise à jour cumulative pour Windows 11 (KB5099999)":                                              true,
+		"2026-12 x64 ベース システム用 Windows 11 Version 25H2 の累積更新プログラム (KB5099999)":                                    true,
+		"Security Update (KB5034123) (26100.4747)":                                                                true,
+		"Funktionsupdate für Windows 10, Version 22H2":                                                            true,
+		"2026-12 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 11, version 25H2 (KB5099998)":     false,
+		"Example Driver Update (123.331.1.0)":                                                                     false,
+		"Security Update for Microsoft Office 2016 (KB5002700) 64-Bit Edition":                                    false,
+		"9NBLGGH4R32N-Example.App":                                                                                false,
+		"Windows Malicious Software Removal Tool x64 - v5.130 (KB890830)":                                         false,
+		"Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.421.1.0) - Current": false,
+	} {
+		r.c.History = []update{{ID: "x", Title: title, When: r.c.Now.Add(-time.Hour), Result: 2}}
+		if f := r.look(t, "updates"); (f.State == link.Good) != want {
+			t.Error(title, f)
+		}
 	}
 	if f := r.look(t, "errors"); f.State != link.Good {
 		t.Fatal(f)
@@ -821,6 +861,25 @@ func TestNotGood(t *testing.T) {
 	r.c.Run["wevtutil qe System"], r.c.Run["wevtutil qe Application"] = output{}, output{Code: 5}
 	if f := r.look(t, "errors"); f.State != link.Unknown {
 		t.Error("one of the two logs cannot be read:", f)
+	}
+}
+
+// An update of Windows is found behind hundreds of lists of viruses, and the
+// search for it has an end
+func TestReadBack(t *testing.T) {
+	for _, x := range []struct{ total, at, read int }{{0, -1, 0}, {5, 4, 5}, {150, -1, 150}, {900, 10, 200}, {900, 450, 600}, {450, 449, 450}, {99999, -1, piece * mostPieces}} {
+		all, err := readBack(x.total, func(from, n int) (some []update, err error) {
+			for i := from; i < from+n; i++ {
+				some = append(some, update{ID: fmt.Sprint(i), Title: map[bool]string{true: "Security Update (KB5034123) (26100.4747)"}[i == x.at], Result: 2})
+			}
+			return
+		})
+		if err != nil || len(all) != x.read || x.read > 0 && all[x.read-1].ID != fmt.Sprint(x.read-1) {
+			t.Error(x, len(all), err)
+		}
+	}
+	if all, err := readBack(900, func(from, n int) ([]update, error) { return make([]update, 3), errors.New("x") }); err == nil || len(all) != 3 {
+		t.Error("an error is lost", len(all), err)
 	}
 }
 

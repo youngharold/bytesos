@@ -382,6 +382,13 @@
  },
  "history": [
   {
+   "id": "55555555-eeee",
+   "title": "2026-10 Mise à jour cumulative pour Windows 11 (KB5088888)",
+   "when": "2026-10-14T18:00:00Z",
+   "result": 2,
+   "code": 0
+  },
+  {
    "id": "11111111-aaaa",
    "title": "2026-12 Mise à jour cumulative pour Windows 11 (KB5099999)",
    "when": "2026-12-20T18:00:00Z",

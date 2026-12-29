@@ -4,6 +4,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -99,6 +100,7 @@ type work struct {
 	name, title string
 	plan        *phone.Plan
 	why         string    // there is no plan, or no result
+	never       bool      // after a yes: it was not begun
 	yesAt       time.Time // since when "yes" is on the screen
 	agreed      bool
 	percent     int
@@ -109,6 +111,18 @@ type work struct {
 
 func (w *work) busy() bool {
 	return w != nil && w.why == "" && w.done == nil && (w.plan == nil || w.agreed)
+}
+
+// failed is for a yes that has brought no result
+func (w *work) failed(err error) {
+	w.why, w.never = err.Error(), errors.As(err, new(phone.NotBegun))
+}
+
+func (w *work) noResult() (state, say string) {
+	if w.never {
+		return "not begun", "It was not begun, and nothing was changed: " + w.why + "."
+	}
+	return "not known", "It did not come to an end that I know of: " + w.why + "."
 }
 
 // How the looks and repairs are called here. What they do is said by link.Known.
@@ -428,7 +442,7 @@ func (s *Screen) agree() {
 		later <- func(s *Screen) {
 			c.running--
 			if err != nil {
-				w.why = err.Error()
+				w.failed(err)
 			} else {
 				w.done = &d
 				s.help.again = s.help.again || d.Restart
@@ -964,8 +978,9 @@ func (s *Screen) donePage(c *canvas) {
 	w := l.work
 	home := func(s *Screen) { s.way = []visit{{page: "home"}, {page: "help"}} }
 	if w.done == nil {
-		y := s.head(c, w.title, "not known", grey) + 100
-		s.paper(c, y, []part{{say: "It did not come to an end that I know of: " + w.why + "."}})
+		state, say := w.noResult()
+		y := s.head(c, w.title, state, grey) + 100
+		s.paper(c, y, []part{{say: say}})
 		s.button(c, first, "Back to the list", true, home)
 		return
 	}

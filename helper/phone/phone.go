@@ -130,8 +130,10 @@ func (v *Visit) ask(q link.Ask, step func(int, string), part func(link.Answer)) 
 	// result first, and both can be here at the same moment
 	for a := range v.reply {
 		v.only(a.Found)
-		if a.Done != nil {
-			v.only(a.Done.Check)
+		if d := a.Done; d != nil && d.Check != nil {
+			if v.only(d.Check); v.Action(d.Check.What, false) == nil {
+				d.Check = nil
+			}
 		}
 		switch {
 		case a.N != q.N: // late, from something that was broken off
@@ -250,6 +252,7 @@ func (v *Visit) plan(q link.Ask) (*Plan, error) {
 		v.rec.note(entry{What: "plan", Name: name, Why: err.Error()})
 		return nil, err
 	}
+	a.Plan.Name = name // the phone's own word, also for a list and a script
 	e := entry{What: "plan", Name: name, Lines: a.Plan.Lines}
 	for i, s := range a.Plan.Steps {
 		e.Lines = append(e.Lines, fmt.Sprintf("%d. %s: %s", i+1, stepName(s), strings.Join(s.Lines, " ")))
@@ -303,6 +306,12 @@ func (v *Visit) fits(q link.Ask, p *link.Plan) error {
 	return nil
 }
 
+// NotBegun is the error of a yes after which nothing was changed. After any other
+// one it is not known how the repair ended.
+type NotBegun struct{ Why error }
+
+func (n NotBegun) Error() string { return n.Why.Error() }
+
 // Yes carries the plan out. Call it from the finger of a person on "yes" and
 // from nowhere else, least of all from what a model has written. One plan can be
 // carried out once.
@@ -313,11 +322,14 @@ func (p *Plan) Yes(step func(percent int, line string)) (link.Done, error) {
 	v, parts := p.v, 0
 	if v.rec.note(entry{What: "yes", Name: p.Name}) != nil { // nothing is done that cannot be written down
 		p.work.ended(p, false)
-		return link.Done{}, errors.New("the record of this visit is full or cannot be written, so nothing was begun")
+		return link.Done{}, NotBegun{errors.New("the record of this visit is full or cannot be written")}
 	}
 	a, err := v.ask(link.Ask{Do: "yes", Plan: p.ID}, step, func(a link.Answer) {
 		if parts++; a.Done == nil || parts > len(p.Steps) {
 			return
+		}
+		if a.Done.Name = p.Steps[parts-1].Name; p.Steps[parts-1].Look {
+			a.Done.Name = "look"
 		}
 		if a.Done.Record > 0 { // written down at once: the cable may go before the last step
 			v.keep(*a.Done, p)
@@ -334,7 +346,9 @@ func (p *Plan) Yes(step func(percent int, line string)) (link.Done, error) {
 	p.work.ended(p, err == nil && a.Done.State == link.Good)
 	if err != nil {
 		v.rec.note(entry{What: "done", Name: p.Name, Why: err.Error()})
-		if err == errGone || a.Why == link.NotSent || a.Why == "" { // everything else means that it was not begun
+		if err != errGone && a.Why != link.NotSent && a.Why != "" {
+			err = NotBegun{err}
+		} else {
 			d := link.Done{Name: p.Name, State: link.Bad, Lines: []string{"I do not know how it ended. The computer finishes by itself what it has begun."}}
 			if p.Script != nil {
 				d.Script = p.Script.Text
@@ -347,6 +361,7 @@ func (p *Plan) Yes(step func(percent int, line string)) (link.Done, error) {
 		return link.Done{}, err
 	}
 	d := *a.Done
+	d.Name = p.Name
 	if len(p.Steps) > 0 {
 		v.rec.note(entry{What: "done", Name: p.Name, State: d.State, Lines: d.Lines})
 		return d, nil

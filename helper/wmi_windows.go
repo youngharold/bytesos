@@ -177,30 +177,27 @@ func (windowsComputer) history(ctx context.Context) ([]update, error) {
 		}
 		defer session.release()
 		defer s.release()
-		n := min(number64(s, "GetTotalHistoryCount"), 200)
-		if n <= 0 {
-			return nil, nil
-		}
-		l, err := s.object("QueryHistory", 0, int(n))
-		if err != nil {
-			return nil, err
-		}
-		defer l.release()
-		var all []update
-		for i := range int(number64(l, "Count")) {
-			e, err := l.object("Item", i)
+		return readBack(int(number64(s, "GetTotalHistoryCount")), func(from, n int) (all []update, err error) {
+			l, err := s.object("QueryHistory", from, n)
 			if err != nil {
-				return all, err
+				return nil, err
 			}
-			if number64(e, "Operation") == 1 { // an installation, not a removal
-				when, _ := e.get("Date")
-				d, _ := when.(float64)
-				all = append(all, update{ID: identity(e, "UpdateIdentity"), Title: words(e, "Title"), When: day(d),
-					Result: int(number64(e, "ResultCode")), Code: uint32(number64(e, "HResult"))})
+			defer l.release()
+			for i := range int(number64(l, "Count")) {
+				e, err := l.object("Item", i)
+				if err != nil {
+					return all, err
+				}
+				if number64(e, "Operation") == 1 { // an installation, not a removal
+					when, _ := e.get("Date")
+					d, _ := when.(float64)
+					all = append(all, update{ID: identity(e, "UpdateIdentity"), Title: words(e, "Title"), When: day(d),
+						Result: int(number64(e, "ResultCode")), Code: uint32(number64(e, "HResult"))})
+				}
+				e.release()
 			}
-			e.release()
-		}
-		return all, nil
+			return all, nil
+		})
 	})
 }
 

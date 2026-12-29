@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 // Somebody closes the window, signs out or switches the computer off while a
@@ -36,6 +38,14 @@ func (h *helper) rescue() {
 		}
 	}
 	h.throwAway()
+}
+
+// inTime is ctx, but it ends four seconds after a rescue has begun. It is for what
+// is done under the lock, for which the rescue has to wait.
+func (h *helper) inTime(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	forget := context.AfterFunc(h.last, func() { time.AfterFunc(4*time.Second, cancel) })
+	return ctx, func() { forget(); cancel() }
 }
 
 // keep makes a folder that only administrators can open, for the way back and

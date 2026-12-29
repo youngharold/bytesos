@@ -166,7 +166,9 @@ func (h *helper) whilePrintStops(ctx context.Context, step func(int, string), do
 				if h.last.Err() != nil { // the rescue may find nothing left to do
 					back()
 				}
-				again(ctx)
+				short, done := h.inTime(ctx)
+				defer done()
+				again(short)
 			}
 		})
 		if err != nil {
