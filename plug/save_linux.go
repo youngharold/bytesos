@@ -27,7 +27,7 @@ const (
 
 // busy: half a system on a disk helps nobody, and half a copy neither. As long as it is
 // true, nothing but the plug itself may end this system.
-func (h *hardware) busy() bool { return h.doing() != "" || h.saving.Load() }
+func (h *hardware) busy() bool { return h.doing() != "" || h.saving.Load() || h.mending.Load() }
 
 // saves keeps everybody away who wants to put a system on a disk meanwhile
 func (h *hardware) saves() (done func(), err error) {

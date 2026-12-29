@@ -49,9 +49,15 @@ func startLine(p part) []byte {
 	return slices.Concat(b, utf16z("BytesOS"), way)
 }
 
-// startFirst puts our line into the list in dir and at its top. It writes nothing
-// that is there already: this memory wears out, and it is small.
+// startFirst puts our line into the list in dir and at its top.
 func startFirst(dir string, p part, put func(name string, b []byte) error) (changed bool, err error) {
+	return lineFirst(dir, "BytesOS", startLine(p), put)
+}
+
+// lineFirst puts a line into the list and at its top. With a title, another line that has it
+// may be used again. Without one, only the same line, that somebody may have switched off. It
+// writes nothing that is there already: this memory wears out, and it is small.
+func lineFirst(dir, title string, line []byte, put func(name string, b []byte) error) (changed bool, err error) {
 	read := func(name string) ([]byte, error) {
 		b, err := os.ReadFile(filepath.Join(dir, name+startVars))
 		if err == nil && len(b) < 4 {
@@ -75,7 +81,7 @@ func startFirst(dir string, p part, put func(name string, b []byte) error) (chan
 	if err != nil && !errors.Is(err, os.ErrNotExist) || len(order)%2 != 0 {
 		return false, errors.Join(errors.New("I do not understand the start list"), err)
 	}
-	line, ours := startLine(p), -1
+	ours := -1
 	list, err := os.ReadDir(dir)
 	if err != nil {
 		return false, err
@@ -84,7 +90,7 @@ func startFirst(dir string, p part, put func(name string, b []byte) error) (chan
 	for i := 0; i < len(order); i += 2 {
 		taken[int(binary.LittleEndian.Uint16(order[i:]))] = true
 	}
-	head, others := utf16z("BytesOS"), []int{}
+	head, others := utf16z(title), []int{}
 	for _, f := range list {
 		var n int
 		if name := f.Name(); len(name) != 8+len(startVars) || name[8:] != startVars {
@@ -97,7 +103,7 @@ func startFirst(dir string, p part, put func(name string, b []byte) error) (chan
 		if err != nil || len(b) < 6 {
 			continue
 		}
-		if !bytes.HasPrefix(b[6:], head) {
+		if title != "" && !bytes.HasPrefix(b[6:], head) || title == "" && !bytes.Equal(b[1:], line[1:]) {
 			if b[0]&1 != 0 {
 				others = append(others, n)
 			}

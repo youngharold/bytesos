@@ -11,7 +11,7 @@ if kind != "secure": c.home("wifi-file", "our test network", f"{c.d}/wifi.cpio",
 before = sums(f"{c.d}/sata")
 def lit(p, f=0.02): return sum(1 for i in range(0, len(p[2]), 300) if max(p[2][i:i + 3]) > 90) > len(p[2]) / 300 * f / 10
 
-os.environ["TZ"] = "America/Chicago"
+os.environ["TZ"] = "Etc/GMT+6"
 def clock(says): c.extra = ["-rtc", "base=" + time.strftime("%Y-%m-%dT%H:%M:%S", says)]
 clock(time.gmtime(time.time() + 3 * 3600)); c.on("stick"); r = c.report(); disk = next(d for d in r["disks"] if d["kind"] != "NVMe SSD")
 if looks: p = e.until(nice, "start"); want(nice(p), "the start screen offers it")

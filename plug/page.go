@@ -130,7 +130,7 @@ func remarks(r Report, met bool, code, doing string) (all []remark) {
 		add(true, "A DISK COULD NOT BE LOCKED. Nothing was written to it, but take care.")
 	}
 	if r.Made && doing == "" {
-		add(true, "BytesOS is on the disk %s. Take the stick or the phone off and restart with R.", r.Changed)
+		add(true, "BytesOS is on the disk %s. Take the stick or the phone off and restart with R.", r.Own)
 	}
 	if len(r.Works) > 0 {
 		add(true, "It works for home: %s.", strings.Join(r.Works, ", "))

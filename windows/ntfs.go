@@ -95,6 +95,33 @@ func spareOf(r io.ReaderAt, size int64) raw {
 // does not say so any more
 func HasSpare(r io.ReaderAt, size int64) bool { return spareOf(r, size) != nil }
 
+// First gives the whole first sector back out of the spare one, when the table of files
+// lies where this says. Both are looked at in fixed places, so the first program may ask.
+func First(r io.ReaderAt, size int64) (all []byte, err error) {
+	defer sound(&err)
+	s := spareOf(r, size)
+	if s == nil {
+		return nil, ErrOther
+	}
+	sector, per := int64(s.u16(0x0b)), int64(s[0x0d])
+	if per > 0x80 {
+		per = 1 << (256 - per)
+	}
+	for _, at := range []int64{s.i64(0x30), s.i64(0x38)} { // the table, and the copy of its beginning
+		b := make([]byte, 4096)
+		if at <= 0 || at >= size/(sector*per) {
+			return nil, ErrOther
+		} else if _, err := r.ReadAt(b, at*sector*per); err != nil {
+			return nil, err
+		} else if string(b[:4]) != "FILE" {
+			return nil, ErrOther
+		}
+	}
+	all = make([]byte, sector)
+	_, err = r.ReadAt(all, size-sector)
+	return all, err
+}
+
 func Open(r io.ReaderAt, size int64) (d *Disk, err error) {
 	defer sound(&err)
 	b := make(raw, 512)

@@ -690,10 +690,12 @@ type hardware struct {
 	ahead     atomic.Pointer[time.Duration] // the clock on the wall, see clock.go
 	noted     atomic.Pointer[time.Duration] // and what is written down about it
 	noting    atomic.Bool                   // it is being written down
+	broken    atomic.Pointer[[]string]      // parts without their first sector, see mend.go
 	made      atomic.Pointer[string]        // of the one that was made since this computer started
 	shelved   atomic.Pointer[string]        // of the one whose disk can keep jobs
 	job       sync.Mutex                    // one disk at a time gets BytesOS, and none while its files are being saved
 	saving    atomic.Bool                   // that is what happens now
+	mending   atomic.Bool                   // one sector is being written, see mend_linux.go
 	stickOpen atomic.Pointer[string]        // the USB drive that they go to. It is not locked
 	woken     atomic.Pointer[work]          // the AI that came with the stick in this start
 	stick     sync.Mutex                    // one at a time opens the drive that started this computer

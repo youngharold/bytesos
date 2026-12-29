@@ -34,12 +34,14 @@ var diskHelper = helper{mode: onDisk, room: diskRoom, user: diskUser, group: "di
 type found struct {
 	Report windows.Report
 	None   bool // no Windows there, only a part of a disk that a Windows has made
+	Starts bool // the files are there with which a computer starts Windows
 	Error  string
 }
 
 // places are the parts of the disks of this computer
 type places struct {
 	windows []string // a Windows has made them, and they can be read
+	broken  []string // those of them that have lost their first sector
 	locked  bool     // there are others that it has encrypted
 	dead    []string // these cannot be read, in words
 	other   []string // these hold something that nobody here looks into, in words
@@ -71,7 +73,7 @@ func placesOf(sys, dev string) (all places) {
 				spare := (err != nil || filesystem(head) == "") && windows.HasSpare(f, size)
 				f.Close()
 				if spare {
-					all.windows = append(all.windows, p)
+					all.windows, all.broken = append(all.windows, p), append(all.broken, p)
 					continue
 				}
 			}
@@ -167,23 +169,29 @@ func (h *hardware) alone() bool {
 var errLocked = errors.New("BitLocker has encrypted the Windows on its disk. Only Windows itself can open it, with the password of its owner or the recovery key")
 
 func (h *hardware) lookInside(ctx context.Context, part string) (r windows.Report, none bool, err error) {
+	a, err := h.askInside(ctx, part, "look")
+	return a.Report, a.None, err
+}
+
+// askInside starts a helper for one part of a disk, for one question
+func (h *hardware) askInside(ctx context.Context, part, what string) (r found, err error) {
 	f, err := h.open(ctx, part)
 	if err != nil {
-		return r, false, err
+		return r, err
 	}
 	defer f.Close()
-	c, group, err := diskHelper.ready([]byte("look"))
+	c, group, err := diskHelper.ready([]byte(what))
 	if err != nil {
-		return r, false, err
+		return r, err
 	}
 	defer group.Close()
 	c.ExtraFiles = []*os.File{f}
 	out, err := c.StdoutPipe()
 	if err != nil {
-		return r, false, err
+		return r, err
 	}
 	if err := c.Start(); err != nil {
-		return r, false, err
+		return r, err
 	}
 	h.looks.Add(1)
 	// A dying disk can hold whoever reads from it, even after its end. So nobody here waits for that
@@ -198,13 +206,13 @@ func (h *hardware) lookInside(ctx context.Context, part string) (r windows.Repor
 	}()
 	switch {
 	case ctx.Err() != nil:
-		return r, false, ctx.Err()
+		return r, ctx.Err()
 	case err != nil:
-		return r, false, errors.New("the part that reads it has ended without an answer")
+		return r, errors.New("the part that reads it has ended without an answer")
 	case a.Error != "":
-		return r, false, errors.New(plainText(a.Error))
+		return r, errors.New(plainText(a.Error))
 	}
-	return a.Report, a.None, nil
+	return a, nil
 }
 
 // diskMain is the helper. The disk is its file number 3.
@@ -236,6 +244,13 @@ func diskMain() {
 	if err != nil {
 		end(err)
 	}
+	if first == "starts" {
+		var there []bool
+		if there, err = windows.Starts(f, size, slashes(windowsFile), slashes(windowsBook)); err == nil {
+			a.Starts = there[0] && there[1]
+		}
+		end(err)
+	}
 	d, err := windows.Open(windows.Weak(f, func() {}), size)
 	if err != nil {
 		end(err)
@@ -262,6 +277,8 @@ func (h *hardware) inside(ctx context.Context) (all [][2]string, err error) {
 		return nil, slow
 	}
 	var bad error
+	var broken []string // what has lost its first sector, and can be read with the spare one
+	defer func() { h.broken.Store(&broken) }()
 	for _, p := range at.dead {
 		note("%s: it cannot be read", p)
 		bad = errors.New("its first bytes cannot be read, so the disk may be dying")
@@ -278,7 +295,12 @@ func (h *hardware) inside(ctx context.Context) (all [][2]string, err error) {
 			if bad = err; errors.Is(err, context.DeadlineExceeded) {
 				bad = slow
 			}
-		} else if !none {
+			continue
+		}
+		if slices.Contains(at.broken, part) && h.mendable(ctx, part) {
+			broken = append(broken, part)
+		}
+		if !none {
 			now := time.Now()
 			if b := born(); now.Before(b) { // the battery of its clock is empty
 				now = b
@@ -322,24 +344,36 @@ func wordsOf(all [][2]string) string {
 // checkHere shows it to somebody at the screen
 func (h *hardware) checkHere(f *face) error {
 	var all [][2]string
+	var forgotten []lost
+	h.broken.Store(new([]string))
 	_, err := waiting(f, "its disk", "I read what its Windows has written down. Nothing on the disk is changed.", func(ctx context.Context) (string, error) {
 		var err error
 		all, err = h.inside(ctx)
+		if err == nil || errors.Is(err, errLocked) { // the part with the start files is never encrypted
+			ctx, stop := context.WithTimeout(ctx, 20*time.Second)
+			defer stop()
+			forgotten = h.unlisted(ctx)
+		}
 		return "", err
 	})
 	if errors.Is(err, context.Canceled) {
 		return nil
-	} else if err != nil {
+	}
+	broken := *h.broken.Load()
+	if err != nil && len(broken)+len(forgotten) == 0 { // then nobody knows whether there is a Windows
 		return err
+	} else if err != nil {
+		f.ask(sheet("What I could not read", plainText(err.Error())+".", "Press Enter to go on."), patience, nil)
 	}
 	for i, r := range all {
 		pages := leaves(strings.ReplaceAll(r[1], "\n", "\n\n"))
 		for k, p := range pages {
 			last := i == len(all)-1 && k == len(pages)-1
-			if f.ask(checked(r[0], p, k+1, len(pages), last, h.far.now().name()), patience, nil) == escape {
+			if f.ask(checked(r[0], p, k+1, len(pages), last && len(broken)+len(forgotten) == 0, h.far.now().name()), patience, nil) == escape {
 				return nil
 			}
 		}
 	}
-	return nil
+	h.mendHere(f, broken)
+	return h.relistHere(f, forgotten)
 }

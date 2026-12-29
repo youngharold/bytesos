@@ -135,7 +135,33 @@ Home can ask for the same: `out/reach windows`. The small AI on the computer kno
 - **Whatever lies on the disk is a stranger.** So the first program does not read it. A helper does, that belongs to nobody, sees no files, no network and no other program, gets this one part of the disk, and has limits for memory and time. If a damaged disk makes it fall over, the computer goes on.
 - **Damage does not stop it.** What can still be read is told, and what cannot is named. A disk that hardly answers is given up after two minutes, with the advice to save the files first.
 - **Nothing about people.** It opens no documents and no folder of a user, and reads neither names nor passwords. The names of the programs that start for everybody are in the text, so read them before you send it.
-- **What it cannot do:** look into a disk that BitLocker has encrypted (it says so), read the logs of Windows XP, see what only one user has chosen to start, or see changes that Windows had not yet written to the registry itself when it stopped. It repairs nothing yet.
+- **What it cannot do:** look into a disk that BitLocker has encrypted (it says so), read the logs of Windows XP, see what only one user has chosen to start, or see changes that Windows had not yet written to the registry itself when it stopped. It can repair [two things](#two-repairs) so far.
+
+### Two repairs
+Both come after the pages of the check, and only when they are needed. Each says first what it would write and where, and does it when somebody at the computer types the word `repair`. Nobody can do it from afar.
+
+**The first sector is gone.** A disk says "You need to format the disk before you can use it", or Windows does not start any more, and all the files are still there. Often only the very first sector of that part of the disk is gone. Windows cannot open it without that one, but keeps a copy at the very end.
+
+BytesOS can put it back:
+
+- **One sector is written,** 512 bytes on most disks, and nothing else. No file and no other setting is touched.
+- **Only when it is sure.** Parts of a disk get another use, and the copy of an old Windows may survive that for years. So what lies behind the first sector must be the start code of Windows or nothing at all, and no other system may have its mark there. The copy must fit this part of the disk exactly, and the table of all files and the copy of its beginning must lie where it says. When the table of the whole disk is gone as well, it does nothing.
+- **It reads it again,** past every memory in between. When the disk has not kept it, what was there before goes back.
+- **Not on a dying disk.** When the disk itself warns that it will fail soon, it only says so: save the files, and put in another one.
+- **What was there before is in the log,** so it can be taken back by hand: `out/reach log`. The log lives only until this computer restarts.
+
+`tools/setup-test.sh old repair` does it on a virtual computer and then compares every byte of the disk with the one before the damage. `dying repair` has a disk that cannot keep the sector.
+
+**The computer has forgotten its Windows.** After an empty battery or a new BIOS it can say that there is nothing to start, and Windows is still there with all that it needs. Newer computers (UEFI) keep a list of what they can start, and Windows is not in it then. BytesOS looks whether its start files are on a disk, and puts its line back at the top:
+
+- **Nothing is written on a disk.** The list is in the computer itself.
+- **Only when the list leads to no disk inside.** With one line for any of them the computer can start, and an old disk may still have a Windows that nobody wants back.
+- **What stands there already stays,** below it. A line for this Windows that was switched off is used again.
+- **The first program does not read those files.** It reads the table of the disk, and the helper that belongs to nobody looks for the names.
+
+`tools/setup-test.sh new list` does it on a virtual computer, which then starts the file of Windows by itself.
+
+**No real Windows has been repaired yet.** Next come asking Windows to check its own disk at the next start, and start files that are gone.
 
 ### Saving the files first
 When a disk is dying, or before you erase one, get what people have on it. There are two ways, and both need no Windows that starts.
