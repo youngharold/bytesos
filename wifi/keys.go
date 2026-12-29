@@ -213,15 +213,12 @@ func (x *exchange) on(from [6]byte, b []byte) (up bool, err error) {
 	}
 	if info&infoPair != 0 && info&infoMIC == 0 {
 		// Message 1. Anybody can forge it, so it changes nothing but our own random
-		// number, and that only once in an exchange
+		// number, and that only once in an exchange. There is a limit, but one that is
+		// hard to use up, or the genuine message would get no answer
 		if s := x.now().Unix(); s != x.second {
 			x.second, x.answers = s, 0
 		}
-		most := 10
-		if x.ptk != nil {
-			most = 2
-		}
-		if x.answers++; x.answers > most {
+		if x.answers++; x.answers > 200 {
 			return
 		}
 		if x.snonce == nil {

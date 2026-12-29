@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"reflect"
-	"strings"
 )
 
 // Installing puts the same bytes on a disk from which the plug starts a
@@ -49,51 +47,11 @@ type Own struct {
 	Use    int `json:"use,omitempty"`
 	Fine   int `json:"fine,omitempty"`
 	Starts int `json:"starts,omitempty"`
-	// The network that home has given it, see wifi.go
-	Wifi    string `json:"wifi,omitempty"`
-	WifiKey string `json:"wifi_key,omitempty"`
-
-	more string // what else is written there
 }
 
-// The first system on a disk is never changed, but it writes these lines at every
-// start. It may be older than the one that runs. So it keeps what it does not know.
-type ownLines Own
-
-func (o Own) MarshalJSON() ([]byte, error) {
-	b, err := json.Marshal(ownLines(o))
-	if err != nil || o.more == "" {
-		return b, err
-	}
-	all := map[string]json.RawMessage{}
-	if err := errors.Join(json.Unmarshal([]byte(o.more), &all), json.Unmarshal(b, &all)); err != nil {
-		return nil, err
-	}
-	return json.Marshal(all)
-}
-
-func (o *Own) UnmarshalJSON(b []byte) error {
-	var l ownLines
-	all := map[string]json.RawMessage{}
-	if err := errors.Join(json.Unmarshal(b, &l), json.Unmarshal(b, &all)); err != nil {
-		return err
-	}
-	for f, t := 0, reflect.TypeFor[ownLines](); f < t.NumField(); f++ {
-		name, _, _ := strings.Cut(t.Field(f).Tag.Get("json"), ",")
-		delete(all, name)
-	}
-	if len(all) > 0 {
-		more, err := json.Marshal(all) // the names in order, so the same lines are the same text
-		if err != nil {
-			return err
-		}
-		l.more = string(more)
-	}
-	*o = Own(l)
-	return nil
-}
-
-func install(d disk, size int64, image io.ReaderAt, length int64, own Own) error {
+// install writes our system on a disk and makes it start from there. also writes
+// down what else it should keep, before it starts from this disk.
+func install(d disk, size int64, image io.ReaderAt, length int64, own Own, also ...func(d disk, keep int64) error) error {
 	first := make([]byte, sector)
 	if _, err := image.ReadAt(first, 0); err != nil {
 		return err
@@ -106,12 +64,19 @@ func install(d disk, size int64, image io.ReaderAt, length int64, own Own) error
 		return errors.New("the disk is too small")
 	}
 	clearAt := func(at, n int64) error { _, err := d.WriteAt(make([]byte, n), at); return err }
+	before, was := keepsAt(d) // an earlier installation may have kept its things elsewhere
 	// The old table has a copy at the end of the disk
 	for _, step := range []func() error{
 		func() error { return clearAt(0, sector) },
 		d.Sync, // from here on it does not start any more, so the rest may go
 		func() error { return clearAt(sector, 33*sector) },
 		func() error { return clearAt(size-33*sector, 33*sector) },
+		func() error {
+			if was != nil || before+recordRoom > size {
+				return nil
+			}
+			return clearAt(before, recordRoom)
+		},
 	} {
 		if err := step(); err != nil {
 			return err
@@ -145,6 +110,11 @@ func install(d disk, size int64, image io.ReaderAt, length int64, own Own) error
 	}
 	for range 2 { // into both places
 		if err := putOwn(d, keep, own); err != nil {
+			return err
+		}
+	}
+	for _, do := range also {
+		if err := do(d, keep); err != nil {
 			return err
 		}
 	}
@@ -251,6 +221,14 @@ func getOwn(d io.ReaderAt, at int64) (own Own, err error) {
 		err = errors.New("nothing is kept there")
 	}
 	return own, err
+}
+
+// forget leaves nothing of it on the disk, also not what it said before
+func (r record) forget(d disk) error {
+	if _, err := d.WriteAt(make([]byte, 2*r.room), r.at); err != nil {
+		return err
+	}
+	return d.Sync()
 }
 
 func (r record) put(d disk, v any) error {

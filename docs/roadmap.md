@@ -2,10 +2,24 @@
 
 Each step is finished when it has run on real hardware and its results are written down.
 
+## First: a system you can use
+Our own kernel comes later. Until then a Linux kernel does its work below, and only the kernel: there is no distribution around it. Everything above it is ours, on the phone as well as on a computer. This is the order:
+
+| | What you can do then | State |
+| --- | --- | --- |
+| A | Start an old computer from the phone or a stick, look at it from home, install BytesOS on it, start programs and a small AI model there | works with virtual computers, a real one comes next |
+| B | Use that computer at its own screen, with mouse, keyboard or finger: the same start screen as on the phone, and "Ask" with the model that runs on it | next |
+| C | Set it up there: its name, its Wi-Fi, its home. No second computer and no terminal needed | after B |
+| D | Plug the phone into a running Windows and let it look for the fault | tested in parts, [not yet on a real Windows](helper.md) |
+| E | Speak to the phone instead of typing | understands speech from a file, its microphones are next |
+| F | Lights and switches, and a stronger model with your own key when the small one is stuck | planned |
+
+The table below has all steps, also those far away.
+
 | | Step | State |
 | --- | --- | --- |
 | 1 | A phone that starts by itself, does a job and comes back after every crash | works on one phone, in [Second Shift](https://github.com/youngharold/second-shift) |
-| K | **[The Bytes Kernel](kernel.md)**, our own from the first instruction. It has [its own roadmap](kernel-roadmap.md), and in the end it carries all the others | starts and draws on one phone. On virtual computers it runs checked programs, and one of them drives a network card |
+| K | **[The Bytes Kernel](kernel.md)**, our own from the first instruction. It has [its own roadmap](kernel-roadmap.md), and in the end it carries all the others. **Paused for now:** the steps below come first, on a Linux kernel with our own system on top, so that you can use them soon | starts and draws on one phone. On virtual computers it runs checked programs, and one of them drives a network card |
 | 2 | Touch and a landscape [start screen](../start/README.md) on that phone, which turns with it | runs, from the phone's own storage |
 | 3 | Widgets: the watcher, a server, the clock | watcher and clock work, a server's disks and heat are next |
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | planned |

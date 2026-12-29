@@ -80,11 +80,11 @@ func startFirst(dir string, p part, put func(name string, b []byte) error) (chan
 	if err != nil {
 		return false, err
 	}
-	taken := map[int]bool{}
+	taken, same := map[int]bool{}, false
 	for i := 0; i < len(order); i += 2 {
 		taken[int(binary.LittleEndian.Uint16(order[i:]))] = true
 	}
-	head := append([]byte{}, utf16z("BytesOS")...)
+	head, others := utf16z("BytesOS"), []int{}
 	for _, f := range list {
 		var n int
 		if name := f.Name(); len(name) != 8+len(startVars) || name[8:] != startVars {
@@ -94,13 +94,23 @@ func startFirst(dir string, p part, put func(name string, b []byte) error) (chan
 		}
 		taken[n] = true
 		b, err := read(f.Name()[:8])
-		if err != nil || len(b) < 6 || !bytes.HasPrefix(b[6:], head) {
+		if err != nil || len(b) < 6 {
 			continue
 		}
-		if same := bytes.Equal(b, line); same || ours < 0 { // one of an earlier installation can be used again
-			if ours = n; same {
-				break
+		if !bytes.HasPrefix(b[6:], head) {
+			if b[0]&1 != 0 {
+				others = append(others, n)
 			}
+			continue
+		}
+		if ours < 0 || !same && bytes.Equal(b, line) { // one of an earlier installation can be used again
+			ours, same = n, bytes.Equal(b, line)
+		}
+	}
+	if len(order) == 0 { // this BIOS has lines but no order yet. With ours alone the others would be gone
+		slices.Sort(others)
+		for _, n := range others {
+			order = binary.LittleEndian.AppendUint16(order, uint16(n))
 		}
 	}
 	for n := 0; ours < 0 && n < 0x10000; n++ {
@@ -124,7 +134,7 @@ func startFirst(dir string, p part, put func(name string, b []byte) error) (chan
 			next = append(next, order[i:i+2]...)
 		}
 	}
-	if !bytes.Equal(next, order) {
+	if now, _ := read("BootOrder"); !bytes.Equal(next, now) {
 		if err := write("BootOrder", next); err != nil {
 			return true, err
 		}

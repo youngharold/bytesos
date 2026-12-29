@@ -49,20 +49,34 @@ var airAsks = []int{
 	syscall.SYS_RT_SIGACTION, syscall.SYS_RT_SIGPROCMASK, syscall.SYS_RT_SIGRETURN, syscall.SYS_SIGALTSTACK, syscall.SYS_SCHED_YIELD, syscall.SYS_NANOSLEEP,
 	syscall.SYS_GETPID, syscall.SYS_GETTID, syscall.SYS_TGKILL, syscall.SYS_FUTEX, syscall.SYS_SCHED_GETAFFINITY, syscall.SYS_CLOCK_GETTIME, syscall.SYS_CLOCK_NANOSLEEP,
 	syscall.SYS_EXIT, syscall.SYS_EXIT_GROUP, syscall.SYS_EPOLL_CREATE1, syscall.SYS_EPOLL_CTL, syscall.SYS_EPOLL_PWAIT, syscall.SYS_EVENTFD2, syscall.SYS_PIPE2, syscall.SYS_FCNTL,
-	syscall.SYS_IOCTL, syscall.SYS_BIND, syscall.SYS_SENDTO, syscall.SYS_RECVFROM, syscall.SYS_SETSOCKOPT, syscall.SYS_GETSOCKOPT, syscall.SYS_GETSOCKNAME,
+	syscall.SYS_BIND, syscall.SYS_SENDTO, syscall.SYS_RECVFROM, syscall.SYS_SETSOCKOPT, syscall.SYS_GETSOCKOPT, syscall.SYS_GETSOCKNAME,
 	318, // getrandom
 }
 
 // filter makes the list for a program of home into what the kernel wants to have.
-func filter() []syscall.SockFilter { return filterOf(asks, []uint32{syscall.AF_UNIX}) }
+func filter() []syscall.SockFilter { return filterOf(asks, []kind{{of: syscall.AF_UNIX}}, nil) }
 
-// filterOf does that for any list, and says for which kinds of sockets.
-func filterOf(asks []int, sockets []uint32) (f []syscall.SockFilter) {
+// kind is one of sockets, and which protocols it may speak. None says all.
+type kind struct {
+	of    uint32
+	speak []uint32
+}
+
+// What the station may ask of a network card: is it on, and switch it. The same
+// call could also write into the memory of the card that says what it is.
+var airOrders = []uint32{syscall.SIOCGIFFLAGS, syscall.SIOCSIFFLAGS}
+
+var airSockets = []kind{{syscall.AF_NETLINK, []uint32{syscall.NETLINK_ROUTE, syscall.NETLINK_GENERIC}}, {of: syscall.AF_PACKET}, {of: syscall.AF_INET}}
+
+// filterOf does that for any list, and says for which kinds of sockets, and for
+// which orders to a device if not every one is allowed.
+func filterOf(asks []int, sockets []kind, orders []uint32) (f []syscall.SockFilter) {
 	const (
 		load, equal, set, give = 0x20, 0x15, 0x45, 0x06 // load a word, compare, any of these bits, answer
 		yes, kill              = 0x7fff0000, 0x80000000
 		no, unknown            = 0x00050000 | uint32(syscall.EPERM), 0x00050000 | uint32(syscall.ENOSYS)
-		number, arch, first    = 0, 4, 16
+		number, arch           = 0, 4
+		first, second, third   = 16, 24, 32
 		x86                    = 0xc000003e
 	)
 	add := func(code uint16, t, f2 uint8, k uint32) {
@@ -78,10 +92,31 @@ func filterOf(asks []int, sockets []uint32) (f []syscall.SockFilter) {
 	}
 	// Sockets of these kinds only
 	for _, n := range []int{syscall.SYS_SOCKET, syscall.SYS_SOCKETPAIR} {
-		add(equal, 0, uint8(2+2*len(sockets)), uint32(n))
+		start := len(f)
+		add(equal, 0, 0, uint32(n))
 		add(load, 0, 0, first)
-		for _, kind := range sockets {
-			add(equal, 0, 1, kind)
+		for _, k := range sockets {
+			if k.speak == nil {
+				add(equal, 0, 1, k.of)
+				add(give, 0, 0, yes)
+				continue
+			}
+			add(equal, 0, uint8(2+2*len(k.speak)), k.of)
+			add(load, 0, 0, third)
+			for _, p := range k.speak {
+				add(equal, 0, 1, p)
+				add(give, 0, 0, yes)
+			}
+			add(give, 0, 0, no)
+		}
+		add(give, 0, 0, no)
+		f[start].Jf = uint8(len(f) - start - 1)
+	}
+	if orders != nil {
+		add(equal, 0, uint8(2+2*len(orders)), syscall.SYS_IOCTL)
+		add(load, 0, 0, second)
+		for _, o := range orders {
+			add(equal, 0, 1, o)
 			add(give, 0, 0, yes)
 		}
 		add(give, 0, 0, no)

@@ -139,10 +139,27 @@ func main() {
 	if err := air.bring("/wifi.next"); err != nil {
 		note("the Wi-Fi of the stick: %v", err)
 	}
-	d.air, d.join = air, func(n network, proved bool) (bool, error) { return h.join(air, n, proved, true) }
 	go air.run(h.load, h.again)
 	var lasting atomic.Pointer[doorway]
 	guest := guestOf(text("/proc/cmdline"))
+	air.near = func(card string) bool {
+		return slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Name == card && c.Kind == "plug" })
+	}
+	// The key of a Wi-Fi goes only to an installation of the same home. The phone
+	// says whom it has let in. With a stick there is one home, and it is here itself
+	d.air, d.join = air, func(n network, proved bool, home string) (bool, error) {
+		if guest != nil {
+			home = door.Name(guest)
+		} else if home == "" { // nobody in between: it is home itself that has been let in
+			home = d.whom()
+		}
+		others := false
+		trial, err := h.join(air, n, proved, func(o Own) bool { others = o.Home != home; return !others })
+		if others && err != nil {
+			err = errors.New("the BytesOS on its disk obeys another home. Install yours first")
+		}
+		return trial, err
+	}
 	// Whoever starts a computer with the phone or a stick is alone with it: the home
 	// that it had until now stays outside until the next start, also when the cable
 	// is loose for a moment. A system that this home has sent itself lets it in. An
@@ -220,7 +237,13 @@ func main() {
 			lasting.Store(nil)
 			note("%v", two)
 		}
-		air.load(own)
+		if r.Own != "" && !air.knows(own) { // a disk that cannot be read for a moment changes nothing
+			if n, err := airOf(r.Own, own); err != nil {
+				note("the Wi-Fi on %s: %v", r.Own, err)
+			} else {
+				air.load(own, n)
+			}
+		}
 		if o := h.did.Load(); o != nil {
 			r.Changed = *o
 		}
@@ -265,7 +288,7 @@ func main() {
 					}
 				}
 				l.work = shop
-				l.air, l.join = air, func(n network, proved bool) (bool, error) { return h.join(air, n, proved, false) }
+				l.air, l.join = air, func(n network, proved bool, _ string) (bool, error) { return h.join(air, n, proved, h.belongs) }
 				l.seen = func() { // home was here
 					select {
 					case reached <- true:
@@ -558,13 +581,13 @@ func newHardware() *hardware {
 func (h *hardware) listen(s int) {
 	b := make([]byte, 64<<10)
 	for {
-		n, _, err := syscall.Recvfrom(s, b, 0)
+		n, from, err := syscall.Recvfrom(s, b, 0)
 		if err == syscall.ENOBUFS { // too much at once: look at everything again
 			h.lock()
 			h.scan()
 			continue
 		}
-		if err != nil {
+		if k, ok := from.(*syscall.SockaddrNetlink); err != nil || !ok || k.Pid != 0 { // only the kernel knows about hardware
 			continue
 		}
 		e := map[string]string{}

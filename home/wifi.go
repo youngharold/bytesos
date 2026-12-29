@@ -25,6 +25,9 @@ func networkOf(name, password string) ([]byte, error) {
 	return json.Marshal(map[string]string{"name": name, "key": hex.EncodeToString(k)})
 }
 
+// isIn says whether this answer means that the network has been joined for good
+func isIn(s string) bool { return strings.HasPrefix(s, "joined\n") }
+
 // joinWifi gives a computer the key of a network and waits until it is there.
 // The password stays here, the computer gets only what is made from it.
 func joinWifi(ask asker, name, password string, out, say io.Writer, wait, step time.Duration) error {
@@ -55,7 +58,7 @@ func joinWifi(ask asker, name, password string, out, say io.Writer, wait, step t
 		if strings.Contains(why, "went back") {
 			return errors.New(why)
 		}
-		if state == "joined" {
+		if isIn(s.String()) {
 			fmt.Fprintln(out, strings.TrimSpace(state+"\n"+why))
 			return nil
 		}

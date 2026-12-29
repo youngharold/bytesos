@@ -6,12 +6,13 @@ import (
 )
 
 // what the kernel would answer
-func judge(f []syscall.SockFilter, arch, n, first uint32) uint32 {
+func judge(f []syscall.SockFilter, arch, n uint32, with ...uint32) uint32 {
+	with = append(with, 0, 0, 0)
 	var a uint32
 	for i := 0; i < len(f); i++ {
 		switch s := f[i]; s.Code {
 		case 0x20:
-			a = map[uint32]uint32{0: n, 4: arch, 16: first}[s.K]
+			a = map[uint32]uint32{0: n, 4: arch, 16: with[0], 24: with[1], 32: with[2]}[s.K]
 		case 0x15:
 			if a == s.K {
 				i += int(s.Jt)
@@ -80,7 +81,7 @@ func TestFilter(t *testing.T) {
 }
 
 func TestFilterOfTheStation(t *testing.T) {
-	f := filterOf(airAsks, []uint32{syscall.AF_NETLINK, syscall.AF_PACKET, syscall.AF_INET})
+	f := filterOf(airAsks, airSockets, airOrders)
 	const x86, yes, no = 0xc000003e, 0x7fff0000, 0x50001
 	for _, kind := range []uint32{syscall.AF_NETLINK, syscall.AF_PACKET, syscall.AF_INET} {
 		if judge(f, x86, syscall.SYS_SOCKET, kind) != yes {
@@ -96,6 +97,19 @@ func TestFilterOfTheStation(t *testing.T) {
 		if judge(f, x86, n, 0) != no {
 			t.Error("call", n, "is open")
 		}
+	}
+	for p := range uint32(32) { // 9 is the audit, 15 speaks of new hardware
+		if got := judge(f, x86, syscall.SYS_SOCKET, syscall.AF_NETLINK, syscall.SOCK_RAW, p); (got == yes) != (p == 0 || p == 16) {
+			t.Error("netlink", p, got)
+		}
+	}
+	for o := uint32(0x8900); o < 0x8a00; o++ { // 0x8946 writes into the memory of a card
+		if got := judge(f, x86, syscall.SYS_IOCTL, 3, o); (got == yes) != (o == 0x8913 || o == 0x8914) {
+			t.Errorf("order %#x: %x", o, got)
+		}
+	}
+	if judge(filter(), x86, syscall.SYS_IOCTL, 3, 0x5401) != yes {
+		t.Error("a program of home has a world of its own and may ask its devices")
 	}
 	if judge(f, x86, syscall.SYS_CLONE, syscall.CLONE_NEWUSER) != no || judge(f, x86, syscall.SYS_CLONE, syscall.CLONE_THREAD) != yes {
 		t.Error("clone")

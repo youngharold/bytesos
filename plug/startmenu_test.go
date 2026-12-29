@@ -93,3 +93,27 @@ func TestStartFirst(t *testing.T) {
 		t.Fatal("letters")
 	}
 }
+
+// A BIOS that has lines but no order yet starts them as it likes. With ours alone in
+// the order the others would be gone.
+func TestStartFirstWithoutOrder(t *testing.T) {
+	dir := t.TempDir()
+	set := func(name, b string) {
+		x, _ := hex.DecodeString("07000000" + b)
+		if err := os.WriteFile(filepath.Join(dir, name+startVars), x, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("Boot0005", "01000000"+"0400"+"57000000"+"7fff0400")
+	set("Boot0001", "01000000"+"0400"+"58000000"+"7fff0400")
+	set("Boot0002", "00000000"+"0400"+"59000000"+"7fff0400") // switched off
+	put := func(name string, b []byte) error { return os.WriteFile(filepath.Join(dir, name), b, 0o600) }
+	for i, want := range []bool{true, false} {
+		if changed, err := startFirst(dir, part{0xef, 2048, 0x17000}, put); err != nil || changed != want {
+			t.Fatal(i, changed, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, "BootOrder"+startVars)); hex.EncodeToString(b[4:]) != "000001000500" {
+			t.Fatal(hex.EncodeToString(b))
+		}
+	}
+}

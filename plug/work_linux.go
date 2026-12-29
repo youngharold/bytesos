@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -44,17 +45,27 @@ func newWorkshop(seen func()) (*workshop, error) {
 	if err := os.MkdirAll(filepath.Join(s.dir, "parts"), 0o755); err != nil {
 		return nil, err
 	}
-	if err := syscall.Mount("cgroup2", groups, "cgroup2", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, ""); err != nil && err != syscall.EBUSY {
+	if err := errors.Join(limits(), share(groups+"/work")); err != nil {
 		return nil, fmt.Errorf("no limits for programs: %w", err)
-	}
-	for _, d := range []string{groups, groups + "/work"} {
-		os.Mkdir(d, 0o755)
-		if err := os.WriteFile(d+"/cgroup.subtree_control", []byte("+memory +cpu +pids"), 0); err != nil {
-			return nil, fmt.Errorf("no limits for programs: %w", err)
-		}
 	}
 	os.WriteFile(groups+"/work/cpu.weight", []byte("20"), 0) // all of them together count less than this system
 	return s, nil
+}
+
+// limits asks the kernel once to count what groups of processes use
+var limits = sync.OnceValue(func() error {
+	if err := syscall.Mount("cgroup2", groups, "cgroup2", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, ""); err != nil && err != syscall.EBUSY {
+		return err
+	}
+	return share(groups)
+})
+
+// share lets the groups in this one have limits of their own
+func share(group string) error {
+	if err := os.Mkdir(group, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return os.WriteFile(group+"/cgroup.subtree_control", []byte("+memory +cpu +pids"), 0)
 }
 
 func field(file, name string) int {

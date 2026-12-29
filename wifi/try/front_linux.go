@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -20,8 +21,9 @@ import (
 )
 
 // A whole BytesOS in a virtual computer needs somebody to talk to in the air. front
-// runs before its first program: it makes two simulated radios and gives one of
-// them to a pretended router in a network world of its own. Behind that router is a
+// runs before its first program: it makes three simulated radios and gives two of
+// them to a pretended router in a network world of its own, which so has two Wi-Fis
+// with one password. Behind that router is a
 // second network card, which is the home's network. Then BytesOS starts as always.
 // See tools/wifi-home-test.py.
 
@@ -36,28 +38,30 @@ func front() {
 	for _, f := range strings.Fields(string(order)) {
 		with := ""
 		if strings.Contains(f, "hwsim") {
-			with = "radios=2"
+			with = "radios=3"
 		}
 		if err := load("/front/"+f, with); err != nil {
 			fmt.Println("router:", f, err)
 		}
 	}
-	var radio, behind *net.Interface
+	var radio, other, behind *net.Interface
 	for range 100 {
 		all, _ := net.Interfaces()
 		for i, x := range all {
 			if x.Name == "wlan1" {
 				radio = &all[i]
+			} else if x.Name == "wlan2" {
+				other = &all[i]
 			} else if strings.HasPrefix(x.Name, "e") {
 				behind = &all[i]
 			}
 		}
-		if radio != nil && behind != nil {
+		if radio != nil && other != nil && behind != nil {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if radio == nil || behind == nil {
+	if radio == nil || other == nil || behind == nil {
 		fmt.Println("router: a card is missing")
 	} else {
 		c := exec.Command("/front/try", "router-home")
@@ -67,7 +71,7 @@ func front() {
 			fmt.Println("router:", err)
 		} else if world, err := os.Open(fmt.Sprintf("/proc/%d/ns/net", c.Process.Pid)); err != nil {
 			fmt.Println("router:", err)
-		} else if err := wifi.Move(radio.Index, int(world.Fd())); err != nil {
+		} else if err := errors.Join(wifi.Move(radio.Index, int(world.Fd())), wifi.Move(other.Index, int(world.Fd()))); err != nil {
 			fmt.Println("router: the radio:", err)
 		} else if err := move(behind.Index, int(world.Fd())); err != nil {
 			fmt.Println("router: the card:", err)
@@ -119,7 +123,8 @@ func routerHome() {
 		all, _ := net.Interfaces()
 		for i, x := range all {
 			if strings.HasPrefix(x.Name, "e") {
-				if _, err := net.InterfaceByName("wlan1"); err == nil {
+				_, err1 := net.InterfaceByName("wlan1")
+				if _, err2 := net.InterfaceByName("wlan2"); err1 == nil && err2 == nil {
 					behind = &all[i]
 				}
 			}
@@ -129,15 +134,20 @@ func routerHome() {
 		os.WriteFile("/proc/sys/net/ipv6/conf/"+w+"/disable_ipv6", []byte("1"), 0)
 	}
 	key, _ := wifi.Key(password, network)
-	r := &wifi.Router{Card: "wlan1", Network: network, Key: key, Joined: func([6]byte) { fmt.Println("router: a station has joined") },
-		Say: func(f string, a ...any) {
-			fmt.Printf("router: "+f+"\n", a...)
-			if strings.Contains(f, "on the air") {
-				one, _ := net.InterfaceByName("wlan1")
-				go func() { fmt.Println("router:", bridge(one, behind)) }()
-			}
-		}}
-	fmt.Println("router:", r.Run())
+	other, _ := wifi.Key(password, second)
+	open := func(card, name string, key []byte) {
+		r := &wifi.Router{Card: card, Network: name, Key: key, Joined: func([6]byte) { fmt.Println("router: a station has joined", card) },
+			Say: func(f string, a ...any) {
+				fmt.Printf("router: "+f+"\n", a...)
+				if strings.Contains(f, "on the air") {
+					one, _ := net.InterfaceByName(card)
+					go func() { fmt.Println("router:", bridge(one, behind)) }()
+				}
+			}}
+		fmt.Println("router:", card, r.Run())
+	}
+	go open("wlan2", second, other)
+	open("wlan1", network, key)
 }
 
 const everything = 0x0300 // ETH_P_ALL, the other way round

@@ -289,17 +289,11 @@ func (h *hardware) shelfRead(do func(d io.ReaderAt, size, keep int64) error) err
 	return do(f, size, at)
 }
 
-// join writes down in which Wi-Fi this computer should be. here says that the wish
-// comes over the phone's cable or from a stick: whoever stands there with that
-// could take the disk out as well, so it may be any installation.
-// When it works in one Wi-Fi, another one is tried first and written down when home
+// join writes down in which Wi-Fi this computer should be. who says whether the
+// installation on the disk belongs to the home that asks. When it works in one Wi-Fi, another one is tried first and written down when home
 // has reached it there: proved.
-func (h *hardware) join(a *air, n network, proved, here bool) (trial bool, err error) {
-	who := h.belongs
-	if here {
-		who = func(Own) bool { return true }
-	}
-	if !proved && n.Name != "" && n != a.wanted() && a.works() {
+func (h *hardware) join(a *air, n network, proved bool, who func(Own) bool) (trial bool, err error) {
+	if !proved && a.risky(n) {
 		if name, own, err := ownHome("/sys", "/dev"); err != nil || name == "" || !who(own) {
 			return false, cmp.Or(err, errMoved)
 		}
@@ -307,10 +301,8 @@ func (h *hardware) join(a *air, n network, proved, here bool) (trial bool, err e
 		return true, nil
 	}
 	wrote, name, err := h.ownDisk(who, func(d disk, _, at int64, own Own) error {
-		now := own
-		now.Wifi, now.WifiKey = n.Name, n.Key
-		if now != own {
-			if err := putOwn(d, at, now); err != nil {
+		if now, err := getAir(d, at, own); err != nil || now != n || n.Name == "" {
+			if err := putAir(d, at, own, n); err != nil {
 				return err
 			}
 		}
@@ -322,6 +314,20 @@ func (h *hardware) join(a *air, n network, proved, here bool) (trial bool, err e
 		h.again()
 	}
 	return false, err
+}
+
+// airOf reads which Wi-Fi an installation should be in
+func airOf(disk string, own Own) (network, error) {
+	f, err := os.Open("/dev/" + disk)
+	if err != nil {
+		return network{}, err
+	}
+	defer f.Close()
+	at, err := keepsAt(f)
+	if err != nil {
+		return network{}, err
+	}
+	return getAir(f, at, own)
 }
 
 // again looks at the computer once more, for the report and the screen

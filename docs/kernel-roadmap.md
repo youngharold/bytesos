@@ -2,6 +2,8 @@
 
 [The Bytes Kernel](kernel.md) says what it is and why. This page says what comes next, in which order, and how we know that a step is done. Whoever works on the kernel, a person or an agent, takes **the first open step in the list below** whose needs are met.
 
+**Paused since December 28, 2026.** First BytesOS becomes something you can use every day, on a Linux kernel with our own system on top. Then the work here goes on at the list below, with many more hands. The pieces that work stay in the repository, and their tests keep running.
+
 Everything leads to one sentence: *copy yourself*. You plug the phone into another machine, say it, and an hour later BytesOS runs there on its own kernel.
 
 ## One kernel, two roads

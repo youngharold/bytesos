@@ -211,16 +211,18 @@ Many old laptops stand where no network cable is. So an installed computer can j
 out/reach wifi "Name of the Wi-Fi"               # through the phone, before you unplug it
 out/reach -on latitude wifi "Name of the Wi-Fi"  # or later, over a network cable
 out/reach -on latitude wifi                      # has it joined, and if not, why?
-out/reach -on latitude wifi-off                  # forget it
+out/reach -on latitude wifi-off                  # leave it, and erase the key from the disk
 ```
 
-`reach` asks for the password and keeps it. The computer gets the key that is made from name and password, as every Wi-Fi device has it. This key lies on its disk and is not encrypted: who takes the disk out can use your Wi-Fi. A guest network that lets its devices see each other is a good place for such computers.
+`reach` asks for the password and keeps it. The computer gets the key that is made from name and password, as every Wi-Fi device has it. This key lies on its disk and is not encrypted: who takes the disk out can use your Wi-Fi. It goes only to an installation that belongs to the same home, and the next installation on this disk erases it. A guest network that lets its devices see each other is a good place for such computers.
 
 **On the Wi-Fi the same rules count as on a cable.** Only its own home gets an answer. It has no address there before the network has proved that it knows the password as well, and it takes none from the router.
 
-**A new network is on trial.** If the computer is in a Wi-Fi and gets another one, it counts only when it has joined there and its home still reaches it. After two refusals or three minutes it goes back to the one before. So a wrong letter in the password does not lose a computer that stands in the attic.
+**A new network is on trial.** If the computer is in a Wi-Fi and gets another one, that one counts only when it has joined there and its home comes to it through this very Wi-Fi. A question over a cable proves nothing, because the cable may be gone tomorrow. Only while the phone hangs on the computer it is enough to have joined, since somebody stands there. After two refusals or three minutes it goes back to the one before. So a wrong letter in the password does not lose a computer that stands in the attic.
 
-**The station is our own,** about 700 lines in [wifi/](../wifi), in a language that does not let a wrong length write over memory. It knows WPA2 with AES and nothing weaker. A network that allows only WPA3 has to allow WPA2 as well for now. It runs as a process of its own that belongs to nobody, sees no file and no other process, and may do two things only: set up network cards, and send and receive bare packets. Everything else is refused by the kernel.
+**The station is our own,** about 700 lines in [wifi/](../wifi), in a language that does not let a wrong length write over memory. It knows WPA2 with AES and nothing weaker. A network that allows only WPA3 has to allow WPA2 as well for now. It runs as a process of its own that belongs to nobody, sees no file and no other process, and has a limit for memory and processor time. Of the rights over the whole computer it has two: to set up network cards, and to send and receive bare packets. That is still a lot. If somebody took it over through the air, they could disturb every network of this computer and speak on it. They could not read a file, start a program, or open the door, because that needs the key of its home.
+
+**What we cannot prevent yet:** the messages with which an access point says goodbye are not protected. Anybody within reach can forge one and throw the computer out for a few seconds, also in the middle of an update. An update that breaks off changes nothing and has to be sent again.
 
 **Which chips:** out of the box those that need no file of their maker: most of Atheros from about 2005 to 2014, and the oldest of Ralink and Realtek. The others of Intel, Realtek, Broadcom and Ralink need such a file. It is not ours, so it is not in this repo. Who unpacks the firmware packages of Debian into `build/firmware` gets a drive with these chips as well.
 

@@ -303,6 +303,9 @@ func (w *Way) open(listen, who string) error {
 	p := &httputil.ReverseProxy{Transport: c.Transport, FlushInterval: -1,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme, r.Out.URL.Host, r.Out.Host = "https", "plug", "plug"
+			if r.In.URL.Path == "/wifi" { // the computer gives this only to an installation of the same home
+				r.Out.URL.RawQuery = url.Values{"home": {w.home}}.Encode()
+			}
 		},
 		ModifyResponse: func(r *http.Response) error {
 			if r.StatusCode < 200 || r.StatusCode >= 300 && r.StatusCode < 400 {

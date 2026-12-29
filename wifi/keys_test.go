@@ -229,3 +229,25 @@ func FuzzMessages(f *testing.F) {
 		}
 	})
 }
+
+// Somebody who sends many first messages must not keep out the genuine one
+func TestManyFirstMessages(t *testing.T) {
+	x, card, p, sent := both("the right one")
+	x.now = func() time.Time { return time.Unix(5, 0) } // all of it in one second
+	one := p.message(infoPair, nil)
+	for i := range 150 {
+		b := bytes.Clone(one)
+		b[17] = byte(i) // another number each time
+		x.on(x.ap, b)
+	}
+	before := len(*sent)
+	if up, err := x.on(x.ap, one); up || err != nil || len(*sent) != before+1 {
+		t.Fatal("the genuine one got no answer", err)
+	}
+	for range 1000 {
+		x.on(x.ap, one)
+	}
+	if len(*sent) != 200 || len(card.pairs) != 0 {
+		t.Fatal("no limit", len(*sent))
+	}
+}

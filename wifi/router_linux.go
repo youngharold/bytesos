@@ -25,6 +25,28 @@ type Router struct {
 	k *kernel
 }
 
+// Port says whether the card is with an access point, and whether other packets than
+// the talk about keys can pass already.
+func Port(card string) (there, open bool, err error) {
+	i, err := net.InterfaceByName(card)
+	if err != nil {
+		return
+	}
+	k, err := newKernel(i.Index)
+	if err != nil {
+		return
+	}
+	defer k.close()
+	const attrInfo, infoFlags, associated = 21, 17, 1 << 7
+	err = k.ask(cmdGetStation, dump, nil, func(_ int, b []byte) {
+		if f := find(find(b, attrInfo), infoFlags); len(f) == 8 {
+			set := native.Uint32(f) & native.Uint32(f[4:])
+			there, open = set&associated != 0, set&authorized != 0
+		}
+	})
+	return
+}
+
 // On switches a network card on
 func On(card string) error { return flags(card, true) }
 

@@ -36,6 +36,8 @@ type point struct {
 	freq []byte
 }
 
+var errOff = errors.New("the Wi-Fi of this computer is switched off, look for a switch or a key on it")
+
 // ErrGone says that the network card is not there any more, or is another one now
 var ErrGone = errors.New("the Wi-Fi card is gone")
 
@@ -51,7 +53,7 @@ func (s *Station) Stay() error {
 	}
 	s.me, s.failed = [6]byte(i.HardwareAddr), map[[6]byte]int{}
 	if err := flags(s.Card, true); errors.Is(err, syscall.ERFKILL) {
-		return errors.New("the Wi-Fi of this computer is switched off, look for a switch or a key on it")
+		return errOff
 	} else if err != nil {
 		return fmt.Errorf("switching the card on: %w", err)
 	}
@@ -68,7 +70,9 @@ func (s *Station) Stay() error {
 	go receive(s.socket, s.in)
 	wait := 5 * time.Second
 	for {
-		flags(s.Card, true) // somebody may have switched it off
+		if errors.Is(flags(s.Card, true), syscall.ERFKILL) { // somebody has switched it off
+			return errOff
+		}
 		if err := s.scan(); err != nil {
 			s.Say("looking for networks: %v", err)
 		} else if p := s.best(); p == nil {
@@ -179,7 +183,8 @@ func (s *Station) join(p point) (was bool, err error) {
 		send: func(b []byte) error { return sendTo(s.socket, s.k.index, p.mac, b) }}
 	a := bytes.Join([][]byte{attr(attrSSID, []byte(s.Network)), attr(attrMAC, p.mac[:]), attr(attrAuthType, u32(0)), attr(attrPrivacy),
 		attr(attrWPAVersions, u32(2)), attr(attrPairCiphers, u32(suiteCCMP)), attr(attrGroupCipher, u32(suiteCCMP)),
-		attr(attrAKM, u32(suitePSK)), attr(attrIE, ours), attr(attrSocketOwner)}, nil)
+		attr(attrAKM, u32(suitePSK)), attr(attrIE, ours), attr(attrSocketOwner),
+		attr(attrControlPort)}, nil) // until open, the card lets nothing through but the talk about keys
 	if len(p.freq) == 4 {
 		a = append(a, attr(attrFreq, p.freq)...)
 	}

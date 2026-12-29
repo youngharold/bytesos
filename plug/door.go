@@ -55,8 +55,8 @@ type doorway struct {
 	// for the code, see door.Code
 	own, other, shown string
 	runs              int
-	air               *air                                                 // the computer's own Wi-Fi
-	join              func(n network, proved bool) (trial bool, err error) // see hardware.join
+	air               *air                                                              // the computer's own Wi-Fi
+	join              func(n network, proved bool, home string) (trial bool, err error) // see hardware.join
 }
 
 // lets in everybody as long as there was no first one, and then only that one.
@@ -65,6 +65,13 @@ func (d *doorway) lets(k ed25519.PublicKey) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.phone == nil || d.phone.Equal(k)
+}
+
+// whom names the one that has been let in
+func (d *doorway) whom() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return door.Name(d.phone)
 }
 
 func (d *doorway) first(k ed25519.PublicKey) bool {
@@ -113,7 +120,7 @@ func (d *doorway) code() string {
 
 // What says which one of many this computer is, what belongs to its owner, what
 // other programs have in their memory, and what disturbs a chip when it is read
-var private = regexp.MustCompile(`^/proc/\d+(/|$)|/(resource\d.*|rom|vpd|nvram|nvmem|mem|efivars|msr|eeprom|edid|pubek)(/|$)|/[^/]*(serial|uuid|wwid|wwn|eui|nguid|asset|machine_id|boot_id|unique_id|vpd_pg|nqn|address$|phys_(port|switch)_id|cid$|MSDM|SLIC|iBFT|NBFT|smbios|DMI$)[^/]*$`)
+var private = regexp.MustCompile(`^/proc/\d+(/|$)|/(resource\d.*|rom|vpd|nvram|nvmem|mem|efivars|msr|eeprom|edid|pubek)(/|$)|/[^/]*(serial|uuid|wwid|wwn|eui|nguid|asset|machine_id|boot_id|unique_id|vpd_pg|nqn|address(es|_mask)?$|phys_(port|switch)_id|cid$|MSDM|SLIC|iBFT|NBFT|smbios|DMI$)[^/]*$`)
 
 const (
 	mostKernel = 64 << 20
@@ -367,11 +374,14 @@ func (d *doorway) settle(r *http.Request) (string, error) {
 		return "", err
 	}
 	own := Own{Key: base64.RawURLEncoding.EncodeToString(key.Seed()), Home: home}
-	if n, ok := d.air.brought(); ok { // so it stays in the Wi-Fi when the stick is gone
-		own.Wifi, own.WifiKey = n.Name, n.Key
+	also := func(to disk, keep int64) error {
+		if n, ok := d.air.brought(); ok { // so it stays in the Wi-Fi when the stick is gone
+			return putAir(to, keep, own, n)
+		}
+		return nil
 	}
 	err = d.onDisk(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), func(to disk, size int64) error {
-		err := install(to, size, f, i.Size(), own)
+		err := install(to, size, f, i.Size(), own, also)
 		if err == nil && d.made != nil {
 			d.made(own)
 		}

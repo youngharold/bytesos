@@ -20,8 +20,9 @@ import (
 
 // The station talks with strangers in the air, so it is a process of its own. It
 // sees no file and no other process, belongs to nobody, and of all rights it has
-// two: to set up network cards, and to send and receive bare packets. It says "up"
-// and "down" through a pipe of its own, so nothing that it prints can mean that.
+// two: to set up network cards, and to send and receive bare packets. Its memory and
+// its share of the processor are limited. It says "up" and "down" through a pipe of
+// its own, so nothing that it prints can mean that.
 
 const (
 	onAir     = "on-air"
@@ -113,6 +114,11 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 	if err != nil {
 		return nil, err
 	}
+	group, err := airGroup()
+	if err != nil {
+		return nil, fmt.Errorf("no limits for the station: %w", err)
+	}
+	defer group.Close()
 	tells, tell, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -120,7 +126,7 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 	c := exec.Command("/init", onAir)
 	c.Env, c.Dir, c.Stdin, c.ExtraFiles = []string{}, "/", strings.NewReader(string(b)), []*os.File{tell}
 	c.SysProcAttr = &syscall.SysProcAttr{Chroot: airRoom, Setsid: true, Credential: &syscall.Credential{Uid: airUser, Gid: airUser},
-		AmbientCaps: []uintptr{setUpNets, barePkts}, Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS}
+		AmbientCaps: []uintptr{setUpNets, barePkts}, UseCgroupFD: true, CgroupFD: int(group.Fd()), Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS}
 	out, err := c.StdoutPipe()
 	if err == nil {
 		err = c.Start()
@@ -148,6 +154,7 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 			if s := printable(string(l), 200); a.hears(n, s) {
 				note("Wi-Fi %s: %s", card, s)
 			}
+			time.Sleep(200 * time.Millisecond) // whatever it has to say, the log is there for others too
 		}
 	}()
 	go func() {
@@ -158,6 +165,7 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 			}
 			if one[0] != 1 {
 				down()
+				time.Sleep(time.Second) // each change makes a new report and a new page
 				continue
 			}
 			if err := ipv6(card, "disable_ipv6", "0"); err != nil {
@@ -174,6 +182,23 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 		end()
 	}()
 	return func() { c.Process.Kill() }, nil
+}
+
+// airGroup is where all stations are counted
+func airGroup() (*os.File, error) {
+	g := groups + "/air"
+	if err := limits(); err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(g, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	for name, most := range map[string]string{"memory.max": "134217728", "pids.max": "64", "cpu.max": "50000 100000"} {
+		if err := os.WriteFile(g+"/"+name, []byte(most), 0); err != nil {
+			return nil, err
+		}
+	}
+	return os.Open(g)
 }
 
 func printable(s string, most int) string {
@@ -258,7 +283,7 @@ func airOnly() error {
 	if err := call(syscall.SYS_PRCTL, noNewRights, 1, 0); err != nil {
 		return err
 	}
-	f := filterOf(airAsks, []uint32{syscall.AF_NETLINK, syscall.AF_PACKET, syscall.AF_INET})
+	f := filterOf(airAsks, airSockets, airOrders)
 	p := struct {
 		n uint16
 		f *syscall.SockFilter

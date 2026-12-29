@@ -16,6 +16,7 @@ const (
 	cmdSetKey        = 10
 	cmdNewKey        = 11
 	cmdStartAP       = 15
+	cmdGetStation    = 17
 	cmdSetStation    = 18
 	cmdNewStation    = 19
 	cmdDelStation    = 20
@@ -50,6 +51,7 @@ const (
 	attrAuthType       = 53
 	attrReason         = 54
 	attrStaFlags       = 67
+	attrControlPort    = 68
 	attrPrivacy        = 70
 	attrStatus         = 72
 	attrPairCiphers    = 73

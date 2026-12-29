@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -305,7 +306,33 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 		if err != nil {
 			return err
 		}
-		return joinWifi(ask, do[1], password, text, letters{os.Stderr}, 4*time.Minute, 2*time.Second)
+		// A new network counts only when home comes through it, so the question goes
+		// there on every way that leads to this computer
+		every := ask
+		if on != "" {
+			every = func(method, what string, body io.Reader, size int64, w io.Writer) error {
+				if method != "GET" {
+					return ask(method, what, body, size, w)
+				}
+				best, last := "", error(nil)
+				for _, way := range append([]string{at}, ways(door.Public(key), phone, time.Second)...) {
+					at = way
+					c.CloseIdleConnections()
+					var s strings.Builder
+					if err := ask(method, what, nil, 0, &s); err != nil {
+						last = err
+					} else if best = s.String(); isIn(best) {
+						break
+					}
+				}
+				if best == "" {
+					return cmp.Or(last, errors.New("no answer"))
+				}
+				_, err := io.WriteString(w, best)
+				return err
+			}
+		}
+		return joinWifi(every, do[1], password, text, letters{os.Stderr}, 4*time.Minute, 2*time.Second)
 	case do[0] == "wifi-off" && len(do) == 1:
 		return ask("DELETE", "/wifi", nil, 0, text)
 	case do[0] == "system" && len(do) == 3:

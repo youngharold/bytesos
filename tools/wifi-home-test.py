@@ -1,11 +1,11 @@
 # Runs in the builder, see wifi-home-test.sh
 import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "/w/tools")
 from computers import *
-import glob
+import glob, hashlib
 bad = 0
 def want(ok, what, more=""):
     global bad; say(("ok   " if ok else "FAIL ") + what + ("" if ok else f": {str(more)[:900]}")); bad |= not ok
-# What comes before BytesOS: two simulated radios and the router, see wifi/try/front_linux.go
+# What comes before BytesOS: three simulated radios and the router with two Wi-Fis, see wifi/try/front_linux.go
 k = os.listdir("/pc/usr/lib/modules")[0]; m = f"{w}/m"; f = f"{w}/f/front"; os.makedirs(f"{m}/lib"); os.makedirs(f)
 shutil.copytree("/pc/usr/lib/modules", f"{m}/lib/modules"); run("depmod", "-b", m, k)
 order = []
@@ -21,7 +21,7 @@ b = open(f"{w}/system", "rb").read(); open(f"{w}/system", "wb").write(b + bytes(
 cfg = open(f"{w}/plug.img.cfg").read(); open(f"{w}/plug.img.cfg", "w").write(re.sub(r"(linux /plug/kernel .*)", r"\1 rdinit=/front/init", cfg))
 run("mcopy", "-o", "-i", f"{w}/plug.img@@1M", f"{w}/system", "::/plug/system"); run("mcopy", "-o", "-i", f"{w}/plug.img@@1M", f"{w}/plug.img.cfg", "::/EFI/debian/grub.cfg"); shutil.copy(f"{w}/plug.img", f"{w}/image")
 c = Computer("old", memory=1200); c.air = True
-net, right = "our test network", "the right password"
+net, other, right = "our test network", "the second network", "the right password"
 def state(): r = do("wifi"); return r[1] or r[2]
 
 if sys.argv[1] == "stick":          # a computer without a cable, and a stick that brings the Wi-Fi
@@ -69,6 +69,10 @@ else:
     c.off(); c.on(False); c.report(); want(t := reached(), f"after another start it is there again, {t or 0:.0f} s"); r = do("log")[1]
     want("was switched off, I switch it on: <nil>" in do("log")[1], "it has switched its radio on by itself")
     want(not re.search(r"BUG:|Oops|WARNING:|hung task|segfault|could not be locked", r), "the kernel has no complaint", r[-900:]); say("     " + "\n     ".join(l for l in r.splitlines() if "Wi-Fi" in l)[:900])
+    t = time.time(); r = do("wifi", other, types=right + "\n", wait=400); want(r[0] == 0 and r[1].startswith("joined\n"), f"it moves to another network and stays there, because home has reached it in it after {time.time() - t:.0f} s", r)
+    c.off(); c.on(False); c.report(); want(t := reached(), f"after another start it is in that one, {t or 0:.0f} s"); want(state().startswith("joined\n"), "for good", state())
     r = do("wifi-off"); want(r[0] == 0, "home takes the network away", r); time.sleep(6); want(do("hello")[0] == 1, "then it is not there any more")
+    c.off(); b = open(f"{c.d}/sata", "rb").read(64 << 20); keys = [hashlib.pbkdf2_hmac("sha1", right.encode(), n.encode(), 4096, 32).hex().encode() for n in (net, other)]
+    want(b'"home":"' in b and not any(k in b for k in keys), "and neither of the two keys is on the disk any more")
 c.off(); want(sums(f"{c.d}/nvme") == c.other, "its other disk is as it was")
 say("PASS" if not bad else "NOT PASSED"); os._exit(bad)

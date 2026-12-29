@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -26,6 +27,38 @@ import (
 type network struct {
 	Name string `json:"name"`
 	Key  string `json:"key"`
+}
+
+// It lies beside what this computer keeps about itself, in a place of its own: the
+// first system on a disk is never changed and writes the other one at every start,
+// so it may be older than this.
+var airMark = []byte("BytesOS air 1\n\x00\x00")
+
+func airRecord(keep int64) record { return record{keep + 4*place, place, airMark} }
+
+type kept struct {
+	Of string `json:"of"` // the installation that it belongs to, see Own.mark
+	network
+}
+
+func putAir(d disk, keep int64, own Own, n network) error {
+	if n == (network{}) {
+		return airRecord(keep).forget(d)
+	}
+	for range 2 { // into both places, so that nothing of the one before is left
+		if err := airRecord(keep).put(d, kept{own.mark(), n}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func getAir(d io.ReaderAt, keep int64, own Own) (network, error) {
+	var k kept
+	if found, err := airRecord(keep).get(d, &k); err != nil || !found || k.Of != own.mark() || k.check() != nil {
+		return network{}, err
+	}
+	return k.network, nil
 }
 
 func (n network) check() error {
@@ -53,22 +86,30 @@ type air struct {
 	trial  bool
 	before network
 	until  time.Time
-	wrong  int    // how often the new network did not take the key
-	why    string // how the last trial ended
+	near   func(card string) bool // the phone hangs on this card, so somebody stands there
+	wrong  int                    // how often the new network did not take the key
+	why    string                 // how the last trial ended
 }
 
-const longestTrial = 3 * time.Minute
+const (
+	longestTrial = 3 * time.Minute
+	onTrial      = "joined, but not yet for good: home has to ask here through this Wi-Fi" // home/wifi.go knows these words
+)
 
 func newAir() *air { return &air{up: map[string]bool{}, turn: make(chan bool, 1)} }
 
-// load takes the settings from the disk, once for each installation. After that
-// only put changes them, or an older look at the disk could undo a newer wish.
-func (a *air) load(own Own) {
+// knows says that it has the settings of this installation. They are taken from
+// the disk once. After that only put changes them, or an older look at the disk
+// could undo a newer wish.
+func (a *air) knows(own Own) bool {
 	a.mu.Lock()
-	same := a.of == own.Key || a.stick
-	a.mu.Unlock()
-	if !same {
-		a.put(own.Key, network{own.Wifi, own.WifiKey})
+	defer a.mu.Unlock()
+	return a.of == own.Key || a.stick
+}
+
+func (a *air) load(own Own, n network) {
+	if !a.knows(own) {
+		a.put(own.Key, n)
 	}
 }
 
@@ -90,11 +131,12 @@ func (a *air) change(n network) {
 	}
 }
 
-// works says that the network it has now is a good one, so another one goes on trial
-func (a *air) works() bool {
+// risky says that this network has to go on trial, because the one before works.
+// That stays so when home says the same once more during the trial.
+func (a *air) risky(n network) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.trial || len(a.up) > 0
+	return n.Name != "" && (a.trial || len(a.up) > 0 && n != a.want)
 }
 
 func (a *air) try(n network, until time.Time) {
@@ -107,11 +149,14 @@ func (a *air) try(n network, until time.Time) {
 	a.change(n)
 }
 
-// proved is asked when home is here: has the new network passed?
-func (a *air) proved() (n network, yes bool) {
+// proved is asked when home is here, through this card: has the new network passed?
+// Home has to come through it. A question over a cable proves nothing, because the
+// cable may go. Only when the phone is there, it is enough to have joined.
+func (a *air) proved(card string) (n network, yes bool) {
+	near := a.near != nil && a.near(card)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.want, a.trial && len(a.up) > 0
+	return a.want, a.trial && (a.up[card] || near && len(a.up) > 0)
 }
 
 // late ends a trial that took too long
@@ -209,6 +254,8 @@ func (a *air) state() string {
 	switch {
 	case a.want.Name == "":
 		return "off\n"
+	case len(a.up) > 0 && a.trial:
+		s = onTrial + "\n"
 	case len(a.up) > 0:
 		s = "joined\n"
 	}
@@ -222,9 +269,9 @@ func (a *air) state() string {
 
 // handle answers home. join writes the settings to the disk and calls put, or it
 // says that they are on trial.
-func (a *air) handle(mux *http.ServeMux, join func(n network, proved bool) (trial bool, err error)) {
-	change := func(w http.ResponseWriter, n network, proved bool) (ok bool) {
-		trial, err := join(n, proved)
+func (a *air) handle(mux *http.ServeMux, join func(n network, proved bool, home string) (trial bool, err error)) {
+	change := func(w http.ResponseWriter, r *http.Request, n network, proved bool) (ok bool) {
+		trial, err := join(n, proved, r.URL.Query().Get("home"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 		} else if !proved {
@@ -233,7 +280,11 @@ func (a *air) handle(mux *http.ServeMux, join func(n network, proved bool) (tria
 		return err == nil
 	}
 	mux.HandleFunc("GET /wifi", func(w http.ResponseWriter, r *http.Request) {
-		if n, yes := a.proved(); !yes || change(w, n, true) {
+		card := ""
+		if at, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok {
+			card = at.Zone
+		}
+		if n, yes := a.proved(card); !yes || change(w, r, n, true) {
 			io.WriteString(w, a.state())
 		}
 	})
@@ -249,7 +300,7 @@ func (a *air) handle(mux *http.ServeMux, join func(n network, proved bool) (tria
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		change(w, n, false)
+		change(w, r, n, false)
 	})
-	mux.HandleFunc("DELETE /wifi", func(w http.ResponseWriter, r *http.Request) { change(w, network{}, false) })
+	mux.HandleFunc("DELETE /wifi", func(w http.ResponseWriter, r *http.Request) { change(w, r, network{}, false) })
 }

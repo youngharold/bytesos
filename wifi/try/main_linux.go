@@ -25,7 +25,7 @@ import (
 	"bytesos/wifi"
 )
 
-const network, password = "our test network", "the right password"
+const network, second, password = "our test network", "the second network", "the right password"
 
 var start = time.Now()
 
@@ -214,6 +214,14 @@ func test() (bad bool) {
 	}
 
 	s, _, lines := begin(nil, "station", "wlan0", "the wrong password")
+	var there, open bool
+	for range 400 {
+		if there, open, err = wifi.Port("wlan0"); there || err != nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	want(err == nil && there && !open, "at the access point, but without the password nothing passes yet: %v %v %v", there, open, err)
 	want(wait(lines, "password may be wrong", 40*time.Second), "with a wrong password it stays outside and says why")
 	s.Process.Kill()
 	s.Wait()
@@ -225,6 +233,8 @@ func test() (bad bool) {
 	if !ok {
 		return
 	}
+	there, open, err = wifi.Port("wlan0")
+	want(err == nil && there && open, "now the way is open: %v", err)
 	at := ask()
 	want(at != "", "a question to everybody gets its answer")
 	sum, back, n := send(at, 3<<20)

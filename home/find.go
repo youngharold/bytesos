@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -86,6 +87,28 @@ func knock(u *net.UDPConn, home ed25519.PublicKey) {
 	for _, c := range cards {
 		if c.Flags&net.FlagUp != 0 && c.Flags&net.FlagMulticast != 0 && c.Flags&net.FlagLoopback == 0 {
 			u.WriteToUDP([]byte(door.Question(home)), &net.UDPAddr{IP: net.ParseIP("ff02::1"), Zone: c.Name, Port: 4242})
+		}
+	}
+}
+
+// ways are all the addresses under which one computer answers: one for each network
+// that it shares with this machine.
+func ways(home ed25519.PublicKey, name string, wait time.Duration) (all []string) {
+	u, err := net.ListenUDP("udp6", nil)
+	if err != nil {
+		return nil
+	}
+	defer u.Close()
+	knock(u, home)
+	u.SetReadDeadline(time.Now().Add(wait))
+	for b := make([]byte, 128); ; {
+		n, from, err := u.ReadFromUDP(b)
+		if err != nil {
+			return all
+		}
+		at := net.JoinHostPort(from.IP.String()+"%"+from.Zone, fmt.Sprint(door.Port))
+		if string(b[:n]) == "BytesOS "+name && from.IP.IsLinkLocalUnicast() && len(all) < 8 && !slices.Contains(all, at) {
+			all = append(all, at)
 		}
 	}
 }
