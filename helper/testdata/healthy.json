@@ -1,0 +1,141 @@
+{
+ "now": "2026-12-28T15:00:00Z",
+ "person": "S-1-5-21-1000-2000-3000-1001",
+ "names": true,
+ "web": "yes",
+ "wmi": {
+  "Win32_PnPEntity": [],
+  "Win32_Battery": [],
+  "MSFT_MpThreat": [],
+  "MSFT_MpThreatDetection": [],
+  "AntiVirusProduct": [
+   {
+    "displayName": "Windows Defender",
+    "pathToSignedProductExe": "windowsdefender://"
+   }
+  ],
+  "MSStorageDriver_FailurePredictStatus": [],
+  "SystemRestore": [],
+  "Win32_OperatingSystem": [
+   {
+    "Caption": "Microsoft Windows 11 Home",
+    "BuildNumber": "26200",
+    "LastBootUpTime": "20261227080000.000000+060",
+    "TotalVisibleMemorySize": "16645760",
+    "FreePhysicalMemory": "9120000"
+   }
+  ],
+  "Win32_ComputerSystem": [
+   {
+    "Manufacturer": "Example",
+    "Model": "Tower 3",
+    "NumberOfLogicalProcessors": 12
+   }
+  ],
+  "Win32_LogicalDisk": [
+   {
+    "DeviceID": "C:",
+    "Size": "999653638144",
+    "FreeSpace": "644245094400"
+   }
+  ],
+  "MSFT_PhysicalDisk": [
+   {
+    "DeviceId": "0",
+    "FriendlyName": "EXAMPLE NVMe 1TB",
+    "MediaType": 4,
+    "BusType": 17,
+    "HealthStatus": 0,
+    "Size": "1000000000000"
+   }
+  ],
+  "MSFT_StorageReliabilityCounter": [
+   {
+    "DeviceId": "0",
+    "Wear": 2,
+    "Temperature": 35,
+    "PowerOnHours": 800
+   }
+  ],
+  "MSFT_MpComputerStatus": [
+   {
+    "AntivirusEnabled": true,
+    "RealTimeProtectionEnabled": true,
+    "AntivirusSignatureAge": 0,
+    "QuickScanAge": 3
+   }
+  ],
+  "Win32_NetworkAdapterConfiguration": [
+   {
+    "Index": 1,
+    "Description": "Example Ethernet",
+    "MACAddress": "0A:00:00:00:00:02",
+    "DHCPEnabled": false,
+    "IPAddress": [
+     "10.0.0.5"
+    ],
+    "DefaultIPGateway": [
+     "10.0.0.1"
+    ],
+    "DNSServerSearchOrder": [
+     "10.0.0.1"
+    ]
+   }
+  ],
+  "Win32_PingStatus": [
+   {
+    "StatusCode": 11010,
+    "ResponseTime": null
+   }
+  ],
+  "Win32_PerfFormattedData_PerfOS_Processor": [
+   {
+    "PercentProcessorTime": "4"
+   }
+  ],
+  "Win32_PerfFormattedData_PerfProc_Process": [
+   {
+    "Name": "browser",
+    "PercentProcessorTime": "5",
+    "WorkingSetPrivate": "314572800"
+   }
+  ]
+ },
+ "tell": {},
+ "run": {
+  "wevtutil": {
+   "text": "",
+   "code": 0
+  },
+  "ipconfig /flushdns": {
+   "text": "",
+   "code": 0
+  },
+  "*/CheckHealth": {
+   "text": "No component store corruption detected.\r\nThe operation completed successfully.",
+   "code": 0
+  }
+ },
+ "files": {},
+ "registry": {
+  "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion": {
+   "DisplayVersion": "25H2"
+  },
+  "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore": {
+   "RPSessionInterval": 0
+  }
+ },
+ "services": {
+  "Spooler": "running"
+ },
+ "history": [
+  {
+   "id": "22222222-bbbb",
+   "title": "Security Intelligence Update",
+   "when": "2026-12-27T18:00:00Z",
+   "result": 2,
+   "code": 0
+  }
+ ],
+ "offered": []
+}

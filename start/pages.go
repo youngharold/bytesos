@@ -32,10 +32,11 @@ type place struct {
 }
 
 type visit struct {
-	page  string // home, group, check, device, battery, plug, log, ask
+	page  string // home, group, check, device, battery, plug, log, ask, and the pages of help
 	group string
 	check string
-	shift int // the first line to show
+	shift int    // the first line to show
+	laid  [3]int // how wide, how high and how many lines, see paper
 }
 
 // Screen is everything the start screen knows. One goroutine owns it.
@@ -70,6 +71,8 @@ type Screen struct {
 	changing  time.Time    // since when it turns into only a drive or back
 	loose     bool         // the cable was out since it stopped being the plug
 	switching time.Time    // since when it is becoming a plug, or itself again
+	helper    Helper       // the other thing it can be on the cable
+	help      help         // what it knows about the computer that it helps
 
 	asked    string
 	asking   time.Time // since when, zero when it is not
@@ -144,6 +147,8 @@ func (s *Screen) draw(c *canvas) {
 		s.log(c, v)
 	case "ask":
 		s.ask(c)
+	case "help", "help-look", "help-plan", "help-work", "help-done", "help-did", "help-report":
+		s.helpPage(c, v)
 	default:
 		s.home(c)
 	}
@@ -273,10 +278,19 @@ func (s *Screen) rows(c *canvas, x, y, w, h int) {
 	}
 	all = append(all, row{visit{page: "device"}, func(r rect) { s.ownRow(c, r) }})
 	plug := row{visit{page: "plug"}, func(r rect) { s.plugRow(c, r) }}
-	if s.plug.Card != "" || s.plug.Off { // the way back must never be missing
+	helper := row{visit{page: "help"}, func(r rect) { s.helpRow(c, r) }}
+	switch { // the way back must never be missing
+	case s.helper.Card != "" || s.helper.Off:
+		all = append([]row{helper}, all...)
+	case s.plug.Card != "" || s.plug.Off:
 		all = append([]row{plug}, all...)
-	} else if s.plug.Ready {
-		all = append(all, plug)
+	default:
+		if s.plug.Ready {
+			all = append(all, plug)
+		}
+		if s.helper.Ready {
+			all = append(all, helper)
+		}
 	}
 	if s.conf.asks() != nil {
 		all = append(all, row{visit{page: "ask"}, func(r rect) { s.askRow(c, r) }})
@@ -331,7 +345,7 @@ func (s *Screen) groupRow(c *canvas, r rect, g Group) {
 }
 
 func (s *Screen) ownRow(c *canvas, r rect) {
-	mid := r.y + r.h/2
+	mid := r.y + r.h/2 - max(0, 250-r.h)/2 // there is more below the middle than above it
 	c.text("title", r.x+40, mid-16, white, "This device")
 	if s.own.Battery < 0 {
 		c.text("small", r.x+40, mid+86, grey, strings.Join(s.ownFacts(), "  ·  "))

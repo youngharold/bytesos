@@ -1,0 +1,178 @@
+#!/bin/sh
+# helper   the phone as the one that brings the helper to a computer that runs
+#
+#   helper on           be a small drive with the helper on it, and a network card
+#                       for the computer on the cable, until "helper off". It also
+#                       ends after a quarter of an hour without a computer, or
+#                       after twelve hours
+#   helper off          stop. The phone's own USB shell stays away, because the
+#                       strange computer may still be on the cable
+#   helper home         the phone is off that computer: be the phone again
+#   helper on SECONDS   for tests with a computer that you trust: afterwards the
+#                       phone is itself again without asking
+#   helper check        is the drive there and undamaged?
+#
+# The computer can only read the drive. The cable leads to one port of the start
+# screen, 4243, and only while its page is on: there is no router, no name server
+# and no address of the old kind (IPv4) on this card, so that the phone's own
+# pages, which have only that kind, cannot be reached from the computer. While the
+# phone is the helper its own USB shell is gone.
+#
+# It is never the plug and the helper at once. Both use the same lock and the same
+# marks: /data/plug/strange outlives a restart, and /tmp/plug-off with "helper" in
+# it is there from the beginning, so that the phone keeps its shell away also when
+# this ends badly. See plug, /tmp/helper.log and docs/helper.md.
+export PATH=${HELPER_PATH:-/bin}
+c=/sys/kernel/config/usb_gadget; g=$c/helper; old=$c/ss; f=$g/functions; l=$g/configs/c.1
+img=/data/plug/helper.img; strange=/data/plug/strange
+say() { echo "helper: $*"; }
+wrong() { say "$1"; echo "$1" >/tmp/helper-why; } # the start screen shows it
+
+case $1 in on|off|home)
+    if [ -z "$ALONE" ]; then
+        ALONE=1 setsid "$0" "$@" </dev/null >>/tmp/helper.log 2>&1 &
+        say "see /tmp/helper.log"; exit 0
+    fi ;;
+esac
+trap '' HUP
+
+# Only one changes USB at a time, the plug or this
+hold() {
+    n=0
+    until mkdir /tmp/plug.lock 2>/dev/null; do
+        [ -d "/proc/$(cat /tmp/plug.lock/pid 2>/dev/null)" ] && [ $n -lt 30 ] || rm -rf /tmp/plug.lock
+        n=$((n + 1)); sleep 1
+    done
+    echo $$ >/tmp/plug.lock/pid
+}
+free() { rm -rf /tmp/plug.lock; }
+now() { cut -d. -f1 /proc/uptime; }
+udc() { ls /sys/class/udc | head -1; }
+mine() { [ "$(cat /tmp/helper-pid 2>/dev/null)" = $$ ]; }
+
+check() {
+    [ -s $img ] || { wrong "There is no drive with the helper."; return 1; }
+    (cd /data/plug && sha256sum -c helper.sha256 >/dev/null 2>&1) || { wrong "The drive with the helper is damaged."; return 1; }
+}
+
+bad=0
+put() { echo "$1" >"$2" || bad=1; }
+
+drive() { # with something in it the kernel changes nothing, so it is emptied first
+    d=$f/mass_storage.0/lun.0
+    echo "" >$d/file 2>/dev/null
+    put 1 $d/removable; put 1 $d/ro; put "BytesOS Helper" $d/inquiry_string; put $img $d/file
+    [ "$(cat $d/ro)" = 1 ] || bad=1
+}
+
+make() { # all of it or nothing: what is left of an earlier try is made again
+    [ -e $g/os_desc/c.1 ] && return 0
+    rm -f $l/mass_storage.0 $l/ncm.0
+    mkdir -p $g/strings/0x409 $l/strings/0x409 $f/mass_storage.0 $f/ncm.0 || return 1
+    # Windows keeps in mind what it was told about this maker, product and
+    # version, so the version is another one than the plug's
+    put 0x1d6b $g/idVendor; put 0x0104 $g/idProduct; put 0x0300 $g/bcdDevice; put 0x0200 $g/bcdUSB
+    put 0xef $g/bDeviceClass; put 0x02 $g/bDeviceSubClass; put 0x01 $g/bDeviceProtocol
+    put BytesOS $g/strings/0x409/manufacturer; put "BytesOS helper" $g/strings/0x409/product
+    # The same one for every phone and every time: Windows makes a note of each
+    # new one that never goes away, and nobody can tell two phones apart by it
+    put 000000000001 $g/strings/0x409/serialnumber
+    put helper $l/strings/0x409/configuration; put 500 $l/MaxPower
+    # The addresses say which card it is, see link.ComputerCard and link.PhoneCard
+    put 02:62:79:74:65:01 $f/ncm.0/host_addr; put 02:62:79:74:65:02 $f/ncm.0/dev_addr
+    put "help%d" $f/ncm.0/ifname
+    # This is how Windows 10 finds its own driver for the card without asking
+    put WINNCM $f/ncm.0/os_desc/interface.ncm/compatible_id
+    put 0xcd $g/os_desc/b_vendor_code; put MSFT100 $g/os_desc/qw_sign; put 1 $g/os_desc/use
+    [ $bad = 0 ] && ln -s $f/mass_storage.0 $f/ncm.0 $l/ && ln -s $l $g/os_desc/c.1
+}
+
+start() {
+    [ ! -x /bin/keys ] || keys stop # it may not touch USB from here on
+    make && drive && [ $bad = 0 ] || return 1
+    sleep 1 # so that whoever asked can still read the answer
+    echo "" >$old/UDC 2>/dev/null; sleep 1
+    bind
+}
+
+bind() {
+    put "$(udc)" $g/UDC
+    card=$(cat $f/ncm.0/ifname); v4=/proc/sys/net/ipv4/conf/$card; v6=/proc/sys/net/ipv6/conf/$card
+    [ "$(cat "/sys/class/net/$card/address")" = 02:62:79:74:65:02 ] || return 1
+    # The cable leads to the computer and nowhere else, and nothing that the
+    # computer says about ways and addresses counts
+    put 0 $v4/forwarding; put 1 $v4/rp_filter; put 8 $v4/arp_ignore; put 0 $v4/accept_redirects; put 0 $v4/accept_local
+    put 0 $v6/forwarding; put 0 $v6/accept_ra; put 0 $v6/autoconf; put 0 $v6/accept_redirects
+    put 0 $v6/addr_gen_mode # its address comes from the card's, see link.PhoneAddress
+    put 0 $v6/disable_ipv6  # the phone does without it everywhere else
+    [ $bad = 0 ] && ip link set "$card" up
+}
+
+stop() {
+    rm -f /tmp/helper-on /tmp/helper-pid
+    # First the card, so that the port is closed before anything else happens
+    [ ! -e $f/ncm.0/ifname ] || ip link set "$(cat $f/ncm.0/ifname)" down 2>/dev/null
+    echo "" >$g/UDC 2>/dev/null; sleep 1
+    echo "" >$f/mass_storage.0/lun.0/file 2>/dev/null
+}
+
+end() { # SECONDS or nothing
+    [ -n "$1" ] || echo helper >/tmp/plug-off
+    stop
+    echo "" >$old/UDC 2>/dev/null # also when it never became the helper
+    say "off, waiting to be taken off the computer"
+}
+
+home() { # plug knows the way, and it is the same one
+    free; say "to the plug's way home"
+    unset ALONE; exec plug home
+}
+
+case $1 in
+check) check && say "ready" ;;
+on)
+    hold; rm -f /tmp/helper-why
+    [ ! -e /tmp/helper-on ] || { say "already on"; free; exit 0; }
+    if [ -e /tmp/plug-on ] || { [ -e /tmp/plug-off ] && [ "$(cat /tmp/plug-off)" != helper ]; }; then
+        wrong "This phone is still a plug. End that first."; free; exit 1
+    fi
+    check || { free; exit 1; }
+    if [ -z "$2" ] && ! pidof start >/dev/null; then
+        wrong "Only the start screen has the button that ends it."; free; exit 1
+    fi
+    if [ -z "$2" ] && ! { echo "since start $(cat /data/total)" >$strange && sync && [ -s $strange ]; } 2>/dev/null; then
+        wrong "I cannot write to my storage, so I had better not."; free; exit 1
+    fi
+    touch /tmp/no-care # the charger as the cable gives it, so that the phone sees when the cable is out
+    echo helper >/tmp/plug-off
+    if ! start; then
+        wrong "USB did not work. Try again."; end "$2"
+        [ -z "$2" ] || home
+        free; exit 1
+    fi
+    echo $$ >/tmp/helper-pid; echo "$card" >/tmp/helper-on; say "on"; free
+    began=$(now); seen=$began
+    while sleep 1; mine; do
+        t=$(now)
+        if [ "$(cat "/sys/class/udc/$(udc)/state")" = configured ]; then seen=$t
+        elif [ $((t - seen)) -ge 3 ] && [ -z "$(cat $f/mass_storage.0/lun.0/file)" ]; then
+            # Somebody ejected the drive. The next computer needs it again
+            hold; ! mine || put $img $f/mass_storage.0/lun.0/file; free
+        fi
+        if [ -n "$2" ]; then [ $((t - began)) -ge "$2" ] || continue
+        else [ $((t - seen)) -ge 900 ] || [ $((t - began)) -ge 43200 ] || continue; fi
+        hold
+        if mine; then end "$2"; [ -z "$2" ] || home; fi
+        free; break
+    done ;;
+off)
+    hold
+    if [ -e /tmp/helper-on ]; then end; else say "it is not the helper"; fi
+    free ;;
+home)
+    hold
+    [ ! -e /tmp/helper-on ] || { say "still the helper"; free; exit 0; }
+    stop # also what is left when it ended badly
+    home ;;
+*) sed -n '2,26s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

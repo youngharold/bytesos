@@ -14,6 +14,7 @@ One program without other libraries. It draws straight to the screen, reads the 
 - The device itself: battery, power, heat, memory.
 - **Ask:** a question goes to a language model on another computer at home, together with the board. The answer comes back in words. The agent can only look. Text on the board is given to it as data, not as orders. When that computer cannot be reached, a [small model on the device itself](../docs/small-models.md#a-real-model-on-the-phone) answers, and the page says so. It is started for the question and ends five minutes after the last one. In the configuration this is `own`: the program that starts it, its address and its name.
 - **Start a computer:** the device becomes [the plug](../docs/plug.md). With `door` in the configuration, the key of your home, it can let home work on that computer after a yes. A disk is erased only after a second yes that names it.
+- **Help a computer that runs:** the device brings [the helper](../docs/helper.md) to a computer that still starts Windows. Its pages go from "Be the helper" over six digits, the looks and a yes for each repair to the report.
 
 ## Try it
 ```
