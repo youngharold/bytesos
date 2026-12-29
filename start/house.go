@@ -95,7 +95,7 @@ func readInt(file string) (int, bool) {
 // file cannot do it.
 const (
 	care = "tmp/battery-care"
-	keep = "data/settings" // what is here is still there after a restart
+	kept = "data/settings" // what is here is still there after a restart
 )
 
 var limits = []int{60, 70, 80, 90, 100}
@@ -106,8 +106,8 @@ func writeCare(root string, limit int, ready bool) error {
 		word = "full"
 	}
 	files := []string{filepath.Join(root, care)}
-	if i, err := os.Stat(filepath.Join(root, keep)); err == nil && i.IsDir() {
-		files = append(files, filepath.Join(root, keep, filepath.Base(care)))
+	if i, err := os.Stat(filepath.Join(root, kept)); err == nil && i.IsDir() {
+		files = append(files, filepath.Join(root, kept, filepath.Base(care)))
 	}
 	for _, name := range files {
 		f, err := os.Create(name + ".new")
@@ -249,8 +249,15 @@ var models = &http.Client{Transport: &http.Transport{DisableKeepAlives: true, Di
 
 // say sends one text and returns the answer.
 func (a *Agent) say(ctx context.Context, more map[string]any, role, text string) (string, error) {
-	more["model"], more["temperature"] = a.Model, 0.2
+	more["temperature"] = 0.2
 	more["messages"] = []map[string]string{{"role": "system", "content": role}, {"role": "user", "content": text}}
+	s, err := a.talk(ctx, more)
+	t := []rune(s)
+	return string(t[:min(len(t), 1500)]), err // no screen here has room for more
+}
+
+func (a *Agent) talk(ctx context.Context, more map[string]any) (string, error) {
+	more["model"] = a.Model
 	body, err := json.Marshal(more)
 	if err != nil {
 		return "", err
@@ -281,6 +288,5 @@ func (a *Agent) say(ctx context.Context, more map[string]any, role, text string)
 	if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
 		return "", fmt.Errorf("the answer is empty")
 	}
-	t := []rune(strings.TrimSpace(out.Choices[0].Message.Content))
-	return string(t[:min(len(t), 1500)]), nil // no screen here has room for more
+	return strings.TrimSpace(out.Choices[0].Message.Content), nil
 }

@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"bytesos/outside"
+	"bytesos/programs/keep"
 )
 
 // On an ordinary computer the start screen is a program without any rights: it has
@@ -81,7 +82,6 @@ type pc struct {
 	deaf   time.Time // until then keys were meant for what was on the screen before
 	offers []deed    // what it could do about the question on the page "ask"
 	sure   bool      // and that this is all that was meant
-	little little    // the program on the screen
 }
 
 func (p *pc) want(do string) { p.order(Order{Do: do}) }
@@ -300,7 +300,7 @@ func (s *Screen) chosen() int {
 	case n < 2:
 		return 0
 	case s.at().page == "words", s.at().page == "ask" && s.asked != "", // it thinks, or has offers from before
-		s.at().page == "program" && s.pc.little.now == nil: // it comes soon
+		s.at().page == "program" && s.little.now == nil: // it comes soon
 		return noPlace
 	case s.at().page == "off" && s.way[n-2].page == "ask": // a model has understood it that way
 		return 0
@@ -575,7 +575,9 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 			}
 			s.now = time.Now()
 			if n.run != nil {
-				s.arrived(n.run)
+				if _, ended := s.arrived(n.run); ended {
+					last = s.now
+				}
 			}
 			if n.keys != nil && awake() { // the first key only wakes it
 				p.last, p.deaf = s.now, s.now.Add(time.Second)
@@ -639,8 +641,8 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 			if t, ok := s.due(); ok {
 				if rest = max(rest, time.Hour); !time.Now().Before(t) { // a timer stays on the screen for longer
 					s.now = time.Now()
-					s.pc.little.next = s.now.Add(10 * time.Second) // if no answer comes
-					s.step(Do{Do: "time"})
+					s.little.next = s.now.Add(10 * time.Second) // if no answer comes
+					s.step(keep.Deed{Do: "time"})
 				}
 			}
 			if time.Since(last) >= rest && s.asking.IsZero() && p.look.Code == "" && p.look.Doing == "" {

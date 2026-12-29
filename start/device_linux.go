@@ -65,25 +65,12 @@ func openPanel(dev, tty string) (*panel, error) {
 
 // show sends only the lines that have changed. The screen keeps its picture by
 // itself, so the rest costs nothing.
-func (p *panel) show(pix []uint32) error {
-	same := func(y int) bool {
-		a, b := pix[y*p.w:(y+1)*p.w], p.old[y*p.w:(y+1)*p.w]
-		return string(raw(a)) == string(raw(b))
-	}
-	for y := 0; y < p.h; {
-		if same(y) {
-			y++
-			continue
-		}
-		from := y
-		for y < p.h && !same(y) {
-			y++
-		}
-		if err := p.write(pix, from, y); err != nil {
+func (p *panel) show(c *canvas) error {
+	for _, l := range c.changes(p.old) {
+		if err := p.write(c.pix, l[0], l[1]); err != nil {
 			return err
 		}
 	}
-	copy(p.old, pix)
 	return nil
 }
 
@@ -182,3 +169,21 @@ func group(c *exec.Cmd) {
 func endGroup(c *exec.Cmd) { syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
 
 func tie(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} }
+
+// stored says whether what is written into this folder is still there after a restart. When
+// the storage is away, its folder is only one in the memory: nobody should read or write there.
+func stored(dir string) error {
+	for ; dir != "/" && dir != "."; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(dir); err == nil {
+			break
+		}
+	}
+	var s syscall.Statfs_t
+	if err := syscall.Statfs(dir, &s); err != nil {
+		return err
+	}
+	if s.Type == 0x858458f6 || s.Type == 0x01021994 { // ramfs, tmpfs
+		return errors.New("the storage is not there")
+	}
+	return nil
+}

@@ -348,6 +348,9 @@ func words(s programs.Step) starlark.StringDict {
 		}
 		return starlark.String(fmt.Sprintf("%s%d:%02d", sign, n/60, n%60))
 	}))
+	add("two", one(func(x float64) starlark.Value {
+		return starlark.String(fmt.Sprintf("%02d", int64(min(max(x, -1e9), 1e9))))
+	}))
 	add("random", one(func(x float64) starlark.Value { return starlark.MakeInt64(luck.Int64N(int64(min(max(x, 1), 1e15)))) }))
 	add("round", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kw []starlark.Tuple) (starlark.Value, error) {
 		var x starlark.Value

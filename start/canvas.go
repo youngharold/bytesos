@@ -79,6 +79,7 @@ type canvas struct {
 	base   int      // the point at 0, 0
 	sx, sy int      // the steps to the right and down
 	turn   int
+	tiles  []uint8 // which squares of the screen something was drawn on, line by line
 	dx, dy int     // everything moves by this much, so that nothing burns in
 	dim    float64 // 1 is full
 }
@@ -89,6 +90,10 @@ func newCanvas(nw, nh, turn int) (*canvas, error) {
 		return nil, err
 	}
 	c := &canvas{letters: l, nw: nw, nh: nh, dim: 1, pix: make([]uint32, nw*nh)}
+	c.tiles = make([]uint8, tilesOf(nw)*tilesOf(nh))
+	for i := range c.tiles {
+		c.tiles[i] = inked | unsent
+	}
 	c.face(turn)
 	return c, nil
 }
@@ -122,10 +127,81 @@ func (c *canvas) seen(px, py int) (x, y int) {
 	return px, py
 }
 
-func (c *canvas) clear() {
-	for i := range c.pix {
-		c.pix[i] = 0xff000000
+// Most of a page is black. So only the squares with something on them are cleared, compared
+// and sent: a clock that changes one digit costs a tenth of what the whole picture would.
+const (
+	tile   = 64 // points, both ways
+	inked  = 1  // it is not black
+	unsent = 2  // it may not be what the screen shows
+)
+
+var black = func() (l [tile]uint32) {
+	for i := range l {
+		l[i] = 0xff000000
 	}
+	return
+}()
+
+func tilesOf(points int) int { return (points + tile - 1) / tile }
+
+// touch notes that something is drawn from x0, y0 to just before x1, y1.
+func (c *canvas) touch(x0, y0, x1, y1 int) {
+	x0, y0, x1, y1 = max(0, x0), max(0, y0), min(c.w, x1), min(c.h, y1)
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	a, b := c.base+x0*c.sx+y0*c.sy, c.base+(x1-1)*c.sx+(y1-1)*c.sy
+	ax, bx, wide := a%c.nw/tile, b%c.nw/tile, tilesOf(c.nw)
+	for ty := min(a, b) / c.nw / tile; ty <= max(a, b)/c.nw/tile; ty++ {
+		for tx := min(ax, bx); tx <= max(ax, bx); tx++ {
+			c.tiles[ty*wide+tx] |= inked | unsent
+		}
+	}
+}
+
+// each does something with the part of every line that lies in a square with this mark.
+func (c *canvas) each(mark uint8, do func(y, from, to int)) {
+	for ty, i := 0, 0; ty < tilesOf(c.nh); ty++ {
+		for tx := range tilesOf(c.nw) {
+			if c.tiles[i]&mark != 0 {
+				c.tiles[i] &^= mark
+				for y := ty * tile; y < min(c.nh, (ty+1)*tile); y++ {
+					do(y, y*c.nw+tx*tile, y*c.nw+min(c.nw, (tx+1)*tile))
+				}
+			}
+			i++
+		}
+	}
+}
+
+func (c *canvas) clear() {
+	for i, t := range c.tiles {
+		if t&inked != 0 {
+			c.tiles[i] |= unsent
+		}
+	}
+	c.each(inked, func(_, from, to int) { copy(c.pix[from:to], black[:]) })
+}
+
+// changes says which lines of the screen are not like old any more, from the first one of
+// each pair to just before the second, and makes old the same.
+func (c *canvas) changes(old []uint32) (all [][2]int) {
+	other := make([]bool, c.nh)
+	c.each(unsent, func(y, from, to int) {
+		if a, b := c.pix[from:to], old[from:to]; string(raw(a)) != string(raw(b)) { // faster than one after the other
+			copy(b, a)
+			other[y] = true
+		}
+	})
+	for y := 0; y < c.nh; y++ {
+		if from := y; other[y] {
+			for y < c.nh && other[y] {
+				y++
+			}
+			all = append(all, [2]int{from, y})
+		}
+	}
+	return
 }
 
 func (c *canvas) shade(k rgb) (r, g, b uint32) {
@@ -135,6 +211,7 @@ func (c *canvas) shade(k rgb) (r, g, b uint32) {
 func (c *canvas) fill(a rect, k rgb) {
 	x0, y0 := max(0, a.x+c.dx), max(0, a.y+c.dy)
 	x1, y1 := min(c.w, a.x+c.dx+a.w), min(c.h, a.y+c.dy+a.h)
+	c.touch(x0, y0, x1, y1)
 	r, g, b := c.shade(k)
 	v := 0xff000000 | r<<16 | g<<8 | b
 	for x := x0; x < x1; x++ {
@@ -147,6 +224,7 @@ func (c *canvas) fill(a rect, k rgb) {
 }
 
 // mix lays a colour over the point, a from 0 to 255.
+// mix is for whoever has called touch before
 func (c *canvas) mix(x, y int, r, g, b, a uint32) {
 	if a == 0 || x < 0 || y < 0 || x >= c.w || y >= c.h {
 		return
@@ -160,6 +238,7 @@ func (c *canvas) mix(x, y int, r, g, b, a uint32) {
 func (c *canvas) dot(cx, cy int, radius float64, k rgb) {
 	r, g, b := c.shade(k)
 	n := int(radius) + 2
+	c.touch(cx+c.dx-n, cy+c.dy-n, cx+c.dx+n+1, cy+c.dy+n+1)
 	for y := -n; y <= n; y++ {
 		for x := -n; x <= n; x++ {
 			fx, fy := float64(x), float64(y)
@@ -196,10 +275,13 @@ func (c *canvas) text(style string, x, y int, k rgb, s string) int {
 	for _, r := range s {
 		g := c.glyph(style, r)
 		px, py := (at+32)/64+g[4], y+c.dy-g[5]
+		c.touch(px, py, px+g[2], py+g[3])
 		for j := range g[3] {
 			from := c.grey.Pix[(g[1]+j)*c.grey.Stride+g[0]:]
-			for i := range g[2] {
-				c.mix(px+i, py+j, cr, cg, cb, uint32(from[i]))
+			for i, a := range from[:g[2]] {
+				if a != 0 {
+					c.mix(px+i, py+j, cr, cg, cb, uint32(a))
+				}
 			}
 		}
 		at += g[6]

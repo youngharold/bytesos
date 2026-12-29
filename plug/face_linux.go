@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"bytesos/programs/keep"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,10 +31,10 @@ type face struct {
 	texts    chan leaf
 	keys     *presses // for the first program
 	shop     atomic.Pointer[workshop]
-	programs atomic.Pointer[littles]
-	wished   atomic.Pointer[wished] // a program that somebody wants
-	opening  atomic.Pointer[string] // the one that was just made
-	asked    atomic.Pointer[asked]  // a question for the stronger AI that was typed on the start screen
+	programs atomic.Pointer[keep.Programs]
+	wished   atomic.Pointer[keep.Wish] // a program that somebody wants
+	opening  atomic.Pointer[string]    // the one that was just made
+	asked    atomic.Pointer[asked]     // a question for the stronger AI that was typed on the start screen
 
 	mu    sync.Mutex
 	page  string
@@ -467,9 +468,9 @@ func (f *face) once() error {
 		f.write()
 		f.mu.Unlock()
 	}()
-	deeds := newQueue()
+	deeds := keep.NewQueue()
 	go func() {
-		for d, ok := deeds.next(ctx); ok; d, ok = deeds.next(ctx) {
+		for d, ok := deeds.Next(ctx); ok; d, ok = deeds.Next(ctx) {
 			f.step(ctx, h, d)
 		}
 	}()
@@ -479,7 +480,7 @@ func (f *face) once() error {
 		l := f.look
 		f.mu.Unlock()
 		if p := f.programs.Load(); p != nil && l.Done {
-			l.Makes, l.Programs = l.Doing == "", p.names()
+			l.Makes, l.Programs = l.Doing == "", p.Names()
 		}
 		b, err := json.Marshal(l)
 		if err != nil {
@@ -489,7 +490,7 @@ func (f *face) once() error {
 			fail(err)
 		}
 		if n := f.opening.Swap(nil); n != nil && l.Makes {
-			deeds.put(deed{Name: *n, Do: "open", fresh: true})
+			deeds.Put(keep.Deed{Name: *n, Do: "open", Fresh: true})
 		}
 		select {
 		case <-f.news:
@@ -517,7 +518,7 @@ func (f *face) console(quiet bool) {
 
 // orders does what the person at the start screen wants, and not faster than a
 // person can want it. The model gets one question at a time.
-func (f *face) orders(ctx context.Context, h *http.Client, deeds *queue) {
+func (f *face) orders(ctx context.Context, h *http.Client, deeds *keep.Queue) {
 	var busy atomic.Bool
 	for ; ctx.Err() == nil; time.Sleep(50 * time.Millisecond) {
 		b, err := get(ctx, h, "/order", time.Minute)
@@ -543,16 +544,16 @@ func (f *face) orders(ctx context.Context, h *http.Client, deeds *queue) {
 		case "wake":
 			f.keys.add('a')
 		case "program":
-			var d deed
+			var d keep.Deed
 			if len(o.Body) > 8<<10 || json.Unmarshal(o.Body, &d) != nil {
 				continue
 			}
 			if p := f.programs.Load(); d.Do == "away" && p != nil {
-				p.run.stop(d.Name)
+				p.Stop(d.Name)
 			}
-			deeds.put(d)
+			deeds.Put(d)
 		case "make":
-			w := wished{at: time.Now()}
+			w := keep.Wish{At: time.Now()}
 			if len(o.Body) <= 8<<10 && json.Unmarshal(o.Body, &w) == nil {
 				f.wished.Store(&w)
 				f.keys.add('m')

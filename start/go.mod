@@ -10,10 +10,13 @@ require (
 	bytesos/programs v0.0.0
 )
 
+require go.starlark.net v0.0.0 // indirect
+
 replace (
 	bytesos/ai => ../ai
 	bytesos/door => ../door
 	bytesos/outside => ../outside
 	bytesos/phone => ../helper/phone
 	bytesos/programs => ../programs
+	go.starlark.net => ../programs/starlark-go
 )

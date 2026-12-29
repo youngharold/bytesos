@@ -34,6 +34,7 @@ type Shown struct {
 	Page  []Line          `json:"page,omitempty"`
 	Every float64         `json:"every,omitempty"` // seconds until it wants to know the time again
 	Error string          `json:"error,omitempty"`
+	Ours  bool            `json:"ours,omitempty"` // the mistake is not the program's
 }
 
 // Line is one line of the page

@@ -13,7 +13,7 @@ Our own kernel comes later. Until then a Linux kernel does its work below, and o
 | D | Find the fault of a Windows: plug the phone into one that runs, or start the computer from the phone and [check the one on its disk](plug.md#checking-a-windows-that-does-not-start), [save its files](plug.md#saving-the-files-first), and [repair three things](plug.md#three-repairs) that keep it from starting | tested in parts, [not yet on a real Windows](helper.md) |
 | E | Speak to the phone instead of typing | the phone hears and writes down a sentence by itself; next, people speak to it |
 | F | Lights and switches, and [a stronger model with your own key](../start/README.md#a-stronger-model-with-your-own-key) when the small one is stuck | the key: tested with pretended companies, on [old computers](plug.md#a-stronger-ai-with-your-own-key) as well, not yet on the phone. The lights: planned |
-| G | [Say what you need, and an AI writes the small program for it](programs.md) | works with virtual computers and a model at home. The phone comes next |
+| G | [Say what you need, and an AI writes the small program for it](programs.md) | works on the phone and on virtual computers, with a model at home |
 
 The table below has all steps, also those far away.
 

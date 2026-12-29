@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"bytesos/door"
+	"bytesos/programs/keep"
 )
 
 // doorway is how home works on this computer. The way in is the cable to the
@@ -80,7 +81,7 @@ type doorway struct {
 	runs              int
 	air               *air                                                              // the computer's own Wi-Fi
 	far               *far                                                              // and its stronger AI
-	programs          *littles                                                          // and what an AI has written for somebody here
+	programs          *keep.Programs                                                    // and what an AI has written for somebody here
 	join              func(n network, proved bool, home string) (trial bool, err error) // see hardware.join
 }
 
@@ -540,7 +541,7 @@ func (d *doorway) putOn(name, id string, image []byte, own Own, is tag, here boo
 				return err
 			}
 		}
-		if all, ok := d.programs.brought(); ok {
+		if all, ok := d.programs.Brought(); ok {
 			if err := putLittles(to, size, keep, own, all); err == nil {
 				took = true
 			} else if !errors.Is(err, errSmall) {
@@ -553,7 +554,7 @@ func (d *doorway) putOn(name, id string, image []byte, own Own, is tag, here boo
 		size = all
 		err := install(to, size, bytes.NewReader(image), int64(len(image)), own, also)
 		if err == nil && took {
-			d.programs.belong(own.Key, false)
+			d.programs.Belong(own.Key, false)
 		}
 		if err == nil && d.made != nil {
 			d.made(own, here)
@@ -614,7 +615,7 @@ func (d *doorway) handOver(system string) error {
 		}
 		b = door.Put(b, at, "far.next", string(w), 0o100600)
 	}
-	if all, ok := d.programs.brought(); ok {
+	if all, ok := d.programs.Brought(); ok {
 		w, err := json.Marshal(all)
 		if err != nil {
 			return err

@@ -149,14 +149,14 @@ def show(s):
     n = now()
     return [text(fixed(2.5)), text(fixed(1.005, 1)), text(0.1 + 0.2), text(round(2.5)), text(round(2.345, 2)), text(clock(3725)), text(clock(-61)),
         text(number("12,50 €", 0)), text(number("x", 7)), text(sum([1, 2.5])), text(floor(-1.5)), text(sqrt(16)), text(n["weekday"]), text(n["hour"]),
-        text(0 <= random(6) and random(6) < 6), text(10 / 4), text(10 // 4), text(number(None, "no")), text(type(number("3"))), text(type(number("3.5")))]
+        text(0 <= random(6) and random(6) < 6), text(10 / 4), text(10 // 4), text(number(None, "no")), text(type(number("3"))), text(type(number("3.5"))), text(two(7)), text(two(59))]
 `
 	a := Do(Step{Text: code, Now: noon, Seed: 5})
 	got := []string{}
 	for _, l := range a.Page {
 		got = append(got, l.Text)
 	}
-	if g, want := strings.Join(got, "|"), "2.50|1.0|0.3|3|2.35|1:02:05|-1:01|12.5|7|3.5|-2|4|1|12|True|2.5|2|no|int|float"; g != want {
+	if g, want := strings.Join(got, "|"), "2.50|1.0|0.3|3|2.35|1:02:05|-1:01|12.5|7|3.5|-2|4|1|12|True|2.5|2|no|int|float|07|59"; g != want {
 		t.Errorf("%s %s\nwant %s", a.Error, g, want)
 	}
 }

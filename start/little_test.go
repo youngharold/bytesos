@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"bytesos/programs"
+	"bytesos/programs/keep"
 )
 
 func pagesOf() map[string][]programs.Line {
@@ -97,26 +98,26 @@ func TestProgramPages(t *testing.T) {
 				}
 			}
 			for leaf := range 40 {
-				s.pc.little.leaf = leaf
+				s.little.leaf = leaf
 				s.draw(c)
 				if leaf == 0 {
 					picture(name)
 				}
 				check(s, name)
 				for _, p := range s.places {
-					before, l := len(s.way), s.pc.little
+					before, l := len(s.way), s.little
 					for len(s.pc.orders) > 0 {
 						<-s.pc.orders
 					}
 					p.do(s)
 					if len(s.pc.orders) > 0 {
-						var d Do
+						var d keep.Deed
 						json.Unmarshal((<-s.pc.orders).Body, &d)
 						got[d.ID] = true
 					} else if v := s.at(); v.group == "field" {
 						got[v.check] = true
 					}
-					if s.pc.little = l; len(s.way) > before {
+					if s.little = l; len(s.way) > before {
 						s.way = s.way[:before]
 					} else if len(s.way) < before {
 						s.open(visit{page: "program"})
@@ -196,8 +197,8 @@ func TestUseProgram(t *testing.T) {
 		}
 		s.draw(c)
 	}
-	var d Do
-	var m Make
+	var d keep.Deed
+	var m keep.Wish
 
 	// A new one, with the keyboard
 	press("p")
@@ -220,7 +221,7 @@ func TestUseProgram(t *testing.T) {
 		t.Error("a late answer of one that is gone opens it again")
 	}
 	s.arrived(&Running{Name: "Tea", New: true, Shown: programs.Shown{Page: pagesOf()["tips"], Every: 1}})
-	if s.at().page != "program" || s.pc.little.name != "Tea" {
+	if s.at().page != "program" || s.little.name != "Tea" {
 		t.Fatal(s.at().page)
 	}
 	if at, ok := s.due(); !ok || at.Sub(s.now) != time.Second {
@@ -231,7 +232,7 @@ func TestUseProgram(t *testing.T) {
 		t.Error("it runs although nobody sees it")
 	}
 	s.arrived(&Running{Name: "Other", New: true, Shown: programs.Shown{Page: pagesOf()["eggs"]}})
-	if s.at().page != "about" || s.pc.little.name != "Tea" {
+	if s.at().page != "about" || s.little.name != "Tea" {
 		t.Error("another one takes the screen")
 	}
 	s.back()
@@ -245,7 +246,7 @@ func TestUseProgram(t *testing.T) {
 	}
 	press("1", "2", ".", "5", "0", "enter")
 	orderOf(t, s, "program", &d)
-	if d != (Do{Name: "Tea", Do: "tap", ID: "bill", Said: "12.50"}) || s.at().page != "program" {
+	if d != (keep.Deed{Name: "Tea", Do: "tap", ID: "bill", Said: "12.50"}) || s.at().page != "program" {
 		t.Error(d, s.at().page)
 	}
 	// The frame stays on the field, also when something new stands above it. So the next
@@ -264,8 +265,8 @@ func TestUseProgram(t *testing.T) {
 		t.Fatal(v, s.typed)
 	}
 	press("enter", "enter", "back")
-	d = Do{}
-	if orderOf(t, s, "program", &d); d != (Do{Name: "Tea", Do: "tap", ID: "bill", Said: "oil"}) || len(s.pc.orders) != 0 || s.at().page != "program" {
+	d = keep.Deed{}
+	if orderOf(t, s, "program", &d); d != (keep.Deed{Name: "Tea", Do: "tap", ID: "bill", Said: "oil"}) || len(s.pc.orders) != 0 || s.at().page != "program" {
 		t.Error(d, len(s.pc.orders), s.at().page)
 	}
 	// The page after it has no field: then the frame is nowhere, and not on something else
@@ -288,21 +289,21 @@ func TestUseProgram(t *testing.T) {
 	}
 	s.arrived(&Running{Name: "Tea", Shown: programs.Shown{Page: append([]programs.Line{{Kind: "button", Text: "Clear all", ID: "clear"}}, pagesOf()["tips"]...)}})
 	s.draw(c)
-	s.pc.little.on = "field:bill"
+	s.little.on = "field:bill"
 	s.draw(c)
 	press("down")
 	if id := s.places[s.pc.focus].id; !strings.HasPrefix(id, "tap:") || id == "tap:clear" {
 		t.Error("the frame cannot leave the field:", id)
 	}
-	s.pc.little.sent = s.now // a clock does not press when nobody has answered yet
-	if s.step(Do{Do: "time"}); len(s.pc.orders) != 0 {
+	s.little.sent = s.now // a clock does not press when nobody has answered yet
+	if s.step(keep.Deed{Do: "time"}); len(s.pc.orders) != 0 {
 		t.Error("it asks again and again")
 	}
 
 	s.arrived(&Running{Name: "Tea", Shown: programs.Shown{Page: pagesOf()["sum"]}})
 	for _, k := range []struct{ key, id string }{{"7", "k0"}, {"+", "k15"}, {"=", "k14"}, {"x", "k7"}} {
 		press(k.key)
-		d = Do{}
+		d = keep.Deed{}
 		if orderOf(t, s, "program", &d); d.ID != k.id {
 			t.Error(k, d)
 		}
@@ -319,7 +320,7 @@ func TestUseProgram(t *testing.T) {
 		}
 		return "?"
 	}
-	s.pc.focus, s.pc.little.on = 1, ""
+	s.pc.focus, s.little.on = 1, ""
 	s.draw(c)
 	for _, w := range []struct{ key, on string }{{"", "7"}, {"right", "8"}, {"down", "5"}, {"down", "2"}, {"left", "1"}, {"up", "4"}, {"right", "5"}} {
 		if w.key != "" {
@@ -345,15 +346,15 @@ func TestUseProgram(t *testing.T) {
 	s.places[len(s.places)-2].do(s)
 	s.draw(c)
 	s.places[1].do(s)
-	d = Do{}
-	if orderOf(t, s, "program", &d); d.Do != "anew" || s.at().page != "program" || s.pc.little.name != "Tea" {
+	d = keep.Deed{}
+	if orderOf(t, s, "program", &d); d.Do != "anew" || s.at().page != "program" || s.little.name != "Tea" {
 		t.Error(d, s.at().page)
 	}
 
 	// While it comes, an Enter too many opens nothing
 	s.openProgram("Tips")
 	s.pc.focus = s.chosen()
-	d = Do{}
+	d = keep.Deed{}
 	orderOf(t, s, "program", &d)
 	if press("enter", "enter"); s.at().page != "program" || len(s.pc.orders) != 0 {
 		t.Error("it has opened", s.at().page)
@@ -375,8 +376,8 @@ func TestUseProgram(t *testing.T) {
 	}
 	s.draw(c)
 	s.places[1].do(s)
-	d = Do{}
-	if orderOf(t, s, "program", &d); d.Do != "away" || d.Name != "Tea" || s.at().page != "programs" || s.pc.little.name != "" {
+	d = keep.Deed{}
+	if orderOf(t, s, "program", &d); d.Do != "away" || d.Name != "Tea" || s.at().page != "programs" || s.little.name != "" {
 		t.Error(d, s.at().page)
 	}
 }

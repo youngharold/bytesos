@@ -25,7 +25,7 @@ bar(0.4)                             how far something is, from 0 to 1
 grid(3, [("1", "k1"), ("2", "k2")])  cells beside each other, here 3 columns. Each cell is a (text, id). For keys, boards and games
 every(1)                             call time(s) each second. It costs power, so only while something changes by itself. every(60) is enough for a date
 
-More functions besides those of the language: now() returns a dict with year, month, day, hour, minute, second, weekday (0 is Monday) and seconds (counted since 1970). clock(272) is "4:32". fixed(3.14159, 2) is "3.14". round(x), round(x, 2), floor(x), ceil(x), sqrt(x), sum(list), random(6) from 0 to 5. number("12,50", 0) reads what somebody typed, 0 if it is no number.
+More functions besides those of the language: now() returns a dict with year, month, day, hour, minute, second, weekday (0 is Monday) and seconds (counted since 1970). clock(272) is "4:32". two(7) is "07", for the time of day: str(now()["hour"]) + ":" + two(now()["minute"]). fixed(3.14159, 2) is "3.14". round(x), round(x, 2), floor(x), ceil(x), sqrt(x), sum(list), random(6) from 0 to 5. number("12,50", 0) reads what somebody typed, 0 if it is no number.
 
 The screen is small. At most about 8 lines, short words, the most important first. The words on the page are in the language of the person. Leave out thanks, hints about yourself and decoration. The screen has only plain letters, digits and the usual signs of a keyboard: no emoji, no arrows, no accents. What somebody does often is a button, a field is only for what must be typed. Think of what happens with an empty list, a zero and a wrong entry.
 

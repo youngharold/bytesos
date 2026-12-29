@@ -83,9 +83,15 @@ func TestNobodySpeaks(t *testing.T) {
 // Whoever taps again, or leaves the page, takes the microphone away at once.
 func TestQuiet(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
-	s := earsOf(t, "trap 'echo >"+gone+"' EXIT\ntrap 'exit 1' TERM\nsleep 60 | sleep 60")
+	ready := gone + "-not-yet"
+	s := earsOf(t, "trap 'echo >"+gone+"' EXIT\ntrap 'exit 1' TERM\necho >"+ready+"\nsleep 60 | sleep 60")
 	s.speak()
-	time.Sleep(300 * time.Millisecond)
+	for range 200 { // a busy computer takes its time
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if s.ears == nil {
 		t.Fatal("it does not listen")
 	}

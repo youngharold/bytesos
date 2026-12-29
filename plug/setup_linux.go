@@ -15,6 +15,7 @@ import (
 	"bytesos/ai"
 	wire "bytesos/cable"
 	"bytesos/door"
+	"bytesos/programs/keep"
 	"bytesos/wifi"
 )
 
@@ -77,7 +78,7 @@ func (h *hardware) setUp(what byte, f *face, d *doorway) {
 			if what == 'f' {
 				most = untilSeen
 			}
-			f.ask(sheet("That did not work", sentence(readHere(err).Error()), "Press Enter to go on."), most, nil) // the log gets less
+			f.ask(sheet("That did not work", sentence(keep.ReadHere(err).Error()), "Press Enter to go on."), most, nil) // the log gets less
 		}
 	}()
 }

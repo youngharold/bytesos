@@ -10,35 +10,15 @@ import (
 	"unicode/utf8"
 
 	"bytesos/programs"
+	"bytesos/programs/keep"
 )
 
-// Programs that an AI has written for somebody, see ../programs. This program only draws
-// their pages and passes on what was pressed. What a program does and remembers is with the
-// first program, which runs each step in a locked room.
+// Programs that an AI has written for somebody, see ../programs. This part only draws their
+// pages and passes on what was pressed. What a program does and remembers is with the first
+// program of a computer, or in shelf.go. Each step of one runs in a locked room.
 
-// Running is the program on the screen, as the first program tells it
-type Running struct {
-	Name string `json:"name"`
-	By   string `json:"by"`   // who has written it
-	Wish string `json:"wish"` // and what for
-	New  bool   `json:"new"`  // it has just been made, and opens by itself
-	programs.Shown
-}
-
-// Do is what somebody wants of a program: open, tap, time, anew or away
-type Do struct {
-	Name string `json:"name"`
-	Do   string `json:"do"`
-	ID   string `json:"id,omitempty"`
-	Said string `json:"said,omitempty"`
-}
-
-// Make is a wish for a new one, or for a change of the one with this name
-type Make struct {
-	Wish   string `json:"wish"`
-	Change string `json:"change,omitempty"`
-	Repair bool   `json:"repair,omitempty"` // it has made a mistake
-}
+// Running is the program on the screen, and what it says
+type Running = keep.Running
 
 type little struct {
 	now  *Running
@@ -49,63 +29,85 @@ type little struct {
 	on   string    // the thing on which the frame is. It stays there when the page changes
 }
 
-func (p *pc) say(do string, what any) {
-	b, err := json.Marshal(what)
-	if err == nil {
-		p.order(Order{do, b})
+// tell passes a deed or a wish on to whoever has the programs: the first program of a
+// computer, or this one itself, see shelf.go
+func (s *Screen) tell(do string, what any) {
+	if s.pc == nil {
+		s.shelf.take(s, what)
+		return
 	}
+	if b, err := json.Marshal(what); err == nil {
+		s.pc.order(Order{do, b})
+	}
+}
+
+func (s *Screen) programNames() []string {
+	if s.pc != nil {
+		return s.pc.look.Programs
+	}
+	return s.shelf.names()
 }
 
 // step passes something on to the program on the screen. What somebody presses while it still
 // works at the step before is not lost, the first program does one after the other.
-func (s *Screen) step(d Do) {
-	l := &s.pc.little
+func (s *Screen) step(d keep.Deed) {
+	l := &s.little
 	d.Name = l.name
 	if d.Do == "time" && !l.sent.IsZero() && s.now.Sub(l.sent) < time.Minute {
 		return
 	}
 	l.sent = s.now
-	s.pc.say("program", d)
+	s.tell("program", d)
 }
 
 func (s *Screen) openProgram(name string) {
-	s.pc.little = little{name: name}
+	s.little = little{name: name}
 	s.open(visit{page: "program"})
-	s.step(Do{Do: "open"})
+	s.step(keep.Deed{Do: "open"})
 }
 
 // arrived is what the first program says about a step, or that a new program is ready
-func (s *Screen) arrived(r *Running) {
-	l := &s.pc.little
+// opened says that it has just come to the screen by itself, and ended that a clock on the
+// screen has stopped: whoever waited for that wants to see it.
+func (s *Screen) arrived(r *Running) (opened, ended bool) {
+	l := &s.little
+	_, ticks := s.due()
 	page := s.at().page
-	if l.name != r.Name { // a late answer is nobody's business any more
-		if !r.New || page != "home" && page != "programs" {
-			return
-		}
+	switch opened = r.New && (page == "home" || page == "programs" || page == "making"); {
+	case opened: // also when it is a new text for the one that was there last
 		s.way = append(s.way[:1], visit{page: "programs"}, visit{page: "program"})
 		*l = little{name: r.Name}
-		s.pc.focus = s.chosen()
+		if s.pc != nil {
+			s.pc.focus = s.chosen()
+		}
+	case l.name != r.Name: // a late answer is nobody's business any more
+		return false, false
 	}
 	first := l.now == nil
 	l.now, l.sent, l.next = r, time.Time{}, time.Time{}
-	if first && s.at().page == "program" {
+	if first && s.pc != nil && s.at().page == "program" {
 		s.pc.focus = s.chosen()
 	}
 	if r.Every > 0 && r.Error == "" {
 		l.next = s.now.Add(time.Duration(min(max(r.Every, 0.2), 3600) * float64(time.Second)))
 	}
+	return opened, ticks && l.next.IsZero()
 }
 
 // due is when the program on the screen wants to know the time. It costs nothing while
 // nobody looks at it.
 func (s *Screen) due() (t time.Time, ok bool) {
-	l := &s.pc.little
+	l := &s.little
 	return l.next, s.at().page == "program" && !s.resting && !l.next.IsZero()
 }
 
 func (s *Screen) programList(c *canvas) {
-	all := s.pc.look.Programs
-	y := s.head(c, "Programs", "", grey) + 30
+	all := s.programNames()
+	right := ""
+	if s.shelf != nil && s.shelf.all.Unsaved() {
+		right = "cannot be saved now"
+	}
+	y := s.head(c, "Programs", right, paint["slow"]) + 30
 	type row struct {
 		title, small string
 		k            rgb
@@ -115,10 +117,23 @@ func (s *Screen) programList(c *canvas) {
 		s.typed = ""
 		s.open(visit{page: "words", group: "make"})
 	}}}
+	if m := s.making; m != nil {
+		title, small := m.title(), m.who+" is at it"
+		if m.why != "" {
+			small = "It did not work"
+		}
+		rows[0] = row{title, small, accent, func(s *Screen) { s.open(visit{page: "making"}) }}
+	} else if s.pc == nil && !s.conf.writes() {
+		rows = nil
+	}
 	for _, n := range all {
 		rows = append(rows, row{n, "", white, func(s *Screen) { s.openProgram(n) }})
 	}
-	l := &s.pc.little
+	l := &s.little
+	if len(rows) == 0 {
+		c.text("title", margin, y+100, grey, "There is no program yet")
+		return
+	}
 	room := max(1, (c.h-y-40)/170)
 	if len(rows) > room {
 		n := room - 1
@@ -126,8 +141,8 @@ func (s *Screen) programList(c *canvas) {
 		last := from+n >= len(rows)
 		rows = append([]row(nil), rows[from:min(from+n, len(rows))]...)
 		rows = append(rows, row{"More", "", grey, func(s *Screen) {
-			if s.pc.little.leaf++; last {
-				s.pc.little.leaf = 0
+			if s.little.leaf++; last {
+				s.little.leaf = 0
 			}
 		}})
 	}
@@ -147,12 +162,16 @@ func (s *Screen) programList(c *canvas) {
 
 // aboutProgram is what somebody can do with a program besides using it
 func (s *Screen) aboutProgram(c *canvas) {
-	l := &s.pc.little
+	l := &s.little
 	y := s.head(c, l.name, "", grey) + 40
 	if r := l.now; r != nil {
 		say := "You wanted: " + r.Wish
 		if r.By != "" {
-			say += "\n" + r.By + " has written it. It sees nothing of this computer and cannot reach the network."
+			by := r.By
+			if strings.HasPrefix(by, "AI ") {
+				by = "The " + by
+			}
+			say += "\n" + by + " has written it. It sees nothing of this device and cannot reach the network."
 		}
 		for _, t := range c.lines("body", plain.Replace(say), c.w-2*margin, 5) {
 			c.text("body", margin, y+60, grey, t)
@@ -160,7 +179,7 @@ func (s *Screen) aboutProgram(c *canvas) {
 		}
 		y += 50
 	}
-	for _, a := range []struct {
+	for i, a := range []struct {
 		say string
 		do  func(*Screen)
 	}{
@@ -172,6 +191,12 @@ func (s *Screen) aboutProgram(c *canvas) {
 		{"Take it away", func(s *Screen) { s.open(visit{page: "away"}) }},
 	} {
 		r := rect{margin - 40, y, c.w - 2*margin + 80, 190}
+		if i == 0 && s.making.busy() { // one after the other
+			c.text("title", margin, y+122, grey, a.say)
+			c.right("body", c.w-margin, y+118, grey, "after the one being written")
+			y += 190
+			continue
+		}
 		s.touchable(c, r, a.do)
 		c.text("title", margin, y+122, white, a.say)
 		c.right("title", c.w-margin, y+122, accent, "›")
@@ -180,18 +205,18 @@ func (s *Screen) aboutProgram(c *canvas) {
 }
 
 func (s *Screen) awayProgram(c *canvas) {
-	l := &s.pc.little
+	l := &s.little
 	title, say, yes, no := "Take it away?", "\""+l.name+"\" and everything that it remembers will be gone.", "Take it away", "Keep it"
 	do := func(s *Screen) {
-		s.step(Do{Do: "away"})
-		s.pc.little = little{}
+		s.step(keep.Deed{Do: "away"})
+		s.little = little{}
 		s.way = append(s.way[:1], visit{page: "programs"})
 	}
 	if s.at().group == "anew" {
 		title, say, yes, no = "Begin anew?", "\""+l.name+"\" will forget everything.", "Begin anew", "Leave it"
 		do = func(s *Screen) {
 			s.way = append(s.way[:1], visit{page: "programs"}, visit{page: "program"})
-			s.step(Do{Do: "anew"})
+			s.step(keep.Deed{Do: "anew"})
 		}
 	}
 	y := s.head(c, title, "", grey) + 130
@@ -291,7 +316,7 @@ func (b block) draw(s *Screen, c *canvas, x, y, w, room int) {
 	l := b.lines[0]
 	say := plain.Replace(l.Text)
 	press := func(r rect, say, id string) {
-		s.touchable(c, r, func(s *Screen) { s.step(Do{Do: "tap", ID: id}) })
+		s.touchable(c, r, func(s *Screen) { s.step(keep.Deed{Do: "tap", ID: id}) })
 		p := &s.places[len(s.places)-1]
 		p.say, p.id = say, "tap:"+id
 	}
@@ -347,7 +372,7 @@ func (b block) draw(s *Screen, c *canvas, x, y, w, room int) {
 		s.touchable(c, r, func(s *Screen) {
 			s.typed = ""
 			s.open(visit{page: "words", group: "field", check: l.ID})
-			s.pc.little.on = fieldID + l.ID
+			s.little.on = fieldID + l.ID
 		})
 		s.places[len(s.places)-1].id = fieldID + l.ID
 		c.text("body", x+30, r.y+r.h/2+18, grey, c.cut("body", say, w-60))
@@ -366,9 +391,9 @@ func (b block) draw(s *Screen, c *canvas, x, y, w, room int) {
 			key(rect{x + i%n*(wide+gapHigh), y + 6 + i/n*(buttonHigh+gapHigh), wide, buttonHigh}, plain.Replace(l.Text), "body", 18, k, l.ID)
 		}
 	case "grid":
-		high, wide := b.cell(w, room), w/l.Wide
+		high, wide := b.cell(w, room), w/max(1, l.Wide)
 		for i, k := range l.Cells {
-			r := rect{x + i%l.Wide*wide + 6, y + i/l.Wide*high + 6, wide - 12, high - 12}
+			r := rect{x + i%max(1, l.Wide)*wide + 6, y + i/max(1, l.Wide)*high + 6, wide - 12, high - 12}
 			key(r, plain.Replace(k.Text), "title", 26, keyGrey, k.ID)
 		}
 	}
@@ -413,7 +438,7 @@ func columns(c *canvas, all []block, w, room int) (parts [][]block) {
 
 // program is the page of one. The program says what is on it, and this says where.
 func (s *Screen) program(c *canvas) {
-	l := &s.pc.little
+	l := &s.little
 	title := l.name
 	var page []programs.Line
 	if l.now != nil {
@@ -438,7 +463,11 @@ func (s *Screen) program(c *canvas) {
 		c.text("title", margin, y+100, grey, "It comes…")
 		return
 	case l.now.Error != "":
-		for _, t := range c.lines("title", "It has made a mistake", c.w-2*margin, 2) {
+		say := "It has made a mistake"
+		if l.now.Ours {
+			say = "It cannot run just now"
+		}
+		for _, t := range c.lines("title", say, c.w-2*margin, 2) {
 			c.text("title", margin, y+100, paint["slow"], t)
 			y += 110
 		}
@@ -447,9 +476,20 @@ func (s *Screen) program(c *canvas) {
 			y += 70
 		}
 		wide := min(1100, c.w-2*margin)
+		if l.now.Ours { // no AI can repair that
+			s.choice(c, rect{margin, y + 90, wide, 180}, "Try again", false, func(s *Screen) {
+				s.little.now = nil
+				s.step(keep.Deed{Do: "open"})
+			})
+			return
+		}
+		if s.making.busy() {
+			c.text("body", margin, y+190, grey, c.cut("body", "The AI can repair it when it has written the other one", c.w-2*margin))
+			return
+		}
 		s.choice(c, rect{margin, y + 90, wide, 180}, "Let the AI repair it", false, func(s *Screen) {
 			s.way = append(s.way[:1], visit{page: "programs"})
-			s.pc.say("make", Make{Change: s.pc.little.name, Repair: true})
+			s.tell("make", keep.Wish{Change: s.little.name, Repair: true})
 		})
 		return
 	}
@@ -512,7 +552,7 @@ func (s *Screen) program(c *canvas) {
 	}
 	if of > 1 {
 		r := rect{margin - 40, c.h - more, c.w - 2*margin + 80, more - 10}
-		s.touchable(c, r, func(s *Screen) { s.pc.little.leaf = (s.pc.little.leaf + 1) % of })
+		s.touchable(c, r, func(s *Screen) { s.little.leaf = (s.little.leaf + 1) % of })
 		c.text("body", margin, r.y+80, accent, "More")
 		c.right("body", c.w-margin, r.y+80, grey, fmt.Sprintf("%d of %d", l.leaf%of+1, of))
 	}
@@ -520,19 +560,16 @@ func (s *Screen) program(c *canvas) {
 
 // typedWords is what was typed for a program. ok is false when it was meant for the model
 func (s *Screen) typedWords(q string) (ok bool) {
-	if s.pc == nil {
-		return false
-	}
 	v := *s.at()
 	switch {
 	case v.page != "words" || v.group == "":
 		return false
 	case v.group == "make":
 		s.way = append(s.way[:1], visit{page: "programs"})
-		s.pc.say("make", Make{Wish: q, Change: v.check})
+		s.tell("make", keep.Wish{Wish: q, Change: v.check})
 	case v.group == "field":
 		s.back()
-		s.step(Do{Do: "tap", ID: v.check, Said: q})
+		s.step(keep.Deed{Do: "tap", ID: v.check, Said: q})
 	}
 	s.typed = ""
 	return true
@@ -559,19 +596,19 @@ func (s *Screen) stay() {
 	case v.page == "words" && v.group == "field": // back there soon
 		return
 	case v.page != "program":
-		p.little.on = ""
+		s.little.on = ""
 		return
 	}
-	is := func(o place) bool { return o.id == p.little.on }
-	if p.little.on != "" && (p.focus < 0 || p.focus >= len(s.places) || !is(s.places[p.focus])) { // two of them can be the same
+	is := func(o place) bool { return o.id == s.little.on }
+	if s.little.on != "" && (p.focus < 0 || p.focus >= len(s.places) || !is(s.places[p.focus])) { // two of them can be the same
 		if i := slices.IndexFunc(s.places, is); i >= 0 {
 			p.focus = i
-		} else if strings.HasPrefix(p.little.on, fieldID) { // whoever has just typed must not press what is there now
+		} else if strings.HasPrefix(s.little.on, fieldID) { // whoever has just typed must not press what is there now
 			p.focus = noPlace
 		}
 	}
-	if p.little.on = ""; p.focus >= 0 && p.focus < len(s.places) {
-		p.little.on = s.places[p.focus].id
+	if s.little.on = ""; p.focus >= 0 && p.focus < len(s.places) {
+		s.little.on = s.places[p.focus].id
 	}
 }
 
@@ -592,7 +629,7 @@ func (s *Screen) near(way string) int {
 	if p.focus < 0 || p.focus >= len(s.places) {
 		return min(1, len(s.places)-1)
 	}
-	p.little.on = ""
+	s.little.on = ""
 	mid := func(r rect) (x, y int) { return r.x + r.w/2, r.y + r.h/2 }
 	x, y := mid(s.places[p.focus].rect)
 	best, far := p.focus, 0
@@ -617,7 +654,7 @@ func (s *Screen) near(way string) int {
 
 // fieldName is what stands on the field with this id
 func (s *Screen) fieldName(id string) string {
-	if r := s.pc.little.now; r != nil {
+	if r := s.little.now; r != nil {
 		for _, l := range r.Page {
 			if l.Kind == "field" && l.ID == id {
 				return plain.Replace(l.Text)

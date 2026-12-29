@@ -13,11 +13,14 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 	_ "time/tzdata"
 
 	"bytesos/door"
 	"bytesos/outside"
+	"bytesos/programs/keep"
 )
 
 type Config struct {
@@ -33,6 +36,8 @@ type Config struct {
 	Own *OwnModel `json:"own"` // the model on this device
 
 	Listen *Ears `json:"listen"` // turns a sentence into text, on this device
+
+	Programs string `json:"programs"` // the folder for small programs that an AI writes, see shelf.go
 
 	Outside *outside.Model `json:"outside"` // the one of a company, for what the others do not know
 }
@@ -80,6 +85,7 @@ func turnOf(s string) int {
 
 func main() {
 	log.SetFlags(0)
+	inRoom()
 	file := flag.String("config", "", "configuration file")
 	dev := flag.String("panel", "/dev/fb0", "the screen")
 	tty := flag.String("tty", "/dev/tty1", "text screen to keep quiet")
@@ -126,12 +132,17 @@ func main() {
 		}()
 	}
 	log.Printf("screen %dx%d, turned %s", p.w, p.h, conf.Turn)
+	outliveLog()
 	turns := make(chan string, 1)
 	if conf.Feel != "" {
 		go feel(conf.Feel, turns)
 	}
 	run(conf, p, c, touches, turns)
 }
+
+// outliveLog keeps this going when the program that writes the log down has ended first. That
+// happens when the device is switched off, and then there is still something to save.
+func outliveLog() { signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE) }
 
 // feel passes on what the program for the motion sensor says. If that program
 // ends, the picture stays as it is, and it gets another chance later.
@@ -170,6 +181,18 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 	if s.door, err = newWay("/", conf.Door); err != nil {
 		log.Print("no door: ", err)
 	}
+	why, tried := "", time.Now()
+	programs := func() {
+		if conf.Programs == "" || s.shelf != nil {
+			return
+		}
+		tried = time.Now()
+		if s.shelf, err = newShelf(conf.Programs, newRooms()); err != nil && err.Error() != why {
+			why = err.Error()
+			log.Print("no programs: ", why)
+		}
+	}
+	programs()
 	house, answers := make(chan news, 1), make(chan reply, 1)
 	found, finding, missed := make(chan *Computer, 1), false, 0
 	asking := false
@@ -185,7 +208,7 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		from := time.Now()
 		s.draw(c)
 		drawn := time.Now()
-		if err := p.show(c.pix); err != nil {
+		if err := p.show(c); err != nil {
 			log.Fatal("screen: ", err)
 		}
 		s.drawnNow()
@@ -193,7 +216,8 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			log.Printf("slow picture: %d ms to draw, %d ms to send", drawn.Sub(from).Milliseconds(), time.Since(drawn).Milliseconds())
 		}
 	}
-	last := time.Now() // when a finger was last here
+	last := time.Now()                         // when somebody was last here
+	worked, touched, woken := last, last, last // the regular work, a finger, a program that has opened by itself
 	var g gesture
 	skip := false // the touch that wakes the screen does nothing else
 	look()
@@ -203,24 +227,37 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 		// Wake up on the full minute for the clock, more often while somebody
 		// is here, and every second only while the agent thinks
 		rest := time.Duration(conf.Rest) * time.Second
+		due, ticks := s.due()
+		if ticks && touched.After(woken) { // a timer stays on the screen for longer, when somebody looks at it
+			rest = max(rest, 30*time.Minute)
+		}
 		if s.plug.Card != "" || s.helper.Card != "" { // somebody is walking to a computer and back
 			rest = max(rest, 10*time.Minute)
 		}
+		usual := time.Minute // between two rounds of the regular work
+		if !s.resting {
+			usual = 15 * time.Second
+		}
 		wait := now.Truncate(time.Minute).Add(time.Minute + 20*time.Millisecond).Sub(now)
 		if !s.resting {
-			wait = min(wait, 15*time.Second)
+			wait = min(wait, usual)
 			wait = min(wait, max(time.Millisecond, time.Until(last.Add(rest))))
 		}
-		if !s.asking.IsZero() {
+		if !s.asking.IsZero() || s.at().page == "making" && !s.resting && s.making.busy() {
 			wait = min(wait, time.Second)
 		}
+		if ticks {
+			wait = min(wait, max(10*time.Millisecond, time.Until(due)))
+		}
 		if s.plug.Card != "" || s.helper.Card != "" || s.plug.Off && !s.resting || time.Since(s.switching) < 8*time.Second {
-			wait = min(wait, 2*time.Second)
+			usual = 2 * time.Second
+			wait = min(wait, usual)
 		}
 		select {
 		case t := <-touches:
 			x, y := c.seen(t.x, t.y)
 			last = time.Now()
+			touched = last
 			if t.kind == "down" {
 				skip = s.resting
 				if skip {
@@ -292,6 +329,21 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			last = time.Now()
 			s.hears(h)
 			show()
+		case r := <-s.shelf.results():
+			s.now = time.Now()
+			opened, ended := s.arrived(&r)
+			if opened || ended {
+				last, s.resting = s.now, false
+			}
+			if opened {
+				woken = last
+			}
+			show()
+		case f := <-s.shelf.news():
+			if f(s) {
+				last, s.resting = time.Now(), false
+			}
+			show()
 		case a := <-answers:
 			s.asking = time.Time{}
 			s.answer, s.badly, s.by = plain.Replace(a.text), a.err != nil, a.by
@@ -303,6 +355,18 @@ func run(conf Config, p *panel, c *canvas, touches <-chan finger, turns <-chan s
 			last = time.Now()
 			show()
 		case <-time.After(wait):
+			if t, ok := s.due(); ok && !time.Now().Before(t) {
+				s.now = time.Now()
+				s.little.next = s.now.Add(10 * time.Second) // if no answer comes
+				s.step(keep.Deed{Do: "time"})
+				if time.Since(last) < rest && time.Since(worked) < usual { // nothing else has to be done
+					continue
+				}
+			}
+			worked = time.Now()
+			if worked.Sub(tried) >= time.Minute {
+				programs()
+			}
 			if !s.resting && time.Since(last) >= rest && s.asking.IsZero() {
 				s.resting, s.typed = true, ""
 				s.way = s.way[:1]

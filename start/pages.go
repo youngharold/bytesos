@@ -96,6 +96,10 @@ type Screen struct {
 	outgoing chan string // the text of it, after the yes
 	far      bool        // the answer comes from there
 
+	little little  // the program on the screen
+	shelf  *shelf  // where they are, on a device that is no computer
+	making *making // the one that an AI writes right now
+
 	pc *pc // on an ordinary computer, see pc.go
 }
 
@@ -175,6 +179,18 @@ func (s *Screen) draw(c *canvas) {
 		s.words(c)
 	case "send":
 		s.sendPage(c)
+	case "programs":
+		s.programList(c)
+	case "program":
+		s.program(c)
+	case "about":
+		s.aboutProgram(c)
+	case "away":
+		s.awayProgram(c)
+	case "making":
+		s.makingPage(c)
+	case "may":
+		s.mayPage(c)
 	case "help", "help-look", "help-plan", "help-work", "help-done", "help-did", "help-report":
 		s.helpPage(c, v)
 	default:
@@ -320,16 +336,23 @@ func (s *Screen) rows(c *canvas, x, y, w, h int) {
 			all = append(all, helper)
 		}
 	}
+	if s.shelf != nil {
+		all = append(all, row{visit{page: "programs"}, func(r rect) { s.programsRow(c, r) }})
+	}
 	if s.conf.asks() != nil || s.conf.Outside != nil {
 		all = append(all, row{visit{page: "ask"}, func(r rect) { s.askRow(c, r) }})
 	}
-	if len(all) > 6 {
-		all = all[:6] // more pages come when somebody needs them
+	if len(all) > 7 {
+		all = all[:7] // more pages come when somebody needs them
 	}
-	each := min(h/len(all), 340)
-	y += (h - each*len(all)) / 2
+	lines := min(len(all), 6) // the last two stand beside each other when there are more
+	each := min(h/lines, 340)
+	y += (h - each*lines) / 2
 	for i, a := range all {
-		r := rect{x, y + i*each, w, each}
+		r := rect{x, y + min(i, 5)*each, w, each}
+		if len(all) > lines && i >= 5 {
+			r.x, r.w = x+(i-5)*w/2, w/2
+		}
 		s.touchable(c, r, func(s *Screen) { s.open(a.do) })
 		if i > 0 {
 			c.fill(rect{r.x + 40, r.y - 1, r.w - 80, 2}, faint)
@@ -406,6 +429,9 @@ func (s *Screen) askRow(c *canvas, r rect) {
 	mid := r.y + r.h/2
 	c.text("title", r.x+40, mid-16, accent, "Ask")
 	say := s.conf.who()
+	if r.w < 800 {
+		say = ""
+	}
 	switch {
 	case !s.asking.IsZero():
 		say = "thinking…"

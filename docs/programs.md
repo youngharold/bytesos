@@ -1,10 +1,20 @@
 # Small programs that an AI writes for you
 
-You say what you need: "a timer for tea", "how many glasses of water I drink", "a tip calculator". A model writes a small program for exactly that, the computer tries it, and it is on your screen. There is no shop, no account and nothing to install.
+You say what you need: "a timer for tea", "how many glasses of water I drink", "a tip calculator". A model writes a small program for exactly that, the device tries it, and it is on your screen. There is no shop, no account and nothing to install.
 
-**State, December 29, 2026:** it works on virtual old computers. A model of 35 billion parameters on a computer at home has written real programs for it. No real old computer has done it yet, and the phone cannot do it yet.
+**State, December 29, 2026:** it works on a real phone, the [Nexus 6P](../devices/angler.md), and on virtual old computers. A model of 35 billion parameters on a computer at home writes the programs. No real old computer has done it yet.
 
-## Using it
+## Using it on a phone
+Touch **Programs** on the first page, then **Make a new one**. Type what you need with the keys on the screen, or [say it](../start/README.md). The rest happens by itself:
+
+1. The letter goes to the AI at home that also answers your questions, so there is nothing to agree to. The page says what is happening. You can put the phone away: it goes on, and when the program is ready the screen wakes and shows it. Our first one, "water glasses goal 8", was there after less than a minute.
+2. When that one does not answer, or cannot do it, the phone says so. If you have [set up a company's model](plug.md#a-stronger-ai-with-your-own-key), you can ask that one. The page shows what would leave your home and to whom. **Read every word** shows all of it, and nothing goes out before you touch **Send it**.
+
+The programs and what they remember are in one file on the phone's storage. What you have pressed is on the storage a few seconds later. A program with a clock keeps the screen on for half an hour. After that, or when you leave it, its clock stands still.
+
+The small model on the phone itself is not used for this: it is too small to write programs.
+
+## Using it on a computer
 At the start screen of a computer with BytesOS choose **Programs**, or press `P`.
 
 1. **Make a new one.** Type what you need in your own words, on the keyboard or with the keys on the screen.
@@ -19,14 +29,14 @@ Up to 30 programs stay on the disk when BytesOS is installed there, together wit
 ## What a program can do, and what not
 It gets what somebody pressed, typed, and what time it is. It says what stands on its page. That is all:
 
-- **no files, no network, no other program, nothing of the computer.** Not because it is forbidden to it: the language has no words for these things.
-- It is run in a locked room of its own as well: a process without rights, without files and without a socket, with at most 128 MB of memory, and with a short list of what it may ask the kernel for.
-- One that never ends or eats all memory loses the step it was in, and what it remembered before that step stays.
+- **no files, no network, no other program, nothing of the device.** Not because it is forbidden to it: the language has no words for these things.
+- It is run in a locked room of its own as well: a process without rights, without files and without a socket, with little memory, and with a short list of what it may ask the kernel for. On a real phone we have put a program in there that had broken out of its language, and had it try to open files, use the network, start and stop other programs and get rights. It could do none of that.
+- One that never ends or eats all memory is stopped, at the latest after ten seconds. It loses the step it was in, and what it remembered before that stays.
 - **It costs nothing while you do not touch it.** A program is asleep between two steps. One with a clock is woken for each tick, and only as long as it is on the screen.
 
 So it does not matter much how clever, how careless or how bad the model was that wrote it. A program can show something wrong, forget what you told it, or be slow, but it cannot reach anything else.
 
-## What leaves the computer
+## What leaves your home
 Nothing by itself, and never what a program remembers as a whole. Three letters are possible. Each needs a yes on a page that says what is in it, and `all` shows every word:
 
 - **A new program:** your words and the rules.
@@ -60,7 +70,7 @@ Then the computer does what no person would have the patience for. It uses the n
 Our start screen draws the page. So every program looks like the rest of BytesOS and works with a finger, a mouse and a keyboard, on a small screen and on a large one, and the model never has to think about any of that.
 
 ## What it does not do yet
-- Programs are only at the computer's own screen, not on the phone and not from home.
+- Programs are only at the device's own screen. What you make on the phone is not on the computer, and home cannot open them.
 - They cannot look something up, ring, or know anything about your house. Each of these will be a word in the language that you allow for one program, or do not.
 - They cannot be shared. That is [step 12](roadmap.md), and it is why a program is a readable text with its wish beside it, and why the computer that runs it does not have to trust it.
 - The page is in plain letters of the English keyboard.

@@ -27,6 +27,8 @@ import (
 	"unsafe"
 
 	"bytesos/door"
+	"bytesos/programs/keep"
+	cells "bytesos/programs/room"
 )
 
 const (
@@ -169,12 +171,13 @@ func main() {
 	if err := h.far.bring("/far.next"); err != nil {
 		note("the stronger AI of the system before: %v", err)
 	}
-	h.programs = newLittles(&runners{}, h.keepLittles, note)
-	if err := h.programs.bring("/programs.next"); err != nil {
+	h.rooms = &cells.Rooms{New: newRoom}
+	h.programs = keep.New(h.rooms, h.keepLittles, note)
+	if err := h.programs.Bring("/programs.next"); err != nil {
 		note("the programs of the system before: %v", err)
 	}
 	d.programs = h.programs
-	last := h.programs.save
+	last := h.programs.Save
 	leavingPrograms.Store(&last)
 	f.programs.Store(h.programs)
 	h.way.set(h.far.now() != strong{})
@@ -332,10 +335,10 @@ func main() {
 				}
 			}
 		}
-		if r.Own != "" && !h.programs.knows(own) && !h.guestOf(own) {
+		if r.Own != "" && !h.programs.Knows(own.Key) && !h.guestOf(own) {
 			if all, err := littlesOf(r.Own, own); err != nil {
 				note("the programs on %s: %v", r.Own, err)
-			} else if _, err := h.programs.join(own.Key, all); err != nil {
+			} else if _, err := h.programs.Join(own.Key, all); err != nil {
 				note("the programs on %s: %v", r.Own, err)
 			}
 		}
@@ -758,8 +761,9 @@ type hardware struct {
 	guest     atomic.Pointer[ed25519.PublicKey] // see guestNow
 	window    atomic.Pointer[doorway]           // for a new home, see letIn
 	redraw    func()
-	far       *far                   // the stronger AI that it may ask
-	programs  *littles               // small ones that it has written for somebody
+	far       *far           // the stronger AI that it may ask
+	programs  *keep.Programs // small ones that it has written for somebody
+	rooms     *cells.Rooms
 	way       *way                   // into the internet, for that one
 	facts     atomic.Pointer[string] // about this computer, for whoever is asked
 	found     atomic.Pointer[string] // about the Windows on its disk, once somebody wanted to know
