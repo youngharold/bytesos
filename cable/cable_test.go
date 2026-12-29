@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -323,6 +324,13 @@ func TestWhose(t *testing.T) {
 	if got := string(s.whose("fe80::1")); got != "# BytesOS\nset whose=plug.home=abc\nset from=plug.from=fe80::1/123456/00ff\n" {
 		t.Error(got)
 	}
+	s.ai = "5:00aa"
+	if got := string(s.whose("fe80::1")); !strings.HasSuffix(got, "/00ff\nset ai=plug.ai=5:00aa\n") {
+		t.Error(got)
+	}
+	if got := string((&starter{ai: "5:00aa"}).whose("fe80::1")); got != "# BytesOS\n" { // nobody could fetch it
+		t.Error(got)
+	}
 	if got := string((&starter{whole: "1/2"}).whose("")); got != "# BytesOS\n" { // never empty: a file of no size is one that GRUB does not expect
 		t.Error(got)
 	}
@@ -341,40 +349,170 @@ func TestWhere(t *testing.T) {
 	}
 }
 
-func TestDraw(t *testing.T) {
+func TestFetchParts(t *testing.T) {
 	drive := bytes.Repeat([]byte("BytesOS "), 50_000)
-	sum := sha256.Sum256(drive)
+	sum := fmt.Sprintf("%x", sha256.Sum256(drive))
 	l, err := net.Listen("tcp6", "[::1]:0")
 	if err != nil {
 		t.Skip("no such network here")
 	}
 	defer l.Close()
+	short, wrong := strings.Repeat("0", 64), strings.Repeat("1", 64)
+	parts := map[string]Part{sum: {Of: bytes.NewReader(drive), Size: int64(len(drive))}, short: {Of: bytes.NewReader(drive), Size: int64(len(drive)) + 1},
+		wrong: {Of: bytes.NewReader(drive), At: 8, Size: 80}}
 	go func() {
 		for {
 			c, err := l.Accept()
 			if err != nil {
 				return
 			}
-			pour(c, bytes.NewReader(drive))
+			b := make([]byte, 64)
+			io.ReadFull(c, b)
+			if p, ok := parts[string(b)]; ok {
+				pour(c, p)
+			}
 			c.Close()
 		}
 	}()
 	at := l.Addr().String()
-	if b, err := draw(context.Background(), at, int64(len(drive)), sum[:]); err != nil || !bytes.Equal(b, drive) {
+	get := func(sum string, size int) ([]byte, error) {
+		r, err := open(context.Background(), at, sum, int64(size))
+		if err != nil {
+			return nil, err
+		}
+		defer r.Close()
+		return io.ReadAll(r)
+	}
+	if b, err := get(sum, len(drive)); err != nil || !bytes.Equal(b, drive) {
 		t.Error(len(b), err)
 	}
-	if _, err := draw(context.Background(), at, int64(len(drive)-1), sum[:]); err == nil {
-		t.Error("it took a part of it")
+	if b, err := get(wrong, 80); err != nil || !bytes.Equal(b, drive[8:88]) {
+		t.Error(len(b), err)
 	}
-	if _, err := draw(context.Background(), at, int64(len(drive)+1), sum[:]); err == nil {
+	if _, err := get(sum, len(drive)+1); err == nil {
 		t.Error("it took less than it wanted")
 	}
-	other := sha256.Sum256(drive[1:])
-	if _, err := draw(context.Background(), at, int64(len(drive)), other[:]); err == nil {
-		t.Error("it took another one")
+	if _, err := get(short, len(drive)+1); err == nil {
+		t.Error("a drive that ends too early")
 	}
+	if b, err := get(strings.Repeat("2", 64), 5); err == nil || len(b) > 0 {
+		t.Error("nobody has that", b)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	if r, err := open(ctx, at, strings.Repeat("3", 64), 5); err == nil {
+		stop()
+		if _, err := io.ReadAll(r); err == nil {
+			t.Error("it was ended")
+		}
+	}
+	stop()
 	l.Close()
-	if _, err := draw(context.Background(), at, 5, sum[:]); err == nil {
+	if _, err := get(sum, 5); err == nil {
 		t.Error("nobody is there")
+	}
+}
+
+func TestAIOnAStick(t *testing.T) {
+	stick := make([]byte, 3<<20)
+	copy(stick[2<<20:], "the model")
+	x := fmt.Sprintf("%x", sha256.Sum256([]byte("the model")))
+	list := func(text string) string {
+		b, line := AIList([]byte(text), 1)
+		copy(stick[1<<20:], b)
+		return "set ai=" + AI + line + "\n"
+	}
+	good := `{"model":{"at":2097152,"size":9,"sum":"` + x + `"}}`
+	line, parts, err := aiAt(bytes.NewReader(stick), []byte(list(good)), 1<<20, int64(len(stick)))
+	if err != nil || len(parts) != 2 || line[:2] != "1:" || parts[line[2:]].Size != listRoom {
+		t.Fatal(line, parts, err)
+	}
+	p := parts[x]
+	if b, err := io.ReadAll(io.NewSectionReader(p.Of, p.At, p.Size)); err != nil || string(b) != "the model" || p.Say == "" {
+		t.Error(string(b), err)
+	}
+	for _, bad := range []string{"", "[]", `{"model":{"at":5,"size":9,"sum":"` + x + `"}}`, `{"model":{"at":2097152,"size":0,"sum":"` + x + `"}}`, `{"model":{"at":2097152,"size":9223372036854775807,"sum":"` + x + `"}}`,
+		`{"model":{"at":3145727,"size":9,"sum":"` + x + `"}}`, `{"model":{"at":2097152,"size":9,"sum":"../x"}}`} {
+		if _, parts, err := aiAt(bytes.NewReader(stick), []byte(list(bad)), 1<<20, int64(len(stick))); err == nil {
+			t.Error("a list that cannot be:", bad, parts)
+		}
+	}
+	said := list(good)
+	stick[1<<20+9]++
+	for _, s := range []string{said, "", "set ai=x", strings.Replace(said, "=1:", "=0:", 1), said + "reboot\n"} {
+		if _, parts, err := aiAt(bytes.NewReader(stick), []byte(s), 1<<20, int64(len(stick))); err == nil {
+			t.Error(s, parts)
+		}
+	}
+}
+
+type pretended struct {
+	net.Conn
+	at string
+}
+
+func (p pretended) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.ParseIP(p.at), Port: 1} }
+
+type listener chan net.Conn
+
+func (l listener) Accept() (net.Conn, error) {
+	if c, ok := <-l; ok {
+		return c, nil
+	}
+	return nil, net.ErrClosed
+}
+func (l listener) Close() error   { return nil }
+func (l listener) Addr() net.Addr { return &net.TCPAddr{} }
+
+// A computer fetches its drive while its AI is on the way. And one whose cable was out begins anew
+func TestTwoAtOnce(t *testing.T) {
+	a, b := bytes.Repeat([]byte("a"), 1<<20), bytes.Repeat([]byte("b"), 1<<20)
+	one, two := fmt.Sprintf("%x", sha256.Sum256(a)), fmt.Sprintf("%x", sha256.Sum256(b))
+	l := make(listener)
+	defer close(l)
+	go (&starter{}).serve(l, map[string]Part{one: {Of: bytes.NewReader(a), Size: 1 << 20}, two: {Of: bytes.NewReader(b), Size: 1 << 20}})
+	ask := func(at, sum string) net.Conn {
+		here, there := net.Pipe()
+		here.SetDeadline(time.Now().Add(5 * time.Second))
+		l <- pretended{there, at}
+		if _, err := io.WriteString(here, sum); err != nil && sum != "" {
+			t.Error(err)
+		}
+		return here
+	}
+	starts := func(c net.Conn) { // it is given, and there is more to come
+		t.Helper()
+		if _, err := io.ReadFull(c, make([]byte, 1000)); err != nil {
+			t.Error(err)
+		}
+	}
+	whole := func(c net.Conn, more int) {
+		t.Helper()
+		if n, _ := io.Copy(io.Discard, c); int(n) != more {
+			t.Error(n, "of", more)
+		}
+	}
+	first, second := ask("fe80::1", one), ask("fe80::1", two)
+	starts(first)
+	starts(second)
+	other := ask("fe80::2", one)
+	starts(other)
+	anew := ask("fe80::1", one)
+	starts(anew)
+	whole(first, 0) // that one was ended
+	whole(second, 1<<20-1000)
+	whole(anew, 1<<20-1000)
+	whole(other, 1<<20-1000)
+	if n, _ := io.Copy(io.Discard, ask("192.0.2.1", "")); n != 0 { // not on this cable
+		t.Error(n)
+	}
+	var many []net.Conn
+	for range 5 {
+		many = append(many, ask("fe80::3", ""))
+	}
+	last := ask("fe80::3", one) // whoever has forgotten so many of them is still welcome
+	starts(last)
+	whole(last, 1<<20-1000)
+	for _, c := range many {
+		c.Close()
 	}
 }

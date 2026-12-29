@@ -22,11 +22,11 @@ def made(kind, memory=1024):   # two different start programs: iPXE, and that of
     e = Seen(c, kind); c.extra = [] if kind == "old" else ["-device", "virtio-rng-pci"]; return c, e
 def plugged(c, first): # onto the cable of the house
     c.nic = c.plain + (",bootindex=1" if first else ""); c.on(False); run("/b/brctl", "addif", "br0", c.lan); c.lan = "br0"
-def installed(c, e, r, disk, name=""): # at its own screen, as a person does it
+def installed(c, e, r, disk, name="", more=False): # at its own screen, as a person does it
     p = e.until(lambda p: e.colours(p) > 20, "start"); time.sleep(3); e.shot("start"); e.keys("i"); time.sleep(2); e.shot("which")
     e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys(name + "\n"); time.sleep(1); e.shot("sure"); e.keys("erase\n"); time.sleep(0.5); e.shot("busy"); t = time.time()
     while time.time() < t + 180 and b'"changed_disk"' not in open(c.log, "rb").read(): time.sleep(1)
-    r = c.report(9999); time.sleep(2); e.shot("done"); want(r.get("own_disk") == disk["name"] and r["disks_locked"], f"it has fetched BytesOS and put it on its disk at its own screen, {time.time() - t:.0f} s", r)
+    r = c.report(9999); time.sleep(2); e.shot("done"); want(r.get("own_disk") == disk["name"] and (more or r["disks_locked"]), f"it has fetched BytesOS and put it on its disk at its own screen, {time.time() - t:.0f} s", r)
 def met(at, c): # the home whose name it was given gets to know it, and once more after an installation: then it has a key of its own
     for _ in range(10):
         x = at.home("new", types="yes\n")
@@ -37,7 +37,7 @@ def ends(c): # all is well at the end
     q = subprocess.run(["grep", "-aoE", "BUG:|Oops|segfault|WARNING:.*|hung task", c.log], capture_output=True, text=True).stdout; want(not q, "the kernel has no complaint", q)
     c.off(); want(sums(f"{c.d}/nvme") == c.other, "its other disk is as it was")
 sata = lambda r: next(d for d in r["disks"] if d["kind"] != "NVMe SSD")
-what = sys.argv[1]; kind = what.removeprefix("next-").removeprefix("alone-")
+what = sys.argv[1]; kind = what.removeprefix("next-").removeprefix("alone-").removeprefix("ai-")
 if what == kind:             # home starts it
     c, e = made(kind); before = sums(f"{c.d}/sata"); log = open(f"{w}/start", "w+"); said = lambda: open(f"{w}/start").read()
     home = subprocess.Popen(["/w/build/plug/reach", "-key", f"{c.d}/home", "start", f"{w}/net.img"], stdout=log, stderr=subprocess.STDOUT); time.sleep(1)
@@ -57,6 +57,32 @@ if what == kind:             # home starts it
     want(r.get("own_disk") == disk["name"], ("it asks its network first, nobody answers, and " if kind == "old" else "") + "it starts from its own disk", r)
     if kind != "old": me = met(c, c)
     r = c.home("-on", me, "hello"); want(r[1] == "BytesOS", "and its home is there", r); ends(c)
+elif what.startswith("ai-"): # home starts one from a stick with an AI, and that one starts the next. The AI comes along both times
+    nice = lambda e: lambda p: e.colours(p) > 20
+    def thinks(at, who, name, e, more="", most=400):
+        end = time.time() + most; x = t = ""; t = time.time()
+        while time.time() < end and not ("ai  works and listens" in x and more in x): x = at.home("-on", who, "work")[1]; time.sleep(2)
+        want("ai  works and listens" in x and more in x, f"{name}, {time.time() - t:.0f} s", x); time.sleep(3); e.shot("thinks")
+    def wakes(c, e, name): # nobody at home can see the jobs of a computer that is only visited. So look at its screen, and ask it something
+        t = time.time(); e.keys("a"); time.sleep(3); e.shot("comes"); there = lambda: b"the list of wishes already" in open(c.log, "rb").read()
+        while time.time() < t + 300 and not there(): time.sleep(5); e.keys("a")       # as soon as it is there, A opens the page for questions
+        want(there(), f"{name}, {time.time() - t:.0f} s"); time.sleep(2); page = e.shot("asks"); e.keys("how much memory?\n"); time.sleep(4); now = e.shot("thinks"); end = time.time() + 240
+        while time.time() < end: # until the picture stays as it is
+            time.sleep(8); was, now = now, e.shot("answer")
+            if was[2] == now[2]: break
+        want(was[2] == now[2] and now[2] != page[2], f"it has answered, {time.time() - t:.0f} s"); e.keys("\x1b"); time.sleep(1); e.keys("\x1b"); time.sleep(1)
+    a, ae = made({"old": "new", "new": "old"}[kind], 2048); a.cpu = "Haswell-v4"; log = open(f"{w}/start", "w+"); said = lambda: open(f"{w}/start").read()
+    home = subprocess.Popen(["/w/build/plug/reach", "-key", f"{a.d}/home", "start", f"{w}/net.img"], stdout=log, stderr=subprocess.STDOUT); time.sleep(2); plugged(a, True)
+    try: r = a.report(300)
+    except Exception as x: ae.shot("failed"); say("FAIL", str(x)[:900], "HOME:", said()); say("NOT PASSED"); os._exit(1)
+    disk = sata(r); ae.until(nice(ae), "start"); time.sleep(3); ae.shot("sleeps"); wakes(a, ae, "home starts one, and there its AI wakes"); want("fetched the AI model" in said(), "home knows that", said())
+    installed(a, ae, r, disk, "First one", True); t = time.time(); p = ae.until(nice(ae), "kept", 280); want(ae.colours(p) > 20, f"its AI goes onto the disk, {time.time() - t:.0f} s"); time.sleep(3); want(a.report(9999)["disks_locked"], "then the disks are locked again"); home.kill(); a.off()
+    plugged(a, False); r = a.report(200); want(r.get("own_disk") == disk["name"], "it starts from its disk", r); me = met(a, a); thinks(a, me, "with its AI", ae, "kept on its disk")
+    b, e = made(kind, 2048); b.cpu = "Nehalem"; before = sums(f"{b.d}/sata"); ae.until(nice(ae), "giver-start"); time.sleep(3); ae.keys("n"); time.sleep(20); ae.shot("giver-waits"); plugged(b, True)
+    try: r = b.report(300)
+    except Exception as x: ae.shot("giver-failed"); say("FAIL", str(x)[:900]); say("NOT PASSED"); os._exit(1)
+    want(r["disks_locked"], "it starts the next one, with an older processor", r); e.until(nice(e), "start"); time.sleep(3); wakes(b, e, "and there the AI wakes as well")
+    ae.shot("giver-end"); want(sums(f"{b.d}/sata") == before, "nothing on its disk is changed"); x = a.home("-on", me, "log")[1]; want("fetched the AI model" in x and "that this helper" not in x, "the first one knows that", x[-900:]); ends(b); ends(a)
 elif what.startswith("alone-"): # another computer does, and nobody of them has a home
     a, ae = made({"old": "new", "new": "old"}[kind]); a.on("bare"); r = a.report(); disk = sata(r); installed(a, ae, r, disk, "First one"); a.off(); plugged(a, False); r = a.report(); want(r.get("own_disk") == disk["name"], "one computer has BytesOS, and no home", r)
     b, e = made(kind); before = sums(f"{b.d}/sata")

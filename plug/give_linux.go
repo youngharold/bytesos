@@ -9,13 +9,16 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 	"unsafe"
 
+	"bytesos/ai"
 	wire "bytesos/cable"
 	"bytesos/door"
 )
@@ -27,8 +30,11 @@ const (
 )
 
 type giveOrder struct {
-	Home string
-	Size int64
+	Home    string
+	Size    int64
+	List    []byte // of its AI, see passOn
+	ModelMB int64
+	Files   []piece // the open files behind the drive, in this order
 }
 
 // sealed is a file in memory that nobody can change any more
@@ -93,17 +99,21 @@ func (h *hardware) startOther(f *face) error {
 		return err
 	}
 	end := f.hold(sheet("One moment", "I read the system from the disk of this computer."))
-	drive, order, err := h.toGive(name, own)
+	files, order, err := h.toGive(name, own, f.shop.Load())
+	defer func() {
+		for _, f := range files {
+			f.Close()
+		}
+	}()
 	if end(); err != nil {
 		return err
 	}
-	defer drive.Close()
 	c, group, err := helper{mode: onGive, room: giveRoom, user: giveUser, rights: []uintptr{lowPort}, group: "give", share: "100000 100000"}.ready(order)
 	if err != nil {
 		return err
 	}
 	defer group.Close()
-	c.ExtraFiles = []*os.File{drive}
+	c.ExtraFiles = files
 	out, err := c.StdoutPipe()
 	if err != nil {
 		return err
@@ -117,7 +127,7 @@ func (h *hardware) startOther(f *face) error {
 	var mu sync.Mutex
 	var said []string
 	var why string
-	var done, whole, over bool
+	var done, whole, clever, over bool
 	news := make(chan bool, 1)
 	go func() {
 		defer func() { // nothing here may end the first program
@@ -143,7 +153,7 @@ func (h *hardware) startOther(f *face) error {
 				said = append(said[max(0, len(said)-3):], printable(g.Say, 200)) // the last four
 				note("starting another computer: %s", said[len(said)-1])
 			}
-			done, whole = done || g.Done, whole || g.Whole
+			done, whole, clever = done || g.Done, whole || g.Whole, clever || g.AI
 			if g.Error != "" {
 				why = printable(g.Error, 400)
 			}
@@ -157,7 +167,7 @@ func (h *hardware) startOther(f *face) error {
 	}()
 	for {
 		mu.Lock()
-		page, ended, bad, good := giving(said, done, whole), over, why, done
+		page, ended, bad, good := giving(said, done, whole, clever), over, why, done
 		mu.Unlock()
 		if ended {
 			if bad == "" && !good {
@@ -181,7 +191,8 @@ func (h *hardware) startOther(f *face) error {
 	}
 }
 
-func (h *hardware) toGive(name string, own Own) (drive *os.File, order []byte, err error) {
+// toGive is the drive, and the files of the AI that works here
+func (h *hardware) toGive(name string, own Own, shop *workshop) (files []*os.File, order []byte, err error) {
 	d, err := os.Open("/dev/" + name)
 	if err != nil {
 		return nil, nil, err
@@ -192,19 +203,40 @@ func (h *hardware) toGive(name string, own Own) (drive *os.File, order []byte, e
 		return nil, nil, err
 	}
 	defer debug.FreeOSMemory()
-	if drive, err = sealed(b); err != nil {
+	drive, err := sealed(b)
+	if err != nil {
 		return nil, nil, err
 	}
-	home := own.Home
-	if g := h.guestNow(); home == "" && g != nil {
-		home = door.Name(g)
+	files = append(files, drive)
+	o := giveOrder{Size: int64(len(b))}
+	if v, err := ai.Version(text("/proc/cpuinfo")); err == nil && shop != nil {
+		if w := shop.running(aiName); w != nil {
+			o.List, o.ModelMB, o.Files = passOn(w.job, v, func(sum string) int64 {
+				if i, err := os.Stat(filepath.Join(shop.dir, "parts", sum)); err == nil {
+					return i.Size()
+				}
+				return 0
+			})
+			for _, p := range o.Files {
+				part, err := os.Open(filepath.Join(shop.dir, "parts", p.Sum))
+				if err != nil {
+					return files, nil, err
+				}
+				files = append(files, part)
+			}
+		}
 	}
-	order, err = json.Marshal(giveOrder{home, int64(len(b))})
-	return drive, order, err
+	if o.Home = own.Home; o.Home == "" {
+		if g := h.guestNow(); g != nil {
+			o.Home = door.Name(g)
+		}
+	}
+	order, err = json.Marshal(o)
+	return files, order, err
 }
 
 // giveMain is the helper that talks to the other computer. It sees nothing of this one but
-// a copy of the drive that it gives away.
+// what it gives away: a copy of the drive, and the files of the AI.
 func giveMain() {
 	debug.SetMemoryLimit(90 << 20)
 	var mu sync.Mutex
@@ -228,7 +260,25 @@ func giveMain() {
 	if err := lockHelper(giveUser, slices.Concat(airAsks, giveAsks), giveSockets, nil); err != nil {
 		end(fmt.Errorf("it could not be locked in: %w", err))
 	}
-	end(wire.Give{Drive: os.NewFile(3, "drive"), Size: o.Size, Home: o.Home, Tell: func(s string) { say(given{Say: s}) }, Done: func(whole bool) { say(given{Done: true, Whole: whole}) }}.Start(context.Background()))
+	g := wire.Give{Parts: map[string]wire.Part{}}
+	if len(o.Files) > 0 {
+		var b []byte
+		var l load
+		b, g.AI = wire.AIList(o.List, o.ModelMB)
+		_, sum, _ := strings.Cut(g.AI, ":")
+		g.Parts[sum] = wire.Part{Of: bytes.NewReader(b), Size: int64(len(b))}
+		json.Unmarshal(o.List, &l)
+		for i, p := range o.Files {
+			say := ""
+			if l["model"].Sum == p.Sum {
+				say = wire.Arrived("model")
+			}
+			g.Parts[p.Sum] = wire.Part{Of: os.NewFile(uintptr(4+i), "part"), Size: p.Size, Say: say}
+		}
+	}
+	g.Drive, g.Size, g.Home = os.NewFile(3, "drive"), o.Size, o.Home
+	g.Tell, g.Done = func(s string) { say(given{Say: s}) }, func(whole bool) { say(given{Done: true, Whole: whole, AI: g.AI != ""}) }
+	end(g.Start(context.Background()))
 }
 
 var (
@@ -249,18 +299,25 @@ func onCable(ctx context.Context) (names []string) {
 	}
 }
 
+// again tries for ten seconds: a card that was just switched on needs a moment until its
+// address is good
+func again(ctx context.Context, do func() error) error {
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Second) {
+		if err := do(); err == nil || ctx.Err() != nil || time.Now().After(end) {
+			return err
+		}
+	}
+}
+
 // fetched is the drive for a computer that was started over its cable
 func fetched(ctx context.Context) ([]byte, error) {
 	from := startWord(text("/proc/cmdline"), wire.From)
 	var b []byte
-	var err error
-	for end := time.Now().Add(10 * time.Second); ; { // a card that was just switched on needs a moment until its address is good
-		if b, err = wire.Fetch(ctx, from, onCable(ctx), min(mostSystem, int64(memory(text("/proc/meminfo")))<<20/2)); err == nil {
-			break
-		} else if ctx.Err() != nil || time.Now().After(end) {
-			return nil, err
-		}
-		time.Sleep(time.Second)
+	if err := again(ctx, func() (err error) {
+		b, err = wire.Fetch(ctx, from, onCable(ctx), min(mostSystem, int64(memory(text("/proc/meminfo")))<<20/2))
+		return err
+	}); err != nil {
+		return nil, err
 	}
 	if m := startWord(text("/proc/cmdline"), buildMark); m != "" && !bytes.Contains(b, []byte(" "+buildMark+m+" ")) {
 		return nil, errors.New("the drive that arrived has another BytesOS than the one that runs here")

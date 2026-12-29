@@ -238,7 +238,7 @@ func main() {
 	awake := func(r *Report) {
 		r.ahead = h.ahead.Load()
 		runs := shop.names()
-		r.Brain, r.Wakes = h.brain.says(aiMB, text("/proc/cpuinfo"), r.MemoryMB, runs)
+		r.Brain, r.Wakes = h.brain.says(aiMB, startedOver(overCable), text("/proc/cpuinfo"), r.MemoryMB, runs)
 		// The AI is the computer's own, whoever has woken it
 		r.Asks = slices.Contains(runs, aiName)
 		r.Works = slices.DeleteFunc(runs, func(n string) bool { return n == aiName })

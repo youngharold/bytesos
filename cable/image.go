@@ -2,10 +2,15 @@ package cable
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -115,6 +120,17 @@ func (i *image) file(path string) ([]byte, error) {
 	return i.read(at, size)
 }
 
+// top are the names of the files that lie in no folder
+func (i *image) top() (names []string, err error) {
+	b, err := i.read(i.root, -1)
+	for ; len(b) >= 32 && b[0] != 0; b = b[32:] {
+		if b[11]&0x08 == 0 {
+			names = append(names, strings.TrimRight(string(b[:8]), " ")+"."+string(b[8:11]))
+		}
+	}
+	return
+}
+
 // wholeOf is how much of a drive belongs to BytesOS: a stick or a disk goes on behind it
 func wholeOf(f io.ReaderAt, size int64) (int64, error) {
 	b := make([]byte, 512)
@@ -165,14 +181,13 @@ func filesOf(f io.ReaderAt) (map[string][]byte, error) {
 		return nil, err
 	}
 	// The whole drive goes to whoever asks, so nothing may be on it that only one stick has
-	top, err := i.read(i.root, -1)
+	top, err := i.top()
 	if err != nil {
 		return nil, err
 	}
-	for ; len(top) >= 32 && top[0] != 0; top = top[32:] {
-		name := strings.TrimRight(string(top[:8]), " ") + "." + string(top[8:11])
-		if top[11]&0x08 == 0 && (name == "HOME.CFG" || name == "AI.CFG" || strings.HasPrefix(name, "WIFI") && strings.HasSuffix(name, ".CPI")) {
-			return nil, errors.New("this drive has more on it than BytesOS alone, for example the key of a Wi-Fi. Take the one that was built, before it became a stick")
+	for _, name := range top {
+		if name == "HOME.CFG" || strings.HasPrefix(name, "WIFI") && strings.HasSuffix(name, ".CPI") {
+			return nil, errors.New("this drive has more on it than BytesOS alone, for example the key of a Wi-Fi. Take the one that was built, before it became a stick, or a stick that has only an AI on it")
 		}
 	}
 	all := map[string][]byte{}
@@ -185,4 +200,81 @@ func filesOf(f io.ReaderAt) (map[string][]byte, error) {
 		}
 	}
 	return all, nil
+}
+
+// AI is the word in the start line that says which AI there is. Behind it: the MB of its
+// model, a colon, and the sum of a list. ../tools/make-stick.sh writes the list behind the
+// partition of a stick, ../plug/brain.go reads it
+const AI = "plug.ai="
+
+const listRoom = 64 << 10
+
+var (
+	aiLine = regexp.MustCompile(`^set ai=plug\.ai=([1-9][0-9]{0,6}:([0-9a-f]{64}))\s*$`)
+	oneSum = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// AIOn finds the AI on a stick: what the start line says about it, and its parts by their
+// sums. Most drives have none
+func AIOn(f io.ReaderAt, size int64) (line string, parts map[string]Part, err error) {
+	i, err := openImage(f)
+	if err != nil {
+		return "", nil, err
+	}
+	if top, err := i.top(); err != nil || !slices.Contains(top, "AI.CFG") {
+		return "", nil, err
+	}
+	said, err := i.file("ai.cfg")
+	if err != nil {
+		return "", nil, err
+	}
+	end, err := wholeOf(f, size)
+	if err != nil {
+		return "", nil, err
+	}
+	return aiAt(f, said, (end+1<<20-1)>>20<<20, size)
+}
+
+func aiAt(f io.ReaderAt, said []byte, here, size int64) (line string, parts map[string]Part, err error) {
+	bad := errors.New("the AI on this drive is damaged")
+	m, b := aiLine.FindSubmatch(said), make([]byte, listRoom)
+	if m == nil {
+		return "", nil, bad
+	}
+	if _, err := f.ReadAt(b, here); err != nil {
+		return "", nil, bad
+	}
+	if s := sha256.Sum256(b); hex.EncodeToString(s[:]) != string(m[2]) {
+		return "", nil, bad
+	}
+	var list map[string]struct {
+		At, Size int64
+		Sum      string
+	}
+	if n := binary.LittleEndian.Uint32(b); n > listRoom-4 || json.Unmarshal(b[4:4+n], &list) != nil {
+		return "", nil, bad
+	}
+	parts = map[string]Part{string(m[2]): {Of: f, At: here, Size: listRoom}}
+	for name, p := range list {
+		if p.At < here+listRoom || p.Size < 1 || p.At > size-p.Size || !oneSum.MatchString(p.Sum) {
+			return "", nil, bad
+		}
+		parts[p.Sum] = Part{Of: f, At: p.At, Size: p.Size, Say: Arrived(name)}
+	}
+	return string(m[1]), parts, nil
+}
+
+// Arrived is what a person reads when this file of an AI has arrived
+func Arrived(name string) string {
+	if name == "model" {
+		return "It has fetched the AI model."
+	}
+	return ""
+}
+
+// AIList packs such a list, and gives what the start line has to say about it
+func AIList(text []byte, modelMB int64) (block []byte, line string) {
+	block = make([]byte, listRoom)
+	binary.LittleEndian.PutUint32(block, uint32(copy(block[4:], text)))
+	return block, fmt.Sprintf("%d:%x", max(1, modelMB), sha256.Sum256(block))
 }

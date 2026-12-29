@@ -83,7 +83,7 @@ func TestWired(t *testing.T) {
 }
 
 func TestGivingPages(t *testing.T) {
-	for _, p := range []string{giving(nil, false, false), giving([]string{"52:54:00:12:34:56 asks for a system. It gets BytesOS."}, false, false), giving([]string{"1", "2", "3", "It has fetched BytesOS for its disk. You can end this when its own screen says that it is done."}, true, true), giving([]string{"1", "2"}, true, false)} {
+	for _, p := range []string{giving(nil, false, false, false), giving([]string{"52:54:00:12:34:56 asks for a system. It gets BytesOS."}, false, false, false), giving([]string{"1", "2", "3", "It has fetched BytesOS for its disk. You can end this when its own screen says that it is done."}, true, true, false), giving([]string{"1", "2"}, true, false, false), giving([]string{"1"}, true, true, true)} {
 		if n := strings.Count(p, "\n"); n > 24 || strings.Contains(p, "\n\n\n") {
 			t.Errorf("%d lines:\n%s", n, p)
 		}

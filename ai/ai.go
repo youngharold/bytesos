@@ -9,7 +9,16 @@ import (
 )
 
 // Versions of the program, see ../tools/build-llama-pc.sh
-var Versions = []string{"v2", "v3"}
+var Versions = []string{Old, New}
+
+const (
+	Old = "v2"
+	New = "v3" // it can also do with the older program
+)
+
+// Other is the name of the program for this kind of processor, on a computer that has another
+// kind and only keeps it for the next one
+func Other(version string) string { return Program + "-" + version }
 
 // Version is the one that a processor understands. cpuinfo is what the kernel
 // says about it.
@@ -33,9 +42,9 @@ func Version(cpuinfo string) (string, error) {
 	}
 	switch {
 	case all("avx2", "fma", "f16c", "bmi1", "bmi2", "abm", "movbe"):
-		return "v3", nil
+		return New, nil
 	case all("sse4_2", "popcnt", "ssse3", "cx16"):
-		return "v2", nil
+		return Old, nil
 	}
 	return "", errors.New("its processor is too old for the AI program, which needs SSE4.2 (from about 2009 on)")
 }

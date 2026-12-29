@@ -8,8 +8,9 @@ import (
 )
 
 // A computer on which BytesOS is installed can start the next one over the network cable,
-// see ../cable. What it gives away is the drive that it was installed from. Nothing of its
-// own is in there: its key, its home and its Wi-Fi lie behind that part of the disk.
+// see ../cable. What it gives away is the drive that it was installed from, and the files
+// of the small AI that works on it. Nothing of its own is in there: its key, its home and its
+// Wi-Fi lie behind that part of the disk.
 
 // driveOn makes the drive again out of a disk with BytesOS on it
 func driveOn(d io.ReaderAt, most int64) ([]byte, error) {
@@ -60,14 +61,18 @@ type given struct {
 	Say   string `json:"say,omitempty"`
 	Done  bool   `json:"done,omitempty"`
 	Whole bool   `json:"whole,omitempty"` // and it can fetch the drive for its disk
+	AI    bool   `json:"ai,omitempty"`    // and its AI
 	Error string `json:"error,omitempty"`
 }
 
 // giving is the page meanwhile
-func giving(said []string, done, whole bool) string {
+func giving(said []string, done, whole, clever bool) string {
 	news := strings.Join(said, "\n")
 	if done {
 		keep := "To keep it there, choose Install BytesOS on its own screen. For that, leave this page open. It closes by itself after half an hour."
+		if clever {
+			keep = "The AI of this computer can go there too. Wake it there, or choose Install BytesOS on its own screen. For that, leave this page open. It closes by itself after half an hour."
+		}
 		if !whole {
 			keep = "It cannot be installed from here at its own screen. Its home can do it."
 		}

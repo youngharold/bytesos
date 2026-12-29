@@ -31,10 +31,18 @@ func startOne(out io.Writer, name, drive string, only net.HardwareAddr) error {
 	if err != nil {
 		return err
 	}
-	return cable.Give{Drive: bytes.NewReader(ours), Size: int64(len(ours)), Home: name, Only: only, Tell: func(s string) { fmt.Fprintln(out, s) }, Done: func(whole bool) {
+	ai, parts, err := cable.AIOn(f, is.Size())
+	if err != nil {
+		return err
+	}
+	return cable.Give{AI: ai, Parts: parts, Drive: bytes.NewReader(ours), Size: int64(len(ours)), Home: name, Only: only, Tell: func(s string) { fmt.Fprintln(out, s) }, Done: func(whole bool) {
 		fmt.Fprintln(out, "It has everything. BytesOS starts there now, and all its disks stay locked. In a minute say: reach new")
 		if whole {
-			fmt.Fprintln(out, "For half an hour it can also be put on a disk at its own screen. Ctrl+C ends that.")
+			also := ""
+			if ai != "" {
+				also = ", and it can fetch its AI"
+			}
+			fmt.Fprintf(out, "For half an hour it can also be put on a disk at its own screen%s. Ctrl+C ends that.\n", also)
 		}
 	}}.Start(context.Background())
 }

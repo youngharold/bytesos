@@ -1,13 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
 	"runtime/debug"
 	"time"
 
-	"bytesos/ai"
+	wire "bytesos/cable"
 )
 
 // wake brings the AI of the stick into the memory and starts it. With keep it
@@ -59,39 +60,71 @@ func (h *hardware) bring(shop *workshop, keep bool) error {
 // work with them
 func (h *hardware) unpack(shop *workshop, keep bool) (j Job, need []piece, err error) {
 	var l load
+	var open func(p piece) (io.ReadCloser, error)
 	_, sum := carriesAI(text("/proc/cmdline"))
-	f, done, err := h.drive(func(f *os.File) (err error) { l, err = loadOn(f, sum); return err })
-	if err != nil {
-		return
+	if startedOver(overCable) {
+		ctx := context.Background()
+		open = func(p piece) (io.ReadCloser, error) {
+			return wire.Open(ctx, startWord(text("/proc/cmdline"), wire.From), onCable(ctx), p.Sum, p.Size)
+		}
+		if err = again(ctx, func() error {
+			r, err := open(piece{Sum: sum, Size: loadRoom})
+			if err != nil {
+				return err
+			}
+			defer r.Close()
+			b, err := io.ReadAll(r)
+			if err == nil {
+				l, err = listOf(b, sum)
+			}
+			return err
+		}); err != nil {
+			return
+		}
+	} else {
+		f, done, err := h.drive(func(f *os.File) (err error) { l, err = loadOn(f, sum); return err })
+		if err != nil {
+			return j, nil, err
+		}
+		defer done()
+		open = func(p piece) (io.ReadCloser, error) { return io.NopCloser(io.NewSectionReader(f, p.At, p.Size)), nil }
 	}
-	defer done()
 	if j, need, err = l.job(text("/proc/cpuinfo"), h.cores, h.memoryMB); err != nil {
 		return
 	}
 	j.Keep = keep
-	need, err = j.bring(ai.Wishes, need, func(need []piece) error { // what is here already does not come again
+	err = j.bring(spare, need, func(need []piece) error { // what is here already does not come again
 		if err := shop.fits(j, need); err != nil {
 			return err
 		}
-		return h.fetch(shop, f, need)
+		return h.fetch(shop, open, need)
 	}, note)
 	return
 }
 
-// fetch copies files from the drive into the memory. Each must have its sum.
-func (h *hardware) fetch(shop *workshop, f io.ReaderAt, need []piece) error {
+// fetch copies files into the memory. Each must have its sum.
+func (h *hardware) fetch(shop *workshop, open func(p piece) (io.ReadCloser, error), need []piece) error {
 	var all, here int64
 	for _, p := range need {
 		all += p.Size
 	}
 	for _, p := range need {
+		if shop.has(p.Sum) {
+			here += p.Size
+			continue
+		}
+		r, err := open(p)
+		if err != nil {
+			return err
+		}
 		// A multiple of 5, so that the screen is not drawn all the time
-		from := io.TeeReader(io.NewSectionReader(f, p.At, p.Size), counter(func(n int64) {
+		from := io.TeeReader(r, counter(func(n int64) {
 			if here += n; h.brain.at(int(here * 20 / all * 5)) {
 				h.redraw()
 			}
 		}))
-		if err := shop.take(p.Sum, p.Size, from); err != nil {
+		err = shop.take(p.Sum, p.Size, from)
+		if r.Close(); err != nil {
 			return err
 		}
 	}
@@ -102,6 +135,9 @@ func (h *hardware) fetch(shop *workshop, f io.ReaderAt, need []piece) error {
 func (h *hardware) keepAI(f *face) error {
 	for range 900 { // until the first program works with the new installation, a slow disk needs a while
 		if made, now := h.made.Load(), h.shelved.Load(); made != nil && now != nil && *made == *now {
+			for h.brain.works() { // somebody has woken it just before
+				time.Sleep(200 * time.Millisecond)
+			}
 			return h.wake(f.shop.Load(), true)
 		}
 		time.Sleep(200 * time.Millisecond)

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path"
@@ -220,6 +221,7 @@ type starter struct {
 	files map[string][]byte
 	only  net.HardwareAddr // or whoever asks first
 	home  string
+	ai    string // and what is said about its AI
 	whole string // how big the whole drive is, and its sum, when somebody may fetch it
 	tell  func(string)
 	mu    sync.Mutex
@@ -479,6 +481,9 @@ func (s *starter) whose(at string) []byte {
 	}
 	if s.whole != "" && at != "" {
 		text += "set from=" + From + at + "/" + s.whole + "\n"
+		if s.ai != "" {
+			text += "set ai=" + AI + s.ai + "\n"
+		}
 	}
 	return []byte(text)
 }
@@ -488,6 +493,8 @@ type Give struct {
 	Drive io.ReaderAt // as tools/make-plug.sh makes it
 	Size  int64
 	Home  string           // whose the other one will be. With none it is nobody's yet
+	AI    string           // what the start line says about its AI, see AIOn. With none it gets none
+	Parts map[string]Part  // the files of that AI, by their sums
 	Only  net.HardwareAddr // or whoever asks first
 	Tell  func(string)     // for a person
 	Done  func(whole bool) // it has all it needs to start. whole: and it can fetch the drive for its disk
@@ -520,8 +527,10 @@ func (g Give) Start(ctx context.Context) error {
 		g.Tell("The other computer cannot put it on a disk at its own screen: " + err.Error())
 	} else {
 		defer l.Close()
-		s.whole = fmt.Sprintf("%d/%x", size, sum.Sum(nil))
-		go s.wholes(l, drive)
+		s.whole, s.ai = fmt.Sprintf("%d/%x", size, sum.Sum(nil)), g.AI
+		parts := map[string]Part{fmt.Sprintf("%x", sum.Sum(nil)): {Of: drive, Size: size, Say: "It has fetched BytesOS for its disk. You can end this when its own screen says that it is done."}}
+		maps.Copy(parts, g.Parts)
+		go s.serve(l, parts)
 	}
 	if err := s.start(ctx); err != nil {
 		return err
