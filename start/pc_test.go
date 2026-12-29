@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -83,8 +84,8 @@ func TestComputerPages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, page := range []string{"home", "first", "meeting", "computer", "code", "off", "busy", "ask", "typing", "answer", "all"} {
-			s := pcScreen(map[string]string{"first": "home", "meeting": "home", "busy": "off", "typing": "ask", "answer": "ask", "all": "home"}[page])
+		for _, page := range []string{"home", "first", "meeting", "computer", "code", "off", "busy", "ask", "typing", "answer", "offer", "offers", "waits", "all"} {
+			s := pcScreen(map[string]string{"first": "home", "meeting": "home", "busy": "off", "typing": "ask", "answer": "ask", "offer": "ask", "offers": "ask", "waits": "ask", "all": "home"}[page])
 			switch page {
 			case "home", "computer", "code", "off", "ask":
 				s = pcScreen(page)
@@ -92,6 +93,17 @@ func TestComputerPages(t *testing.T) {
 				s.pc.look = Look{Name: "Dell Inc. OptiPlex 755", Safe: true}
 			case "all": // everything that a computer from a stick with an AI can offer
 				s.pc.look = Look{Name: "Dell Inc. OptiPlex 755", Done: true, Safe: true, Rows: sampleLook().Rows, Brain: "It needs 600 MB of memory", Wakes: true, Windows: true, Room: true, Air: true, Open: true, Strong: "qwen4-35b at home", Works: []string{"clock"}}
+			case "offer", "offers", "waits":
+				l := &s.pc.look
+				l.Windows, l.Open, l.Doing, l.Code, s.pc.keys, s.pc.focus = true, true, "", "", true, 1
+				s.asked, s.by = "Nothing may get lost, and why does it take ten minutes until I see the desktop?", "this computer"
+				if s.pc.offers, s.pc.sure = l.offers([]float64{0.1, 0.9, 0, 0, 0, 0, 0, 0, 0}); page != "offer" {
+					s.pc.offers, s.pc.sure = l.offers([]float64{0.4, 0.35, 0, 0, 0, 0, 0, 0, 0.25})
+					s.answer = strings.Repeat("This computer has 3.8 GB of memory. ", 12)
+				}
+				if page == "waits" {
+					s.answer, s.asking = "", s.now.Add(-7*time.Second)
+				}
 			case "busy":
 				s.pc.look.Doing = "Samsung HD161HJ"
 			case "typing":
@@ -229,19 +241,58 @@ func TestStartOnComputer(t *testing.T) {
 		return
 	}
 	look := sampleLook()
+	look.Windows = true
 	b, _ := json.Marshal(look)
 	put("/look", b)
 	put("/keys", []byte("l"))
 	if o := next(); o.Do != "look" {
 		t.Error("L:", o)
 	}
-	put("/keys", []byte("aHow old is it?\r"))
+	letters := func(p map[string]float64) []byte { // as llama.cpp answers
+		var top []map[string]any
+		for k, v := range p {
+			top = append(top, map[string]any{"token": k, "logprob": math.Log(v)})
+		}
+		b, _ := json.Marshal(map[string]any{"completion_probabilities": []any{map[string]any{"top_logprobs": top}}})
+		return b
+	}
+	put("/keys", []byte("a")) // while somebody types, the model reads the list
 	o := next()
+	if o.Do != "recall" || string(o.Body) != `{"filename":"wishes.state"}` {
+		t.Errorf("warm: %s %s", o.Do, o.Body)
+	}
+	put("/keys", []byte("How old is it?\r"))
+	put("/answer?status=404", nil) // it has not come along
+	if o = next(); o.Do != "wish" || !strings.Contains(string(o.Body), `=\u003e I\n =\u003e"`) {
+		t.Errorf("warm: %s %s", o.Do, o.Body)
+	}
+	put("/answer?status=200", letters(map[string]float64{" A": 1})) // and nobody hears of that
+	o = next()
+	if o.Do != "wish" || !strings.Contains(string(o.Body), `How old is it? =\u003e"`) || strings.Contains(string(o.Body), "3.8 GB") {
+		t.Errorf("wish: %s %s", o.Do, o.Body)
+	}
+	put("/answer?status=200", letters(map[string]float64{" I": 0.8, " A": 0.1, "x": 0.1}))
+	o = next()
 	if o.Do != "ask" || !strings.Contains(string(o.Body), "How old is it?") || !strings.Contains(string(o.Body), "3.8 GB") {
 		t.Errorf("ask: %s %s", o.Do, o.Body)
 	}
 	put("/answer?status=200", []byte(`{"choices":[{"message":{"content":"It is from 2008."}}]}`))
-	put("/keys", []byte("\x1b")) // back
+	time.Sleep(200 * time.Millisecond)
+	put("/keys", []byte("\r")) // too early, nobody has read the answer yet
+	time.Sleep(1100 * time.Millisecond)
+	put("/keys", []byte("\rnothing may get lost =>\r")) // the first one is "Ask something else"
+	if o := next(); o.Do != "wish" || !strings.Contains(string(o.Body), `nothing may get lost =\u003e"`) {
+		t.Errorf("wish: %s %s", o.Do, o.Body)
+	}
+	put("/answer?status=200", letters(map[string]float64{" B": 0.9, " I": 0.1}))
+	time.Sleep(200 * time.Millisecond)
+	put("/keys", []byte("\r")) // too early, it was meant for the question
+	time.Sleep(1100 * time.Millisecond)
+	put("/keys", []byte("\r"))
+	if o := next(); o.Do != "files" { // and the model was not asked for words
+		t.Errorf("the offer: %s %s", o.Do, o.Body)
+	}
+	put("/keys", []byte("\x1b"))
 	mice <- move{dx: -127, dy: 127}
 	for range 30 { // into the corner, and then to the last row on the right
 		mice <- move{dx: 127, dy: 127}
@@ -359,4 +410,187 @@ func TestOffByMouse(t *testing.T) {
 	if len(s.places) != 1 { // only the way back
 		t.Error("it can be switched off while a disk is written", s.places)
 	}
+}
+
+func TestOffers(t *testing.T) {
+	l := sampleLook()
+	l.Done, l.Windows, l.Room, l.Air, l.Open, l.Strong, l.Doing, l.Code = true, true, true, true, true, "", "", ""
+	names := func(l Look, much ...float64) string {
+		all, sure := l.offers(much)
+		s := ""
+		for _, d := range all {
+			s += d.do + " "
+		}
+		if sure {
+			s += "sure"
+		}
+		return s
+	}
+	for want, much := range map[string][]float64{
+		"check sure":    {0.9, 0.1, 0, 0, 0, 0, 0, 0, 0},
+		"files check ":  {0.3, 0.4, 0.2, 0, 0, 0, 0, 0, 0.1},
+		"wifi ":         {0, 0, 0.3, 0, 0, 0, 0, 0, 0.7},
+		"":              {0.1, 0.1, 0, 0, 0, 0, 0, 0, 0.8},
+		"off sure":      {0, 0, 0, 0, 0, 0, 0.95, 0.05, 0},
+		"install home ": {0, 0, 0, 0.5, 0.4, 0, 0, 0, 0.1},
+		"key sure":      {0, 0, 0, 0, 0, 1, 0, 0, 0},
+	} {
+		if got := names(l, much...); got != want {
+			t.Errorf("%v: %q instead of %q", much, got, want)
+		}
+	}
+	if names(l) != "" {
+		t.Error("without the model there is no offer")
+	}
+	l.Strong = "Claude"
+	if got := names(l, 0, 0, 0, 0, 0, 1, 0, 0, 0); got != "strong sure" {
+		t.Error(got)
+	}
+	l.Doing = "sda" // now only the stronger AI is left
+	for i := range wishes {
+		much := make([]float64, len(wishes))
+		much[i] = 1
+		if got := names(l, much...); got != "" && got != "strong sure" {
+			t.Errorf("while a disk is written: %q", got)
+		}
+	}
+	l.Doing, l.Windows, l.Room, l.Air, l.Open = "", false, false, false, false
+	if got := names(l, 0.8, 0.2, 0, 0, 0, 0, 0, 0, 0); got != "" {
+		t.Errorf("without a Windows: %q", got)
+	}
+}
+
+// Enter is a yes only when somebody has seen the offer and means it.
+func TestEnterIsNoYes(t *testing.T) {
+	c, _ := newCanvas(2560, 1440, upright)
+	var s *Screen
+	press := func(after time.Duration, keys ...string) {
+		s.now = s.now.Add(after)
+		for _, k := range keys {
+			s.draw(c)
+			s.stroke(k)
+			s.draw(c)
+		}
+	}
+	offer := func(do string) {
+		s = pcScreen("ask")
+		s.pc.look.Windows = true
+		much := make([]float64, len(wishes))
+		much[slices.Index(wishes, do)] = 1
+		s.asked, s.pc.focus, s.pc.keys = "something", 1, true
+		s.pc.offers, s.pc.sure = s.pc.look.offers(much)
+	}
+	none := func(what string) {
+		t.Helper()
+		if len(s.pc.orders) != 0 {
+			t.Error(what, "gives", <-s.pc.orders)
+		}
+	}
+	offer("files")
+	if press(time.Second, "enter"); len(s.pc.orders) != 1 || (<-s.pc.orders).Do != "files" {
+		t.Error("Enter on an offer")
+	}
+	offer("files")
+	press(time.Second, "n", "o", "w")
+	if none("typing on"); s.pc.typed != "now" || s.asked != "" || len(s.pc.offers) != 0 {
+		t.Errorf("a letter begins a new question: %q %q", s.pc.typed, s.asked)
+	}
+	if press(5*time.Second, "enter"); s.asked != "now" || len(s.question) != 1 {
+		t.Error("and Enter asks it")
+	}
+	none("Enter after a new question")
+	for _, k := range []string{"enter", "x", "erase", "enter"} { // it still thinks
+		press(1200*time.Millisecond, k)
+	}
+	press(900*time.Millisecond, "o", "r")
+	if none("typing while it thinks"); s.at().page != "ask" || s.asked != "now" {
+		t.Error("it is still the same question:", s.at().page, s.asked)
+	}
+	press(2*time.Second, "back")
+	s.pc.offers, s.pc.sure = s.pc.look.offers(func() []float64 { // the offer comes when nobody is there
+		much := make([]float64, len(wishes))
+		much[slices.Index(wishes, "files")] = 1
+		return much
+	}())
+	s.asking = time.Time{}
+	if press(time.Second, "a", "enter"); len(s.pc.offers) != 1 || s.asked != "now" {
+		t.Error("then it waits:", s.pc.offers, s.asked)
+	}
+	none("Enter on a page that has just come")
+	if press(time.Second, "down", "enter"); len(s.pc.orders) != 1 || (<-s.pc.orders).Do != "files" {
+		t.Error("the frame comes with an arrow key")
+	}
+	press(time.Second, "enter")
+	none("a second Enter on an offer")
+	offer("files")
+	s.pc.deaf = s.now.Add(2 * time.Second)
+	press(1500*time.Millisecond, "t")
+	press(700*time.Millisecond, "o", "enter")
+	press(1200*time.Millisecond, "enter")
+	if none("an offer while somebody writes"); len(s.pc.offers) != 1 {
+		t.Error("the offer is still there to be read")
+	}
+	offer("files")
+	s.pc.keys = false // the mouse was used
+	press(time.Second, "enter")
+	none("Enter without a frame")
+	if press(time.Second, "enter"); len(s.pc.orders) != 1 || (<-s.pc.orders).Do != "files" {
+		t.Error("then the frame is there")
+	}
+	// A code takes over while somebody writes
+	s = pcScreen("code")
+	s.pc.look.Code, s.pc.deaf, s.pc.keys = "123456", s.now.Add(2*time.Second), true
+	for _, k := range "for our photos or more" {
+		press(300*time.Millisecond, string(k))
+	}
+	press(5*time.Second, "o", "r")
+	none("a letter on a page with a code")
+	s = pcScreen("home")
+	s.pc.deaf, s.pc.last = s.now.Add(time.Second), s.now
+	for range 9 {
+		press(400*time.Millisecond, "o")
+	}
+	none("writing on when the code is gone")
+	if press(2*time.Second, "o"); len(s.pc.orders) != 1 || (<-s.pc.orders).Do != "off" {
+		t.Error("later the letters work again")
+	}
+	// Half a question does not hide the frame of another page
+	s = pcScreen("home")
+	frame := func() (n int) {
+		s.draw(c)
+		for _, p := range c.pix {
+			if p == 0xff<<24|uint32(accent.r)<<16|uint32(accent.g)<<8|uint32(accent.b) {
+				n++
+			}
+		}
+		return
+	}
+	s.pc.keys = true
+	with := frame()
+	if s.pc.typed = "half a ques"; frame() != with {
+		t.Error("the frame is gone")
+	}
+	offer("off")
+	s.draw(c)
+	s.hold(s.places[1].x+9, s.places[1].y+9)
+	s.release(s.places[1].x+9, s.places[1].y+9)
+	if s.pc.focus = s.chosen(); s.at().page != "off" || s.pc.focus != 0 {
+		t.Error("the same with the mouse:", s.at().page, s.pc.focus)
+	}
+	offer("off")
+	if press(time.Second, "enter"); s.at().page != "off" || s.pc.focus != 0 {
+		t.Error("switching off has a page of its own:", s.at().page, s.pc.focus)
+	}
+	press(time.Second, "enter")
+	none("a second Enter")
+	offer("files")
+	press(time.Second, "back")
+	press(time.Second, "a")
+	if len(s.pc.offers) != 0 || s.asked != "" {
+		t.Error("an old offer is still there")
+	}
+	offer("files")
+	s.pc.look.Doing = "sda"
+	press(time.Second, "enter")
+	none("an offer that cannot be done any more")
 }

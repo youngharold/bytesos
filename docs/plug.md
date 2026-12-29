@@ -257,7 +257,7 @@ Write `out/plug.img` onto a stick as it is, with no name in it. The old computer
 | --- | --- |
 | `I` | **It puts BytesOS on one of its disks.** It lists the disks and what is on them. Everything on the chosen one will be gone, so it wants the word `erase`. Before that it asks what you call this computer. The system comes from the stick, not from the internet. |
 | `W` | **It joins a Wi-Fi.** It lists the networks it hears and asks for the password. The new network counts only when it works, otherwise the computer goes back to the one before. The password is not kept, only the key that is made from it. |
-| `A` | **It asks the AI,** if one runs there or has come on the stick. |
+| `A` | **You say what you want,** if a small AI runs there or has come on the stick. "Nothing may get lost" or "it takes ten minutes to start": when this computer can do something about it, it [offers that](small-models.md#its-first-job-what-does-somebody-want), and you press it or not. Otherwise the AI answers in words. |
 | `K` | **It gets a stronger AI,** of a company or at home, with your own key. [More about it](#a-stronger-ai-with-your-own-key). |
 | `S` | **It asks the stronger AI,** after it has shown you all of what would be sent. |
 | `H` | **It lets a home in.** For ten minutes it answers whoever types `reach new` in the same network. Both sides show six digits, and both have to say yes. |

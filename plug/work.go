@@ -684,7 +684,7 @@ const aiName = "ai"
 var notReady = []byte("it is not ready yet")
 
 // ask brings a question from the screen of this computer to the model that runs here
-func (s *workshop) ask(ctx context.Context, question []byte) (status int, answer []byte) {
+func (s *workshop) ask(ctx context.Context, path string, question []byte) (status int, answer []byte) {
 	if s == nil {
 		return http.StatusServiceUnavailable, notReady
 	}
@@ -696,7 +696,7 @@ func (s *workshop) ask(ctx context.Context, question []byte) (status int, answer
 	}
 	ctx, stop := context.WithTimeout(ctx, 5*time.Minute)
 	defer stop()
-	r, err := http.NewRequestWithContext(ctx, "POST", "http://worker/v1/chat/completions", bytes.NewReader(question))
+	r, err := http.NewRequestWithContext(ctx, "POST", "http://worker"+path, bytes.NewReader(question))
 	if err != nil {
 		return http.StatusInternalServerError, nil
 	}

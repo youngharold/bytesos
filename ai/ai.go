@@ -43,7 +43,7 @@ func Version(cpuinfo string) (string, error) {
 // Memory is what the program may take besides the model, in MB. The weights lie
 // in the memory once, as the file that has come.
 func Memory(modelMB, hasMB int) (own int, err error) {
-	own = 400 + modelMB/4
+	own = 510 + modelMB/4
 	if need := modelMB + own + 200; need > hasMB {
 		return 0, fmt.Errorf("the model needs about %d MB of memory, and it has %d", need, hasMB)
 	}
@@ -54,10 +54,13 @@ func Memory(modelMB, hasMB int) (own int, err error) {
 const (
 	Program = "llama-server"
 	Model   = "model.gguf"
+	Wishes  = "wishes.state" // what it remembers of ../start/wishes.txt, if that has come along
 )
 
-// Run is the program with its words, one thread for each real core
+// Run is the program with its words, one thread for each real core. It remembers the beginning
+// of two talks: the list of what somebody can want, which stays the same, and the last question.
+// So the list is read only once, and that is worth 110 MB
 func Run(cores int) []string {
-	return []string{Program, "-m", "/job/" + Model, "--host", "/talk/door.sock", "-c", "4096", "--parallel", "1",
-		"-t", fmt.Sprint(max(1, cores)), "--cache-ram", "0", "--no-warmup"}
+	return []string{Program, "-m", "/job/" + Model, "--host", "/talk/door.sock", "-c", "8192", "--parallel", "2",
+		"-t", fmt.Sprint(max(1, cores)), "--cache-ram", "0", "--no-warmup", "--slot-save-path", "/job"}
 }

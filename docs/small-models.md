@@ -61,6 +61,25 @@ They write fluently but make mistakes, above all in long chains of steps. In the
 - **Large, on a stronger machine at home:** everything that needs thinking.
 - **No model at all:** everything that a few lines of code can do. That is the cheapest.
 
+## Its first job: what does somebody want?
+On an old computer with BytesOS you can type what you want in your own words. The small model (Qwen3.5 0.8B) does not have to talk then. It only says which one of eight things is meant, or none of them, with a single letter: check Windows, save files, join a Wi-Fi, install BytesOS, let a home in, use a stronger AI, switch off, restart. BytesOS turns that into one or two lines to press. The model itself starts nothing, and what matters asks once more.
+
+It gets nine short descriptions and 44 examples, about 600 word pieces. An old computer would need as long for them as for the question itself, after every start again. So the model reads them only once, when [the stick is made](../tools/make-stick.sh), and the stick carries what it remembers of them, 68 MB. The computer loads that, and each sentence costs only its own few words. A model that home has sent reads them while you type. To keep them it needs 110 MB more memory.
+
+Another model wrote the sentences for the test, as many different people would type them. The examples were chosen with a first set of 97. Then came a new set of 76:
+
+| | |
+| --- | --- |
+| There was a wish, and it was among the offers | 53 of 56 |
+| There was only a question, and it offered nothing | 12 of 20 |
+| There was only a question, and it offered something that nobody wanted | 8 of 20 |
+
+An offer too many does no harm, because the answer in words comes as well. Only when the model is very sure (0.8 of 1) does the offer stand alone. That was right 58 times in both sets together, and never wrong. But we set that limit after we had seen both sets, so new sentences may still surprise it.
+
+A word list did much worse: it got all of our own sentences and only 40 of the 97 from somebody else.
+
+The code is in [`start/wish.go`](../start/wish.go).
+
 ## For the computers of the house
 Found in December 2026, read about and not tried here yet. The numbers are those of their makers.
 

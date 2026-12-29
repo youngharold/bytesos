@@ -98,10 +98,29 @@ func (l load) job(cpuinfo string, cores, memoryMB int) (j Job, need []piece, err
 	if err != nil {
 		return j, nil, err
 	}
-	return Job{Files: map[string]string{ai.Program: program.Sum, ai.Model: model.Sum}, Run: ai.Run(cores), MemoryMB: own, Percent: 100, Again: true}, []piece{program, model}, nil
+	j = Job{Files: map[string]string{ai.Program: program.Sum, ai.Model: model.Sum}, Run: ai.Run(cores), MemoryMB: own, Percent: 100, Again: true}
+	need = []piece{program, model}
+	if w := l["wishes"]; w.Size > 0 {
+		j.Files[ai.Wishes], need = w.Sum, append(need, w)
+	}
+	return j, need, nil
 }
 
 // brain says how far the AI of the stick is on its way into the memory
+// bring gets the files of a job. When that fails, it leaves out the one that the job can do
+// without, and tries once more.
+func (j *Job) bring(spare string, need []piece, get func(need []piece) error, log func(string, ...any)) ([]piece, error) {
+	err := get(need)
+	sum, has := j.Files[spare]
+	if err == nil || !has {
+		return need, err
+	}
+	log("%s stays away: %v", spare, err)
+	delete(j.Files, spare)
+	need = slices.DeleteFunc(slices.Clone(need), func(p piece) bool { return p.Sum == sum })
+	return need, get(need)
+}
+
 type brain struct {
 	mu   sync.Mutex
 	busy bool

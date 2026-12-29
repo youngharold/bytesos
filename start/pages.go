@@ -122,6 +122,9 @@ func (s *Screen) open(v visit) { s.way = append(s.way, v) }
 
 func (s *Screen) back() {
 	if len(s.way) > 1 {
+		if s.at().page == "ask" {
+			s.drop()
+		}
 		s.way = s.way[:len(s.way)-1]
 	}
 }
@@ -657,7 +660,7 @@ func (s *Screen) ask(c *canvas) {
 	if s.asked == "" && s.pc != nil { // it has a keyboard
 		k, t := white, s.pc.typed+"_"
 		if s.pc.typed == "" {
-			k, t = grey, "Type a question, or choose one"
+			k, t = grey, "Type what you want, or choose one"
 		}
 		for c.width("title", t) > c.w-2*margin { // the end is what somebody is writing
 			_, n := utf8.DecodeRuneInString(t)
@@ -677,7 +680,7 @@ func (s *Screen) ask(c *canvas) {
 		}
 		note := "It sees this board and answers at home. It cannot change anything."
 		if s.pc != nil {
-			note = "The small model that runs on this computer answers. It is told what this screen shows, and it can be wrong. It cannot change anything."
+			note = "The small model on this computer reads it. When this computer can do what you want, it offers that, and you decide. Otherwise it answers, and it can be wrong."
 		}
 		if s.conf.Agent == nil && s.conf.Own == nil {
 			note = "There is no model at home. Before anything leaves your home, you see it here first."
@@ -690,6 +693,41 @@ func (s *Screen) ask(c *canvas) {
 	}
 	c.text("body", margin, y+80, grey, c.cut("body", s.asked, c.w-2*margin))
 	y += 230
+	var can []deed
+	if s.pc != nil {
+		can = s.pc.still()
+	}
+	if len(can) > 0 {
+		c.text("small", margin, y-60, grey, "This computer can do that:")
+		wide := c.w - 2*margin
+		if len(can) > 1 && c.w > c.h { // beside each other, so there is room for the answer
+			wide = wide/2 - 60
+		}
+		for i, d := range can {
+			x := margin
+			if wide < c.w/2 {
+				x += i * (wide + 120)
+			}
+			r := rect{x - 40, y - 30, wide + 80, 200}
+			s.touchable(c, r, func(s *Screen) {
+				switch d.do {
+				case "off", "restart": // these ask nobody again, so that page does
+					s.open(visit{page: "off"})
+				case "strong":
+					s.pc.order(Order{Do: d.do, Body: []byte(s.asked)})
+				default:
+					s.pc.want(d.do)
+				}
+			})
+			c.text("title", x, y+74, accent, c.cut("title", d.title, wide-100))
+			c.right("title", x+wide, y+74, accent, "›")
+			c.text("small", x, y+140, grey, c.cut("small", d.small, wide))
+			if wide > c.w/2 || i == len(can)-1 {
+				y += 210
+			}
+		}
+		y += 110
+	}
 	switch {
 	case !s.asking.IsZero():
 		say := "Thinking"
@@ -712,17 +750,25 @@ func (s *Screen) ask(c *canvas) {
 		}
 		s.paper(c, y-20, all)
 	default:
-		for _, l := range c.lines("title", s.answer, c.w-2*margin, 7) {
-			c.text("title", margin, y, white, l)
-			y += 112
+		style, step := "title", 112
+		if len(can) > 0 {
+			style, step = "body", 86
+		}
+		for _, l := range c.lines(style, s.answer, c.w-2*margin, max(1, min(7, (c.h-220-y)/step))) {
+			c.text(style, margin, y, white, l)
+			y += step
 		}
 	}
-	if s.answer == "" && s.asking.IsZero() { // the letter was not sent
+	if s.answer == "" && s.asking.IsZero() && (s.pc == nil || !s.pc.sure) { // the letter was not sent
 		c.text("title", margin, y, grey, "Not asked yet")
+	} else if s.answer == "" && s.asking.IsZero() && len(can) == 0 {
+		c.text("title", margin, y, grey, "Not now, this computer is busy")
 	}
 	s.stronger(c)
 	r := rect{margin - 40, c.h - 220, 900, 170}
-	s.touchable(c, r, func(s *Screen) { s.asked, s.answer, s.far, s.at().shift = "", "", false, 0 })
+	s.touchable(c, r, func(s *Screen) {
+		s.again()
+	})
 	c.text("title", margin, r.y+116, accent, "Ask something else")
 }
 

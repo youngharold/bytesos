@@ -6,6 +6,8 @@ import (
 	"os"
 	"runtime/debug"
 	"time"
+
+	"bytesos/ai"
 )
 
 // wake brings the AI of the stick into the memory and starts it. With keep it
@@ -67,9 +69,12 @@ func (h *hardware) unpack(shop *workshop, keep bool) (j Job, need []piece, err e
 		return
 	}
 	j.Keep = keep
-	if err = shop.fits(j, need); err == nil {
-		err = h.fetch(shop, f, need)
-	}
+	need, err = j.bring(ai.Wishes, need, func(need []piece) error { // what is here already does not come again
+		if err := shop.fits(j, need); err != nil {
+			return err
+		}
+		return h.fetch(shop, f, need)
+	}, note)
 	return
 }
 

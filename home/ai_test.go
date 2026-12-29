@@ -34,7 +34,7 @@ func TestAIJob(t *testing.T) {
 			Run      []string
 			MemoryMB int `json:"memory_mb"`
 		}
-		if err != nil || json.Unmarshal(b, &j) != nil || filepath.Base(j.Files["llama-server"]) != c.program || j.Files["model.gguf"] != m || j.MemoryMB != 550 {
+		if err != nil || json.Unmarshal(b, &j) != nil || filepath.Base(j.Files["llama-server"]) != c.program || j.Files["model.gguf"] != m || j.MemoryMB != 660 {
 			t.Error(c, string(b), err)
 		}
 	}

@@ -139,3 +139,34 @@ func TestSticksOnly(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+func TestBring(t *testing.T) {
+	bad := errors.New("it does not fit")
+	for _, c := range []struct {
+		what  string
+		files int // of the job at the end
+		tries int
+		fails bool
+		get   func(need []piece) error
+	}{
+		{"all is well", 3, 1, false, func([]piece) error { return nil }},
+		{"the extra one is damaged", 2, 2, false, func(need []piece) error {
+			if len(need) == 3 {
+				return bad
+			}
+			return nil
+		}},
+		{"the program is damaged", 2, 2, true, func([]piece) error { return bad }},
+	} {
+		j := Job{Files: map[string]string{"program": "a", "model": "b", "extra": "c"}}
+		all, tries := []piece{{Sum: "a"}, {Sum: "b"}, {Sum: "c"}}, 0
+		need, err := j.bring("extra", all, func(need []piece) error { tries++; return c.get(need) }, t.Logf)
+		if len(j.Files) != c.files || len(need) != c.files || tries != c.tries || (err != nil) != c.fails || len(all) != 3 || all[2].Sum != "c" {
+			t.Error(c.what, j.Files, need, tries, err)
+		}
+	}
+	j, tries := Job{Files: map[string]string{"program": "a"}}, 0
+	if _, err := j.bring("extra", []piece{{Sum: "a"}}, func([]piece) error { tries++; return bad }, t.Logf); err != bad || tries != 1 {
+		t.Error("nothing to leave out:", err, tries)
+	}
+}

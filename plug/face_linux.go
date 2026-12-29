@@ -358,14 +358,17 @@ func (f *face) orders(ctx context.Context, h *http.Client) {
 			}
 		case "wake":
 			f.keys.add('a')
-		case "ask":
+		case "ask", "wish", "recall":
 			if len(o.Body) > 64<<10 || !busy.CompareAndSwap(false, true) {
 				put(h, "/answer?status=429", nil)
 				continue
 			}
 			go func() {
-				defer busy.Store(false)
-				status, answer := f.shop.Load().ask(ctx, o.Body)
+				status, answer := f.shop.Load().ask(ctx, map[string]string{"ask": "/v1/chat/completions", "wish": "/completion", "recall": "/slots/0?action=restore"}[o.Do], o.Body)
+				if o.Do == "recall" {
+					note("does the AI know the list of wishes already? %v", status == http.StatusOK)
+				}
+				busy.Store(false) // the next one comes as soon as this answer is there
 				put(h, fmt.Sprintf("/answer?status=%d", status), answer)
 			}()
 		}
