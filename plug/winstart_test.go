@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -57,24 +58,51 @@ func TestForgotten(t *testing.T) {
 		b, _ := os.ReadFile(filepath.Join(dir, n+startVars))
 		return hex.EncodeToString(b[min(4, len(b)):])
 	}
-	can := func(parts ...startPart) bool {
-		yes, err := canStart(dir, parts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return yes
-	}
-	old := p // a disk from before, that is still in the computer
+	old := p // a disk from before
 	old.id[3]++
-	usb := append([]byte{1, 0, 0, 0, 4, 0}, append(utf16z("UEFI: a stick"), 0x7f, 0xff, 4, 0)...)
-
-	if can(p) { // nothing is there at all
-		t.Error("an empty list starts nothing")
+	goes := func(want leads, why string) {
+		t.Helper()
+		if got, err := canStart(dir); err != nil || got != want {
+			t.Errorf("%d instead of %d, %v: %s", got, want, err, why)
+		}
 	}
+	made := func(title string, way ...byte) []byte { // a line with this way to go
+		way = append(way, 0x7f, 0xff, 4, 0)
+		return slices.Concat([]byte{1, 0, 0, 0, byte(len(way)), 0}, utf16z(title), way)
+	}
+	pci := []byte{2, 1, 12, 0, 0xd0, 0x41, 3, 10, 0, 0, 0, 0, 1, 1, 6, 0, 2, 0x1f}
+	usb := made("UEFI: a stick", append(pci, 3, 5, 6, 0, 1, 0)...)
+	whole := made("UEFI: SAMSUNG SSD", append(pci, 3, 18, 10, 0, 0, 0, 0xff, 0xff, 0, 0)...)
+
+	if _, err := canStart(dir); err == nil {
+		t.Error("a folder without anything is not an empty list")
+	}
+	set("SecureBoot", []byte{1})
+	goes(nowhere, "an empty list starts nothing")
 	set("Boot0000", usb)
 	set("BootOrder", []byte{0, 0})
-	if can(p, old) {
-		t.Error("a stick is not a disk of this computer")
+	goes(nowhere, "a stick is not a disk of this computer")
+	for _, c := range []struct {
+		want leads
+		why  string
+		line []byte
+	}{
+		{perhaps, "a whole disk", whole},
+		{perhaps, "a whole NVMe disk", made("UEFI: NVMe", append(pci, 3, 23, 16, 0, 1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8)...)},
+		{perhaps, "nobody knows what", made("Something", pci...)},
+		{oldWay, "a hard disk the old way", made("Hard Drive", 5, 1, 9, 0, 2, 0, 0, 0, 0)},
+		{nowhere, "a CD the old way", made("CDROM", 5, 1, 9, 0, 3, 0, 0, 0, 0)},
+		{nowhere, "the network", made("IPv4", append(pci, 3, 11, 37, 0, 1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)...)},
+		{nowhere, "the menu of the BIOS", made("Setup", 4, 7, 20, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 4, 6, 20, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)},
+		{nowhere, "a part of a stick", made("UEFI: a stick, part 1", append(append(pci, 3, 5, 6, 0, 1, 0), 4, 1, 42, 0)...)},
+		{toDisk, "it is cut off", whole[:len(whole)-9]},
+		{toDisk, "a step without a length", made("x", 2, 1, 0, 0)},
+		{toDisk, "a title without an end", []byte{1, 0, 0, 0, 4, 0, 'x', 0, 'y', 0}},
+		{toDisk, "a disk that is not here, or that nobody sees", windowsLine(old)},
+	} {
+		if got := leadsTo(c.line); got != c.want {
+			t.Errorf("%d instead of %d: %s", got, c.want, c.why)
+		}
 	}
 	l, err := lineOf(dir, p)
 	if err != nil || !bytes.Equal(l, line) {
@@ -86,9 +114,7 @@ func TestForgotten(t *testing.T) {
 	if isFirst(dir, line) != nil || isFirst(dir, usb) == nil {
 		t.Error("it stands at the top")
 	}
-	if !can(p) || !can(old, p) || can(old) {
-		t.Error("a line of one disk is enough for all, and it has to be one of them")
-	}
+	goes(toDisk, "now it leads there")
 	if changed, err := lineFirst(dir, "", l, put); err != nil || changed {
 		t.Error("it writes what is there already:", err)
 	}
@@ -98,9 +124,7 @@ func TestForgotten(t *testing.T) {
 	own := append(bytes.Replace(line, utf16z(`\EFI\Microsoft`)[:28], utf16z(`\efi\MICROSOFT`)[:28], 1), "WINDOWS and more"...)
 	own[0] = 0
 	set("Boot0001", own)
-	if can(p) {
-		t.Error("a line that is not in use")
-	}
+	goes(nowhere, "a line that is not in use")
 	l, err = lineOf(dir, p)
 	if own[0] = 1; err != nil || !bytes.Equal(l, own) {
 		t.Fatalf("%x %v", l, err)
@@ -113,21 +137,72 @@ func TestForgotten(t *testing.T) {
 	linux := bytes.Replace(line, utf16z(windowsTitle), utf16z("ubuntu"), 1)
 	for _, l := range [][]byte{linux, startLine(part{0xef, 2048, 0x17000})} {
 		set("Boot0001", l)
-		if !can(p, old) {
-			t.Error("somebody has chosen what this computer starts")
-		}
+		goes(toDisk, "somebody has chosen what this computer starts")
 	}
 	set("BootOrder", []byte{0, 0})
-	if can(p) {
-		t.Error("a line outside of the order is never tried")
-	}
+	goes(nowhere, "a line outside of the order is never tried")
 	os.Remove(filepath.Join(dir, "BootOrder"+startVars))
 	set("Boot0001", linux)
-	if !can(p) {
-		t.Error("without an order every line counts")
-	}
+	goes(toDisk, "without an order every line counts")
 	os.Mkdir(filepath.Join(dir, "BootOrder"+startVars), 0o700) // it is there and cannot be read
-	if _, err := canStart(dir, []startPart{p}); err == nil {
+	if _, err := canStart(dir); err == nil {
 		t.Error("a list that cannot be read is not an empty one")
+	}
+}
+
+func TestKnown(t *testing.T) {
+	for _, block := range []int{512, 4096} {
+		if !known(aTable(block), block) || !known(make([]byte, tableSize), block) {
+			t.Error("a new table, and a disk without any")
+		}
+		old := aTable(block)
+		clear(old[block : block+8])
+		if known(old, block) {
+			t.Error("a table of the old kind, or a broken one")
+		}
+	}
+	for _, c := range []struct {
+		old  bool
+		why  string
+		make func(b []byte)
+	}{
+		{false, "a new table", func([]byte) {}},
+		{true, "a start program of its own for old computers", func(b []byte) { copy(b[1024:], "Hah!IdontNeedEFI") }},
+		{false, "an old table with files only", func(b []byte) { clear(b[512:520]) }},
+		{true, "an old table with a part to start", func(b []byte) { clear(b[512:520]); b[462] = 0x80 }},
+		{false, "nothing at all", func(b []byte) { clear(b) }},
+	} {
+		b := aTable(512)
+		if c.make(b); startsOld(b, 512) != c.old {
+			t.Error(c.why)
+		}
+	}
+	if known(make([]byte, 100), 512) || known(make([]byte, tableSize), 0) {
+		t.Error("too little")
+	}
+}
+
+func TestHidden(t *testing.T) {
+	sys := t.TempDir()
+	set := func(dev, name, what string) {
+		d := filepath.Join(sys, "bus/pci/devices", dev)
+		os.MkdirAll(d, 0o700)
+		os.WriteFile(filepath.Join(d, name), []byte(what+"\n"), 0o600)
+	}
+	for i, c := range []struct {
+		dev, name, what string
+		want            bool
+	}{
+		{"0000:00:02.0", "class", "0x030000", false}, // graphics without a driver
+		{"0000:00:1f.2", "driver", "", false},
+		{"0000:00:1f.2", "class", "0x010601", false}, // disks with one
+		{"0000:00:1f.2", "remapped_nvme", "0", false},
+		{"0000:00:1f.2", "remapped_nvme", "1", true},
+		{"0000:00:1f.2", "remapped_nvme", "0", false},
+		{"0000:00:0e.0", "class", "0x010400", true}, // disks without one
+	} {
+		if set(c.dev, c.name, c.what); hidden(sys) != c.want {
+			t.Error(i, c)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 )
@@ -12,51 +13,90 @@ type lost struct {
 	part startPart
 }
 
-// unlisted looks for them. The helper reads the part of the disk with the start files, and the
-// first program only the table of the disk. When the list leads to any of the disks inside,
-// there is nothing to repair: an old disk may still have a Windows that nobody wants back.
-func (h *hardware) unlisted(ctx context.Context) (all []lost) {
+// unlisted looks for them, and is back as soon as ctx ends, also when a disk hangs
+func (h *hardware) unlisted(ctx context.Context) []lost {
 	if text("/sys/firmware/efi/fw_platform_size") != "64" || !h.alone() {
 		return nil
 	}
-	defer h.looks.Add(-1)
+	done := make(chan []lost, 1)
+	go func() {
+		defer h.looks.Add(-1)
+		defer func() { // nothing on a disk may end the first program
+			if x := recover(); x != nil {
+				note("the start list: %v", x)
+				done <- nil
+			}
+		}()
+		all, err := h.forgotten(ctx)
+		if err != nil {
+			note("the start list stays as it is: %v", err)
+		}
+		done <- all
+	}()
+	select {
+	case all := <-done:
+		return all
+	case <-ctx.Done():
+		return nil
+	}
+}
+
+// forgotten: the helper reads the part of a disk with the start files, and the first program
+// only the table of the disk. When this computer may still start anything from a disk inside,
+// there is nothing to repair: an old disk may have a Windows that nobody wants back.
+func (h *hardware) forgotten(ctx context.Context) (all []lost, err error) {
+	ways, err := canStart(efiVars)
+	if err != nil || ways&toDisk != 0 {
+		return nil, err
+	}
+	if hidden("/sys") {
+		return nil, errors.New("this computer may have a disk that I cannot see")
+	}
 	inside, _ := disks("/")
-	var parts []startPart
-	var where [][2]string // which part of a disk it is, and its name
+	var parts []lost
+	var where []string
 	for _, d := range inside {
 		if !built("/sys", d.Name) {
 			continue
 		}
+		if isOwn("/dev/" + d.Name) {
+			return nil, errors.New("BytesOS is on " + d.Name)
+		}
 		table := make([]byte, tableSize)
 		f, err := h.open(ctx, d.Name)
 		if err != nil {
-			continue
+			return nil, err
 		}
-		f.ReadAt(table, 0)
+		_, err = f.ReadAt(table, 0)
 		f.Close()
+		if err != nil {
+			return nil, err
+		}
 		block := number("/sys/block", d.Name, "queue/logical_block_size")
+		if startsOld(table, block) || ways&(perhaps|oldWay) != 0 && !known(table, block) {
+			return nil, errors.New("a line may lead to " + d.Name)
+		}
 		for _, p := range startParts(table, block) {
 			part := partAtSector(d.Name, p.from*int64(block/512))
-			parts, where = append(parts, p), append(where, [2]string{part, fmt.Sprintf("%s (%d GB %s, %s)", part, d.GB, d.Kind, d.Model)})
+			if part == "" {
+				return nil, errors.New("the table of " + d.Name + " does not fit")
+			}
+			parts, where = append(parts, lost{fmt.Sprintf("%s (%d GB %s, %s)", part, d.GB, d.Kind, d.Model), p}), append(where, part)
 		}
-	}
-	if yes, err := canStart(efiVars, parts); yes || err != nil {
-		if err != nil {
-			note("the start list: %v", err)
-		}
-		return nil
 	}
 	for i, p := range parts {
-		if where[i][0] == "" {
-			continue
+		a, err := h.askInside(ctx, where[i], "starts")
+		if err != nil {
+			return nil, err
 		}
-		if a, err := h.askInside(ctx, where[i][0], "starts"); err != nil {
-			note("reading %s: %v", where[i][0], err)
-		} else if a.Starts {
-			all = append(all, lost{where[i][1], p})
+		if a.Fixed && (ways&perhaps != 0 || !a.Starts) { // then a line for the whole disk is enough, and many need none
+			return nil, errors.New("the computer finds something to start on " + where[i])
+		}
+		if a.Starts {
+			all = append(all, p)
 		}
 	}
-	return
+	return all, nil
 }
 
 // partAtSector is the part of this disk that begins there, in sectors of 512 bytes
@@ -80,6 +120,9 @@ func (h *hardware) relistHere(f *face, all []lost) error {
 			return errBusy
 		}
 		err := changeStartList(func(put func(string, []byte) error) error {
+			if ways, err := canStart(efiVars); err != nil || ways&toDisk != 0 { // the question may have stood there for long
+				return errors.Join(errors.New("the start list has changed meanwhile. Please check again"), err)
+			}
 			line, err := lineOf(efiVars, l.part)
 			if err != nil {
 				return err

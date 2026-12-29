@@ -155,7 +155,8 @@ BytesOS can put it back:
 **The computer has forgotten its Windows.** After an empty battery or a new BIOS it can say that there is nothing to start, and Windows is still there with all that it needs. Newer computers (UEFI) keep a list of what they can start, and Windows is not in it then. BytesOS looks whether its start files are on a disk, and puts its line back at the top:
 
 - **Nothing is written on a disk.** The list is in the computer itself.
-- **Only when the list leads to no disk inside.** With one line for any of them the computer can start, and an old disk may still have a Windows that nobody wants back.
+- **Only when nothing else can start.** An old disk may still have a Windows that nobody wants back. So BytesOS offers nothing when a line in use leads to a part of any disk, also of one that is not there. Many computers have lines for whole disks, too. Those count unless it has read all disks and found nothing on them that starts that way. And some start a disk without any line.
+- **Only when it sees everything.** With the setting RAID some computers hide their fast disk. Then it offers nothing, and neither when it cannot read a disk or when BytesOS is on one.
 - **What stands there already stays,** below it. A line for this Windows that was switched off is used again.
 - **The first program does not read those files.** It reads the table of the disk, and the helper that belongs to nobody looks for the names.
 

@@ -35,6 +35,7 @@ type found struct {
 	Report windows.Report
 	None   bool // no Windows there, only a part of a disk that a Windows has made
 	Starts bool // the files are there with which a computer starts Windows
+	Fixed  bool // and the one that it finds without a line in its list
 	Error  string
 }
 
@@ -246,8 +247,8 @@ func diskMain() {
 	}
 	if first == "starts" {
 		var there []bool
-		if there, err = windows.Starts(f, size, slashes(windowsFile), slashes(windowsBook)); err == nil {
-			a.Starts = there[0] && there[1]
+		if there, err = windows.Starts(f, size, slashes(windowsFile), slashes(windowsBook), slashes(fixedFile)); err == nil {
+			a.Starts, a.Fixed = there[0] && there[1], there[2]
 		}
 		end(err)
 	}

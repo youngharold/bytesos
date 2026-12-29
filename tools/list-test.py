@@ -24,6 +24,8 @@ with open(f"{c.d}/sata", "r+b") as f:
 run("mkfs.fat", "-F", "32", "-s", "1", "--offset", str(esp * 2048), f"{c.d}/sata", str(260 << 10)); there = f"{c.d}/sata@@{esp}M"
 run("mcopy", "-i", f"{w}/plug.img@@1M", "::/EFI/BOOT/grubx64.efi", f"{c.d}/grub")
 run("mmd", "-i", there, "::/EFI", "::/EFI/Microsoft", "::/EFI/Microsoft/Boot"); run("mcopy", "-i", there, f"{c.d}/grub", "::/EFI/Microsoft/Boot/bootmgfw.efi"); run("mcopy", "-i", there, "/w/tools/seen.py", "::/EFI/Microsoft/Boot/BCD")
+fixed = os.environ.get("FIXED")
+if fixed: run("mmd", "-i", there, "::/EFI/Boot"); run("mcopy", "-i", there, f"{c.d}/grub", "::/EFI/Boot/bootx64.efi")
 was = sums(f"{c.d}/sata")
 def words(): return re.sub(r"\x1b\[[0-9;=]*[A-Za-z]", "", open(c.log, "rb").read().decode(errors="replace")) if os.path.exists(c.log) else ""
 c.on(False); time.sleep(25); want('"Windows Boot Manager"' not in words(), "alone, this computer does not find its Windows", words()[-800:]); c.off()
@@ -37,6 +39,9 @@ def ask(word, name):
         if nice(p): break
         seen.append(p[2]); e.keys(word + "\n"); time.sleep(4)
     e.until(nice, "back"); time.sleep(3); return len(seen)
+if fixed: # then nobody may change what this computer starts
+    ask("repair", "fixed"); want("finds something to start on" in words() and "in the start list: changed" not in words(), "it leaves the start list alone", words()[-900:])
+    e.keys("o"); want(e.ended(), "O switches it off"); c.off(); want(sums(f"{c.d}/sata") == was, "nothing was written on a disk"); say("PASS" if not bad else "NOT PASSED"); os._exit(bad)
 a = ask("", "no"); b = ask("repair", "repair"); want(b == a + 1, "with the word it does it, and says so", (a, b))
 x = ask("repair", "after"); want(x == a - 1, "it does not offer it again", (a, x))
 l = open(c.log, "rb").read().decode(errors="replace"); want(not re.search(r"BUG:|Oops|WARNING:|segfault", l), "the kernel has no complaint", l[-900:])
