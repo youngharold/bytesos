@@ -124,3 +124,21 @@ func TestReach(t *testing.T) {
 		t.Errorf("%q", b.String())
 	}
 }
+
+func TestForDisk(t *testing.T) {
+	b := make([]byte, 4096)
+	copy(b[1024:], "README  TXT\x20")
+	copy(b[1056:], "CARRIED    \x20\x08")
+	copy(b[2001:], "CARRIED    \x20")
+	if err := forDisk(b); err != nil || b[1056] != 0xe5 || b[2001] != 'C' || b[1024] != 'R' {
+		t.Error(err, b[1056], b[2001])
+	}
+	if err := forDisk(b); err != nil { // there is none any more
+		t.Error(err)
+	}
+	copy(b[1056:], "CARRIED    \x20\x08")
+	copy(b[1088:], "CARRIED    \x20\x08")
+	if err := forDisk(b); err == nil {
+		t.Error("two of them")
+	}
+}

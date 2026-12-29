@@ -74,8 +74,10 @@ func main() {
 	f := newFace(screen, keys)
 	go readKeys(screen, f.typed)
 	var d *doorway
+	var lasting atomic.Pointer[doorway]
 	show := func(r Report, done, met bool, code, doing string) {
-		r.In = d != nil && d.isIn()
+		l := lasting.Load()
+		r.In = d != nil && d.isIn() || l != nil && l.isIn()
 		f.show(lookOf(r, done, met, code, doing), page(r, done, met, code, doing))
 	}
 	show(Report{}, false, false, "", "")
@@ -119,24 +121,41 @@ func main() {
 		if h.doing() != "" { // half a system on a disk helps nobody
 			return errors.New("a disk is being written")
 		}
-		return startNext(kernel, system, place)
+		guest := ""
+		if k := h.guestNow(); k != nil {
+			guest = door.Name(k)
+		}
+		return startNext(kernel, system, place, guest)
 	}
-	d = &doorway{root: "/", next: next, seen: fresh, onDisk: h.onDisk, made: func(o Own) { h.made.Store(&o.Key); h.home.Store(&o.Key) }}
+	d = &doorway{root: "/", next: next, news: fresh, onDisk: h.onDisk, made: func(o Own, here bool) {
+		h.made.Store(&o.Key)
+		h.home.Store(&o.Key)
+		if here { // whoever sits here has the say at once, and nobody from afar has had a door in this start
+			h.key.Store(&o.Key)
+		}
+	}}
 	d.takeOver()
 	air := newAir()
 	if err := air.bring("/wifi.next"); err != nil {
 		note("the Wi-Fi of the stick: %v", err)
 	}
 	go air.run(h.load, h.again)
-	var lasting atomic.Pointer[doorway]
-	guest := guestOf(text("/proc/cmdline"))
+	code := func() string { // only one of the two doors is there for a new home
+		if l := lasting.Load(); d.code() == "" && l != nil {
+			return l.code()
+		}
+		return d.code()
+	}
+	if k := guestOf(text("/proc/cmdline")); k != nil {
+		h.guest.Store(&k)
+	}
 	air.near = func(card string) bool {
 		return slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Name == card && c.Kind == "plug" })
 	}
 	// The key of a Wi-Fi goes only to an installation of the same home. The phone
 	// says whom it has let in. With a stick there is one home, and it is here itself
 	d.air, d.join = air, func(n network, proved bool, home string) (bool, error) {
-		if guest != nil {
+		if guest := h.guestNow(); guest != nil {
 			home = door.Name(guest)
 		} else if home == "" { // nobody in between: it is home itself that has been let in
 			home = d.whom()
@@ -164,32 +183,58 @@ func main() {
 			}
 		}()
 	}
-	if guest != nil {
-		if d.phone == nil {
-			d.phone = guest
-		}
-		d.over = func() bool { // the installation of this home has its own door
-			l := lasting.Load()
-			return l != nil && !l.old
-		}
+	if guest := h.guestNow(); guest != nil && d.phone == nil {
+		d.phone = guest
+	}
+	d.over = func() bool { // the installation of this home has its own door
+		l := lasting.Load()
+		return h.guestNow() != nil && l != nil && !l.old
 	}
 	var shop *workshop
+	aiMB, _ := carriesAI(text("/proc/cmdline"))
+	works := func() bool { // there is a place where programs can run
+		if shop == nil {
+			var err error
+			if shop, err = newWorkshop(fresh); err != nil {
+				note("no programs can run here: %v", err)
+				shop = nil
+				return false
+			}
+			shop.say = note
+			f.shop.Store(shop)
+		}
+		return true
+	}
+	awake := func(r *Report) {
+		runs := shop.names()
+		r.Brain, r.Wakes = h.brain.says(aiMB, text("/proc/cpuinfo"), r.MemoryMB, runs)
+		// The AI is the computer's own, whoever has woken it
+		r.Asks = slices.Contains(runs, aiName)
+		r.Works = slices.DeleteFunc(runs, func(n string) bool { return n == aiName })
+		if why := shop.ails(aiName, !r.Wakes); why == soon {
+			r.Brain, r.Wakes = "It starts in a moment", false
+		} else if why != "" {
+			r.Brain, r.Wakes = "It does not run: "+why, false
+		}
+	}
 	var speed float64
 	go func() {
 		// Not before the first report: an old computer may take a while to collect
 		// enough chance for a key
 		<-ready
 		door.WaitForChance()
+		d.mu.Lock()
 		if d.key == nil {
 			if _, k, err := ed25519.GenerateKey(rand.Reader); err == nil { // another one at every start
 				d.key = k
 			}
 		}
+		d.mu.Unlock()
 		cable(func() []byte { return *now.Load() }, func() {
 			if !met.Swap(true) {
 				fresh()
 			}
-		}, d, &lasting, guest != nil, &h.led, air)
+		}, d, &lasting, h, air)
 	}()
 	for {
 		r := look("/")
@@ -197,6 +242,9 @@ func main() {
 			speed = memorySpeed(r.MemoryMB)
 		}
 		r.ReadGBs = speed
+		if h.cores, h.memoryMB = r.Cores, r.MemoryMB; aiMB > 0 && !works() {
+			aiMB = 0
+		}
 		if h.writing.TryLock() {
 			r.Locked = h.refuse() == nil
 			for i := range r.Disks { // it may have been open for a moment while we looked
@@ -216,8 +264,9 @@ func main() {
 		}
 		for i, c := range r.Network {
 			r.Network[i].Joined = c.Name != "" && air.isUp(c.Name)
+			r.Air = r.Air || c.Name != "" && c.Kind == "Wi-Fi"
 		}
-		r.Place, r.Stick, r.Led = placeNow(), guest != nil, h.led.Load()
+		r.Place, r.Stick, r.Led = placeNow(), h.guestNow() != nil, h.led.Load()
 		var own Own
 		var two error
 		if r.Own, own, two = ownHome("/sys", "/dev"); two != nil {
@@ -235,6 +284,10 @@ func main() {
 		if o := h.did.Load(); o != nil {
 			r.Changed = *o
 		}
+		made := h.made.Load()
+		r.Alone, r.Made = r.Own != "" && own.Home == "", made != nil && r.Own != "" && *made == own.Key && r.Changed != "" && h.led.Load()
+		r.Open = two == nil && (r.Own == "" && h.led.Load() && !r.Stick && d.whom() == "" || r.Alone) && !slices.ContainsFunc(r.Network, func(c Card) bool { return c.Kind == "plug" })
+		r.Room = (r.Own == "" || h.led.Load()) && !r.Made && two == nil && len(fitting(r.Disks, func(n string) bool { return built("/sys", n) })) > 0
 		b := forPhone(r)
 		if now.Swap(&b) == nil {
 			close(ready)
@@ -243,12 +296,27 @@ func main() {
 		reported.Store(true)
 		if r.Own != "" {
 			h.home.Store(&own.Key)
-			made := h.made.Load()
+			// Its jobs are there also when it has no home yet: the AI may have come with
+			// the stick
+			mine := h.belongs(own)
+			if mine && works() && shop.belongsTo(own.mark(), h.woken.Load()) {
+				if shop.disk == nil {
+					shop.disk, shop.read = h.shelf, h.shelfRead
+					last := shop.settled
+					beforeLeaving.Store(&last)
+				}
+				h.shelved.Store(&own.Key)
+				wait := ""
+				if h.led.Load() || plugged() {
+					wait = "it waits, because the phone or a stick started this computer"
+				}
+				go shop.goOn(wait)
+			}
 			l, err := own.lasting(d)
 			if err == nil {
 				l.over = func() bool { return *h.home.Load() != own.Key || l.old && h.led.Load() }
 			}
-			if err == nil && !h.belongs(own) {
+			if err == nil && !mine {
 				// The door of the old home closes and the new one opens, but only to say
 				// hello and to restart this computer. What the old home had running ends
 				if o := lasting.Swap(l); o != nil && o.over() {
@@ -259,25 +327,11 @@ func main() {
 				}
 			} else if err == nil {
 				l.keep, l.old = h.keep, made == nil || *made != own.Key
-				if shop == nil {
-					var err error
-					if shop, err = newWorkshop(fresh); err != nil {
-						note("no programs for home: %v", err)
-						shop = nil
-					} else {
-						f.shop.Store(shop)
-						shop.disk, shop.read, shop.say, shop.home = h.shelf, h.shelfRead, note, own.mark()
-						wait := ""
-						if h.led.Load() || plugged() {
-							wait = "it waits, because the phone or a stick started this computer"
-						}
-						last := shop.settled
-						beforeLeaving.Store(&last)
-						go shop.goOn(wait)
-					}
+				if works() {
+					l.work = shop
 				}
-				l.work = shop
 				l.air, l.join = air, func(n network, proved bool, _ string) (bool, error) { return h.join(air, n, proved, h.belongs) }
+				l.news = fresh
 				l.seen = func() { // home was here
 					select {
 					case reached <- true:
@@ -287,8 +341,8 @@ func main() {
 				lasting.Store(l)
 			}
 		}
-		r.Works = shop.names()
-		show(r, true, met.Load(), d.code(), h.doing())
+		awake(&r)
+		show(r, true, met.Load(), code(), h.doing())
 	wait:
 		for {
 			select {
@@ -308,10 +362,18 @@ func main() {
 				case 'l':
 					show(Report{}, false, false, "", "")
 					break wait
+				case 'a':
+					if r.Wakes {
+						go h.wake(shop, false)
+					}
+				case 'i', 'h', 'w':
+					if k == 'i' && r.Room || k == 'h' && r.Open || k == 'w' && r.Air {
+						h.setUp(k, f, d)
+					}
 				}
 			case <-first:
-				r.Works = shop.names()
-				show(r, true, met.Load(), d.code(), h.doing())
+				awake(&r)
+				show(r, true, met.Load(), code(), h.doing())
 			case <-h.changed:
 				h.settle(3 * time.Second)
 				break wait
@@ -325,8 +387,8 @@ var ready = make(chan bool) // there is a first report
 // cable serves the phone on every network card that is a plug. On the others an
 // installed computer listens to its home, see lasting.go.
 // With a stick that says whose it is, they listen to that home until there is an
-// installation.
-func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], stick bool, led *atomic.Bool, air *air) {
+// installation. And they listen to everybody while somebody at the keyboard wants it.
+func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], h *hardware, air *air) {
 	<-ready
 	busy := map[string]bool{}
 	ejected := map[string]int{}
@@ -334,8 +396,8 @@ func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer
 	gone := make(chan string)
 	for {
 		for _, c := range cards("/sys") {
-			l := lasting.Load()
-			if l != nil && l.old && led.Load() {
+			l, w := lasting.Load(), h.window.Load()
+			if l != nil && l.over() {
 				l = nil
 			}
 			if c.Name == "" { // a chip without a driver
@@ -345,8 +407,14 @@ func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer
 			if c.Kind == "Wi-Fi" { // its station switches it on, see wifi_linux.go
 				still = func() bool { return air.isUp(c.Name) }
 			}
-			if c.Kind != "plug" && stick && d.key != nil && l == nil {
-				l = d
+			if c.Kind != "plug" && l == nil {
+				if w != nil {
+					l = w
+					up := still
+					still = func() bool { return h.window.Load() == w && up() }
+				} else if h.guestNow() != nil && d.mine() != nil {
+					l = d
+				}
 			}
 			if busy[c.Name] || c.Kind != "plug" && l == nil || !still() {
 				continue
@@ -362,7 +430,7 @@ func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer
 					return
 				}
 				serve(c.Name, report, all, met, func(own *net.IPAddr, end <-chan bool) {
-					if d.key != nil {
+					if d.mine() != nil {
 						note("the door is closed: %v", d.serve(own, d.handler(report, kernelLog, all), end))
 					}
 				})
@@ -422,7 +490,7 @@ const (
 // startNext hands this computer to another kernel and system, without its BIOS
 // and without the plug. With Secure Boot the kernel itself refuses one that is
 // not signed.
-func startNext(kernel, system, place string) error {
+func startNext(kernel, system, place, guest string) error {
 	k, err := os.Open(kernel)
 	if err != nil {
 		return err
@@ -433,7 +501,7 @@ func startNext(kernel, system, place string) error {
 		return err
 	}
 	defer s.Close()
-	line := append([]byte(nextLine(text("/proc/cmdline"), place)), 0)
+	line := append([]byte(nextLine(text("/proc/cmdline"), place, guest)), 0)
 	if _, _, e := syscall.Syscall6(sysKexecFileLoad, k.Fd(), s.Fd(), uintptr(len(line)), uintptr(unsafe.Pointer(&line[0])), 0, 0); e != 0 {
 		return fmt.Errorf("the kernel does not take it: %w", e)
 	}
@@ -525,9 +593,19 @@ type hardware struct {
 	home     atomic.Pointer[string] // of the one that is there now
 	led      atomic.Bool            // the phone or a stick started this computer
 	made     atomic.Pointer[string] // of the one that was made since this computer started
+	shelved  atomic.Pointer[string] // of the one whose disk can keep jobs
+	job      sync.Mutex             // one disk at a time gets BytesOS
+	woken    atomic.Pointer[work]   // the AI that came with the stick in this start
+	stick    sync.Mutex             // one at a time opens the drive that started this computer
+	brain    brain
+	cores    int
+	memoryMB int
 	writing  sync.Mutex
-	unlocked atomic.Pointer[string] // while its first bytes to its last are written
-	locks    sync.Mutex             // one locks or unlocks at a time
+	unlocked atomic.Pointer[string]            // while its first bytes to its last are written
+	locks    sync.Mutex                        // one locks or unlocks at a time
+	setting  atomic.Bool                       // somebody sets something up at the screen
+	guest    atomic.Pointer[ed25519.PublicKey] // see guestNow
+	window   atomic.Pointer[doorway]           // for a new home, see letIn
 	redraw   func()
 }
 

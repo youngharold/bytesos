@@ -259,11 +259,80 @@ func (s *workshop) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
+	s.endAll(nil)
+}
+
+// endAll ends them, except one. s.mu is locked.
+func (s *workshop) endAll(but *work) {
 	for _, w := range s.all {
+		if w == but {
+			continue
+		}
 		select {
 		case <-w.stop:
 		default:
 			close(w.stop)
+		}
+	}
+}
+
+func (s *workshop) isClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
+}
+
+// belongsTo makes this the workshop of an installation, and says whether it was not
+// before. What ran for another one ends, except what came with the stick.
+func (s *workshop) belongsTo(home string, stays *work) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.home == home {
+		return false
+	}
+	if s.home != "" {
+		s.endAll(stays)
+	}
+	s.home, s.kept, s.unread = home, nil, ""
+	return true
+}
+
+func (s *workshop) whose() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.home
+}
+
+// fits says whether there is room for a job, together with the files that still
+// have to come
+func (s *workshop) fits(j Job, need []piece) error {
+	mb := j.MemoryMB
+	for _, p := range need {
+		if !s.has(p.Sum) {
+			mb += int(p.Size>>20) + 1
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if free := s.left() - spareMB; mb > free {
+		return fmt.Errorf("too little memory is free for it now, %d MB of %d", max(0, free), mb)
+	}
+	return nil
+}
+
+// drop removes files that no job uses
+func (s *workshop) drop(need []piece) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range need {
+		used := false
+		for _, w := range s.all {
+			for _, sum := range w.job.Files {
+				used = used || sum == p.Sum
+			}
+		}
+		if !used {
+			os.Remove(filepath.Join(s.dir, "parts", p.Sum))
 		}
 	}
 }
@@ -354,6 +423,26 @@ func (s *workshop) list(says bool) (all []Worker) {
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
 	return
+}
+
+// ails says why this one does not run, although it should. With kept that is also
+// the reason of one that only lies on the disk.
+func (s *workshop) ails(name string, kept bool) string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if w := s.all[name]; w != nil {
+		if w.w.Runs {
+			return ""
+		}
+		return w.w.Ended
+	}
+	if kept {
+		return s.kept[name]
+	}
+	return ""
 }
 
 // left is the memory that nobody has been promised. s.mu is locked.

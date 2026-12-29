@@ -1,7 +1,7 @@
 # Virtual computers for install-test.py and work-test.py. Runs in the builder
 import concurrent.futures, fcntl, hashlib, json, os, random, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 w = tempfile.mkdtemp(); say = lambda *a: print(*a, flush=True)
-shutil.copy("/w/out/plug.img", f"{w}/image")
+shutil.copy(os.environ.get("IMAGE", "/w/out/plug.img"), f"{w}/image")
 # The drive that starts the virtual computer also reports to its serial port, as in plug-test.sh
 shutil.copy(f"{w}/image", f"{w}/plug.img")
 run = lambda *a, **k: subprocess.run(a, check=True, capture_output=True, **k).stdout
@@ -45,7 +45,7 @@ class Computer:
             open(f"{self.d}/home.cfg", "w").write("set whose=plug.home=" + self.home("name")[1] + "\n")
             run("mcopy", "-o", "-i", f"{self.d}/plug.img@@1M", f"{self.d}/home.cfg", "::/")
             if os.path.exists(f"{self.d}/wifi.cpio"): run("mcopy", "-o", "-i", f"{self.d}/plug.img@@1M", f"{self.d}/wifi.cpio", "::/")
-        elif plug:
+        elif plug and plug != "bare":            # a bare one says nothing about a home
             a += f"-netdev tap,id=c,ifname={self.card},script=no,downscript=no -device usb-net,netdev=c,id=cable".split()
         self.lan = f"lan{self.kind[:4]}{self.n}"; card(self.lan)  # its own network card, in the house's network
         if getattr(self, "wired", True): a += f"-netdev tap,id=l,ifname={self.lan},script=no,downscript=no -device {'e1000' if self.kind == 'old' else 'e1000e'},netdev=l".split()

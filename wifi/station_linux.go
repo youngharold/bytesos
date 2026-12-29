@@ -24,8 +24,9 @@ type Station struct {
 	events chan event
 	in     chan packet
 	points []point
-	seen   int // access points at the last look, whatever their name
-	unfit  int // with our name, but other security
+	near   map[string]Near // when it only looks, see Look
+	seen   int             // access points at the last look, whatever their name
+	unfit  int             // with our name, but other security
 	failed map[[6]byte]int
 }
 
@@ -142,18 +143,66 @@ func (s *Station) found(_ int, b []byte) {
 		return
 	}
 	s.seen++
+	if s.near != nil {
+		s.hear(string(element(e, 0)), fits(element(e, rsnID)), strength(b))
+		return
+	}
 	if string(element(e, 0)) != s.Network {
 		return
 	}
-	p := point{mac: [6]byte(mac), rsn: bytes.Clone(element(e, rsnID)), dbm: -100, freq: bytes.Clone(find(b, bssFreq))}
+	p := point{mac: [6]byte(mac), rsn: bytes.Clone(element(e, rsnID)), dbm: strength(b), freq: bytes.Clone(find(b, bssFreq))}
 	if !fits(p.rsn) || len(s.points) > 64 {
 		s.unfit++
 		return
 	}
-	if v := find(b, bssSignal); len(v) == 4 {
-		p.dbm = int(int32(native.Uint32(v))) / 100
-	}
 	s.points = append(s.points, p)
+}
+
+func strength(bss []byte) int {
+	if v := find(bss, bssSignal); len(v) == 4 {
+		return int(int32(native.Uint32(v))) / 100
+	}
+	return -100
+}
+
+// hear keeps the strongest access point of each network
+func (s *Station) hear(name string, fits bool, dbm int) {
+	n, ok := s.near[name]
+	if !ok && len(s.near) >= 200 || len(name) < 1 || len(name) > 32 {
+		return
+	}
+	if !ok || fits && !n.Fits || fits == n.Fits && dbm > n.DBm {
+		s.near[name] = Near{[]byte(name), fits, dbm}
+	}
+}
+
+// Look listens once to all networks around, and joins none
+func Look(card string) (all []Near, err error) {
+	i, err := net.InterfaceByName(card)
+	if err != nil {
+		return nil, ErrGone
+	}
+	if err := flags(card, true); errors.Is(err, syscall.ERFKILL) {
+		return nil, errOff
+	} else if err != nil {
+		return nil, fmt.Errorf("switching the card on: %w", err)
+	}
+	s := Station{Card: card, near: map[string]Near{}, events: make(chan event, 64)}
+	if s.k, err = newKernel(i.Index); err != nil {
+		return nil, err
+	}
+	defer s.k.close()
+	go s.k.listen(s.k.evt, s.events)
+	for range 3 { // some cards hear little at the first try
+		if err = s.scan(); err == nil && len(s.near) > 0 {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	for _, n := range s.near {
+		all = append(all, n)
+	}
+	return all, err
 }
 
 // card gives the keys of one connection to the kernel

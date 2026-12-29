@@ -41,7 +41,14 @@ func (o Own) mark() string {
 
 // answer says who this is when its home asks, and nothing to others.
 func (d *doorway) answer(question string) string {
-	if question != door.Question(d.phone) {
+	if d.waits {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		who := asksForNew(question)
+		if who == nil || d.sent[string(who)] || d.phone != nil && !d.phone.Equal(who) {
+			return ""
+		}
+	} else if question != door.Question(d.phone) {
 		return ""
 	}
 	return door.Name(door.Public(d.key))
@@ -91,6 +98,11 @@ func built(sys, n string) bool {
 	if text(sys, "block", n, "removable") == "1" {
 		return false
 	}
+	_, err := filepath.EvalSymlinks(filepath.Join(sys, "block", n))
+	return err == nil && !onUSB(sys, n)
+}
+
+func onUSB(sys, n string) bool {
 	p, err := filepath.EvalSymlinks(filepath.Join(sys, "block", n))
 	if err != nil {
 		return false
@@ -98,10 +110,10 @@ func built(sys, n string) bool {
 	for ; p != "/" && p != "."; p = filepath.Dir(p) {
 		s, _ := filepath.EvalSymlinks(filepath.Join(p, "subsystem"))
 		if filepath.Base(s) == "usb" {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // atHome serves one of the computer's own network cards until it is gone, or

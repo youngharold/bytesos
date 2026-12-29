@@ -264,3 +264,36 @@ func TestInstallForgetsTheOneBefore(t *testing.T) {
 		t.Fatal("the next owner finds the key of the one before")
 	}
 }
+
+func TestTried(t *testing.T) {
+	a, one, two := newAir(), network{"one", strings.Repeat("1", 64)}, network{"two", strings.Repeat("2", 64)}
+	a.forNow(one)
+	a.try(two, time.Now().Add(time.Hour))
+	if joined, over, _ := a.tried(two); joined || over {
+		t.Error("before it has joined", joined, over)
+	}
+	a.set("wlan0", two, true)
+	if joined, over, _ := a.tried(two); !joined || over {
+		t.Error("when it has joined", joined, over)
+	}
+	a.put("x", two) // home has asked here
+	if joined, over, _ := a.tried(two); !joined || over {
+		t.Error("when home was here", joined, over)
+	}
+	a.forNow(one)
+	a.try(two, time.Now().Add(time.Hour))
+	for range 2 {
+		a.hears(two, wifi.WrongPassword)
+	}
+	a.late(time.Now())
+	if joined, over, why := a.tried(two); joined || !over || !strings.Contains(why, wifi.WrongPassword) || a.wanted() != one {
+		t.Error("a wrong password", joined, over, why)
+	}
+	a.try(two, time.Now().Add(time.Hour))
+	if a.stop(); a.wanted() != one {
+		t.Error("it does not go back")
+	}
+	if n, ok := a.brought(); !ok || n != one {
+		t.Error("an installation would not take it along")
+	}
+}

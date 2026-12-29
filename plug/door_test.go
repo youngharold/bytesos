@@ -151,7 +151,7 @@ func TestFirstPhone(t *testing.T) {
 	}
 	d, one, two := load("computer"), load("one"), load("two")
 	seen := make(chan bool, 3)
-	d.seen = func() { seen <- true }
+	d.news = func() { seen <- true }
 	if d.code() != "" {
 		t.Error("a code without a phone")
 	}
@@ -167,17 +167,17 @@ func TestFirstPhone(t *testing.T) {
 		t.Error("a code before both have said their number")
 	}
 	me, mine := door.Public(d.key), door.Random()
-	if _, err := d.meet(mine); err == nil {
+	if _, err := d.meet(d.phone, mine); err == nil {
 		t.Error("shows its number before it has promised one")
 	}
-	promise, err := d.meet("")
+	promise, err := d.meet(d.phone, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, err := d.meet(""); err != nil || p != promise {
+	if p, err := d.meet(d.phone, ""); err != nil || p != promise {
 		t.Error("two promises: ", err)
 	}
-	own, err := d.meet(mine)
+	own, err := d.meet(d.phone, mine)
 	if err != nil || door.Commit(me, b, own) != promise {
 		t.Error("a broken promise: ", err)
 	}
@@ -186,21 +186,21 @@ func TestFirstPhone(t *testing.T) {
 		t.Error("another code than the phone shows: ", c)
 	}
 	// Nobody finds out what another number would have given
-	if _, err := d.meet(door.Random()); err == nil {
+	if _, err := d.meet(d.phone, door.Random()); err == nil {
 		t.Error("a second number for the same promise")
 	}
-	if o, err := d.meet(mine); err != nil || o != own || len(seen) > 0 {
+	if o, err := d.meet(d.phone, mine); err != nil || o != own || len(seen) > 0 {
 		t.Error("the same once more: ", err)
 	}
 	for range 4 {
-		p, err := d.meet("")
+		p, err := d.meet(d.phone, "")
 		if err != nil || p == promise {
 			t.Error("a new talk: ", err)
 		}
-		d.meet(mine)
+		d.meet(d.phone, mine)
 		<-seen
 	}
-	if _, err := d.meet(""); err == nil {
+	if _, err := d.meet(d.phone, ""); err == nil {
 		t.Error("it can be tried for ever")
 	}
 }
@@ -212,7 +212,7 @@ func TestCodeGoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, seen := door.Public(k), make(chan bool, 2)
-	d := &doorway{key: k, phone: b, shown: "482 113", seen: func() { seen <- true }}
+	d := &doorway{key: k, phone: b, shown: "482 113", news: func() { seen <- true }}
 	h := d.handler(func() []byte { return []byte("{}") }, nil, nil)
 	for _, path := range []string{"/hello", "/meet", "/report"} {
 		r := httptest.NewRequest("GET", path, nil)
@@ -224,10 +224,10 @@ func TestCodeGoes(t *testing.T) {
 	}
 	<-seen
 	// Somebody asks for a code again, so a person has to see one again
-	if _, err := d.meet(""); err != nil {
+	if _, err := d.meet(d.phone, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.meet(door.Random()); err != nil || d.isIn() || d.code() == "" {
+	if _, err := d.meet(d.phone, door.Random()); err != nil || d.isIn() || d.code() == "" {
 		t.Error("a second meeting:", err, d.isIn(), d.code())
 	}
 }

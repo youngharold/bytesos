@@ -274,3 +274,52 @@ func TestPromisedOnce(t *testing.T) {
 	s.coming = 200 << 20
 	is(500, "a part on its way")
 }
+
+// An installation may come over another one while the AI from the stick already runs.
+func TestAnotherInstallation(t *testing.T) {
+	s := &workshop{all: map[string]*work{}, dir: t.TempDir(), free: func() int { return 1000 }, used: func(string) (int, float64) { return 0, 0 }}
+	old, ai := &work{stop: make(chan bool), w: Worker{Name: "old", Ended: "out of memory"}}, &work{stop: make(chan bool), w: Worker{Name: aiName, Runs: true}}
+	s.all[aiName] = ai
+	if !s.belongsTo("one", ai) || s.belongsTo("one", ai) || s.whose() != "one" {
+		t.Fatal("whose it is")
+	}
+	s.all["old"], s.kept = old, map[string]string{"old": "it waits"}
+	if s.ails("old", false) != "out of memory" || s.ails(aiName, true) != "" || (*workshop)(nil).ails(aiName, true) != "" {
+		t.Error("why it does not run")
+	}
+	if !s.belongsTo("two", ai) || len(s.kept) != 0 {
+		t.Fatal("the other one")
+	}
+	select {
+	case <-old.stop:
+	default:
+		t.Error("the job of the one before goes on")
+	}
+	select {
+	case <-ai.stop:
+		t.Error("the AI from the stick has ended")
+	default:
+	}
+	s.kept = map[string]string{"x": "a reason"}
+	if s.ails("x", true) != "a reason" || s.ails("x", false) != "" {
+		t.Error("one that only lies on the disk")
+	}
+	sum := strings.Repeat("a", 64)
+	if err := s.fits(Job{MemoryMB: 400}, []piece{{Size: 600 << 20, Sum: sum}}); err == nil {
+		t.Error("too much for this memory")
+	}
+	if err := s.fits(Job{MemoryMB: 100}, []piece{{Size: 100 << 20, Sum: sum}}); err != nil {
+		t.Error(err)
+	}
+	os.MkdirAll(filepath.Join(s.dir, "parts"), 0o755)
+	file := filepath.Join(s.dir, "parts", sum)
+	os.WriteFile(file, nil, 0o644)
+	ai.job.Files = map[string]string{"model": sum}
+	if s.drop([]piece{{Sum: sum}}); !s.has(sum) {
+		t.Error("a file that is used is gone")
+	}
+	ai.job.Files = nil
+	if s.drop([]piece{{Sum: sum}}); s.has(sum) {
+		t.Error("a file that nobody uses stays")
+	}
+}

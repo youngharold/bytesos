@@ -1,0 +1,138 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"bytesos/door"
+)
+
+// A computer that has no home yet can let one in. Somebody at its keyboard opens
+// a window of ten minutes. In it the computer answers whoever asks for new ones,
+// and makes six digits with the first one that comes. That one can do nothing
+// else before the person has compared the digits and typed yes.
+
+// invitation is the door of such a window. It has no handler for anything but the digits.
+func invitation(key ed25519.PrivateKey, installed bool) *doorway {
+	return &doorway{root: "/", key: key, stays: installed, waits: true, sent: map[string]bool{}, meets: map[string]meeting{}}
+}
+
+type meeting struct {
+	own string // our number
+	at  time.Time
+}
+
+const mostMeetings = 50
+
+// meetOne is meet at the window. Many may ask for a promise, and it costs nobody the
+// place. Only who shows a number gets it: then the digits are on the screen, and the
+// person can say no. d.mu is locked.
+func (d *doorway) meetOne(me, who ed25519.PublicKey, number string) (string, error) {
+	if len(who) != ed25519.PublicKeySize || d.sent[string(who)] || d.said || d.phone != nil && !d.phone.Equal(who) {
+		return "", errors.New("one after the other")
+	}
+	if number == "" {
+		if _, ok := d.meets[string(who)]; !ok && len(d.meets) >= mostMeetings {
+			oldest := ""
+			for k, m := range d.meets {
+				if oldest == "" || m.at.Before(d.meets[oldest].at) {
+					oldest = k
+				}
+			}
+			delete(d.meets, oldest)
+		}
+		m := meeting{door.Random(), time.Now()}
+		d.meets[string(who)] = m
+		return door.Commit(me, who, m.own), nil
+	}
+	if d.phone != nil && d.other == number { // the same once more, the answer was lost
+		return d.own, nil
+	}
+	m, ok := d.meets[string(who)]
+	if !ok || len(number) != 43 {
+		return "", errors.New("one after the other")
+	}
+	delete(d.meets, string(who)) // one number for each promise
+	if d.runs++; d.runs > 5 {
+		return "", errors.New("too many tries. Press Esc there, and then H once more")
+	}
+	d.phone, d.own, d.other, d.in = append(ed25519.PublicKey(nil), who...), m.own, number, false
+	d.shown = door.Code(me, d.phone, d.own, number)
+	if d.news != nil {
+		go d.news()
+	}
+	return d.own, nil
+}
+
+// unowned is the key of an installation that has no home
+func (o Own) unowned() (ed25519.PrivateKey, error) {
+	if o.Home != "" {
+		return nil, errors.New("this computer has a home already")
+	}
+	seed, err := base64.RawURLEncoding.DecodeString(o.Key)
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return nil, errors.New("the disk does not say who this is")
+	}
+	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// asksForNew says which home asks for computers. Its name is in the question
+func asksForNew(question string) ed25519.PublicKey {
+	s, ok := strings.CutPrefix(question, "BytesOS? ")
+	k, err := base64.RawURLEncoding.DecodeString(s)
+	if !ok || err != nil || len(k) != ed25519.PublicKeySize || door.Name(k) != s {
+		return nil
+	}
+	return k
+}
+
+// yesTo is what the person says to these digits. They may be others by now
+func (d *doorway) yesTo(code string) (who ed25519.PublicKey, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if code == "" || d.shown != code || d.phone == nil {
+		return nil, false
+	}
+	d.shown, d.said = "", true
+	return d.phone, true
+}
+
+// noTo sends the one with these digits away. The next one may come
+func (d *doorway) noTo(code string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.shown != code || d.phone == nil {
+		return
+	}
+	if len(d.sent) < 100 {
+		d.sent[string(d.phone)] = true
+	}
+	d.phone, d.own, d.other, d.shown, d.runs = nil, "", "", "", 0
+}
+
+// sentAway says whether somebody was
+func (d *doorway) sentAway() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.sent) > 0
+}
+
+// welcome makes who the only one that this door lets in
+func (d *doorway) welcome(who ed25519.PublicKey) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.phone != nil && !d.phone.Equal(who) {
+		return errors.New("a phone was here before")
+	}
+	d.phone, d.in = who, true
+	return nil
+}
+
+// notYet answers everything but the digits
+func notYet(w http.ResponseWriter) {
+	http.Error(w, "the person at this computer has not said yes yet", http.StatusTooEarly)
+}

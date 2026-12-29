@@ -1,41 +1,12 @@
 # Runs in the builder, see screen-test.sh
 import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "/w/tools")
-from computers import *
+from seen import *
 bad = 0
 def want(ok, what, more=""):
     global bad; say(("ok   " if ok else "FAIL ") + what + ("" if ok else f": {str(more)[:900]}")); bad |= not ok
 kind, model = sys.argv[1], len(sys.argv) > 2
-c = Computer(kind, **({"cpu": "Nehalem", "memory": 2048} if model else {})); c.monitor = True
-if kind != "old": c.extra = ["-device", "usb-mouse"]      # the old one has a mouse with a round plug
-def tell(*lines, pause=0.03):
-    while not os.path.exists(f"{c.d}/monitor"): time.sleep(0.2)
-    u = socket.socket(socket.AF_UNIX); u.connect(f"{c.d}/monitor")
-    for l in lines: u.sendall(l.encode() + b"\n"); time.sleep(pause)
-    time.sleep(0.1); u.close()
-def shot(name):
-    f = f"/shots/{kind}-{name}.ppm"
-    if os.path.exists(f): os.remove(f)
-    tell(f"screendump {f}"); n = -1
-    while n < 0 or os.path.getsize(f) != n: n = os.path.getsize(f) if os.path.exists(f) else -1; time.sleep(0.3)
-    b = open(f, "rb").read(); m = re.match(rb"P6\s+(\d+) (\d+)\s+255\s", b); return int(m[1]), int(m[2]), b[m.end():]
-# The start screen has soft letters. A page of text has only a few colours
-colours = lambda p: len({p[2][i:i + 3] for i in range(0, len(p[2]), 3)})
-def until(ok, name, most=40):
-    t = time.time()
-    while True:
-        p = shot(name)
-        if ok(p) or time.time() > t + most: return p
-        time.sleep(1)
-def keys(text):
-    names = {" ": "spc", "?": "shift-slash", ".": "dot", "\n": "ret", "\b": "backspace", "\x1b": "esc"}
-    tell(*["sendkey " + names.get(k, k) for k in text], pause=0.15)
-def mouse(x, y):                                          # slow moves all go equally far, see far() in start/glass.go
-    step = (10 * max(ready[0], 800) + 1300) // 2600
-    tell(*["mouse_move -120 -120"] * 25, *["mouse_move 5 0"] * (x // step), *["mouse_move 0 5"] * (y // step), pause=0.05)
-def press(x, y): mouse(x, y); tell("mouse_button 1", "mouse_button 0", pause=0.2)
-def ended(most=20):
-    try: c.q.wait(most); return True
-    except subprocess.TimeoutExpired: return False
+c = Computer(kind, **({"cpu": "Nehalem", "memory": 2048} if model else {})); e = Seen(c, kind)
+tell, shot, colours, until, keys, mouse, press, ended = e.tell, e.shot, e.colours, e.until, e.keys, e.mouse, e.press, e.ended
 
 c.on("stick"); p = until(lambda p: colours(p) > 20, "looking", 90); want(colours(p) > 20, "it has the start screen while it looks at itself", p[:2])
 r = c.report(); time.sleep(3); ready = shot("ready"); want(ready[:2] == p[:2] and ready[0] >= 640 and ready[2] != p[2], "and then it shows what it has found", ready[:2])

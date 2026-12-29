@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Try BytesOS</title>
+<style>
+:root { color-scheme: dark; --line: #2b2a33; --soft: #a3a0b0; --purple: #a78bfa }
+* { box-sizing: border-box } body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; background: #0d0c12; color: #f4f3f8; font: 16px/1.5 system-ui, sans-serif }
+main { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 12px }
+#screen { max-width: 100%; max-height: calc(100dvh - 190px); aspect-ratio: 4/3; background: #000; border: 1px solid var(--line); border-radius: 8px; outline: none; cursor: crosshair } #screen:focus { border-color: var(--purple) }
+nav, #type { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 0 12px 10px }
+button, input { font: inherit; color: inherit; background: #1a1922; border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 0 14px } button:hover, input:focus { border-color: var(--purple); outline: none }
+input { flex: 1; min-width: 160px; max-width: 420px } p { margin: 0; padding: 0 16px 14px; text-align: center; color: var(--soft); font-size: 14px }
+@media (max-width: 520px) { input { flex: 1 0 100%; max-width: none } button { flex: 1 1 0 } nav button { flex-basis: 40% } #screen { max-height: calc(100dvh - 260px) } }
+</style>
+<main><canvas id="screen" width="1024" height="768" tabindex="0" aria-label="The screen of the virtual computer"></canvas></main>
+<form id="type"><input id="text" placeholder="Type here, or use the screen" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Text for the computer"><button>Enter</button>
+<button type="button" data-key="up" aria-label="Up">↑</button><button type="button" data-key="down" aria-label="Down">↓</button><button type="button" data-key="esc">Esc</button></form>
+<nav><button data-to="stick">Start from the stick</button><button data-to="disk">Start without it</button><button data-to="off">Pull the plug</button></nav>
+<p id="says">Choose a row on its screen, or press its letter: I installs, O switches off.</p>
+<script>
+const $ = q => document.querySelector(q), screen = $("#screen"), pen = screen.getContext("2d")
+const send = (path, what) => fetch(path, { method: "POST", headers: { "X-Try": "1" }, body: JSON.stringify(what) }).catch(() => {})
+const names = { Enter: "ret", Escape: "esc", Backspace: "backspace", Tab: "tab", Space: "spc", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Minus: "minus", Equal: "equal", BracketLeft: "bracket_left", BracketRight: "bracket_right", Semicolon: "semicolon", Quote: "apostrophe", Backquote: "grave_accent", Backslash: "backslash", Comma: "comma", Period: "dot", Slash: "slash", ShiftLeft: "shift", ShiftRight: "shift_r" }
+const code = e => names[e.code] || (e.code.match(/^(?:Key|Digit)(.)$/) || [])[1]?.toLowerCase()
+const key = (name, down) => ({ type: "key", data: { down, key: { type: "qcode", data: name } } })
+// One after the other, so that no letter overtakes another one
+let line = Promise.resolve(); const events = all => line = line.then(() => send("/events", all)).then(() => new Promise(r => setTimeout(r, 25)))
+const pause = ms => line = line.then(() => new Promise(r => setTimeout(r, ms)))
+const press = (name, shift) => { if (shift) events([key("shift", true)]); events([key(name, true)]); events([key(name, false)]); if (shift) events([key("shift", false)]) }
+const plain = { " ": "spc", "-": "minus", "=": "equal", "[": "bracket_left", "]": "bracket_right", ";": "semicolon", "'": "apostrophe", "`": "grave_accent", "\\": "backslash", ",": "comma", ".": "dot", "/": "slash" }
+const high = { "_": "minus", "+": "equal", "{": "bracket_left", "}": "bracket_right", ":": "semicolon", '"': "apostrophe", "~": "grave_accent", "|": "backslash", "<": "comma", ">": "dot", "?": "slash", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0" }
+const type = text => { for (const c of text) /[a-z0-9]/.test(c) ? press(c) : /[A-Z]/.test(c) ? press(c.toLowerCase(), true) : plain[c] ? press(plain[c]) : high[c] && press(high[c], true) }
+for (const [on, down] of [["keydown", true], ["keyup", false]]) screen.addEventListener(on, e => { const k = code(e); if (!k || e.metaKey || e.ctrlKey) return; e.preventDefault(); events([key(k, down)]) })
+// Each letter goes at once, also from the keyboard of a phone
+$("#text").addEventListener("beforeinput", e => { if (e.inputType.startsWith("delete")) press("backspace"); else if (e.data) type(e.data) })
+$("#type").onsubmit = e => { e.preventDefault(); press("ret"); $("#text").value = "" }
+document.querySelectorAll("[data-key]").forEach(b => b.onclick = () => press(b.dataset.key))
+document.querySelectorAll("[data-to]").forEach(b => b.onclick = () => { send("/switch", b.dataset.to); $("#says").textContent = b.dataset.to == "off" ? "It is off." : "It starts. That takes a moment." })
+// A mouse of its own while the browser lends us the pointer
+screen.addEventListener("click", () => { screen.focus(); if (matchMedia("(pointer: fine)").matches && document.pointerLockElement != screen) { screen.requestPointerLock?.(); $("#says").textContent = "Your mouse is in the computer. Esc gives it back." } })
+// A finger: the mouse in there knows only steps, and quick ones go further, see far() in
+// start/glass.go. So it goes into the corner first, and from there to the finger
+const step = (x, y) => { events([{ type: "rel", data: { axis: "x", value: x } }, { type: "rel", data: { axis: "y", value: y } }]); pause(20) }
+const far = d => Math.floor((d * (2 + Math.min(4, Math.floor(d / 6))) * Math.max(screen.width, 800) + 1300) / 2600)
+const steps = way => { let best = 0; for (let d = 1; d < 128; d++) if (Math.abs(far(d) - way) < Math.abs(far(best) - way)) best = d; return best }
+screen.addEventListener("pointerup", e => { if (e.pointerType == "mouse") return; const r = screen.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width * screen.width, y = (e.clientY - r.top) / r.height * screen.height
+  for (let n = 0; n < 8; n++) step(-127, -127)
+  for (let n = 0; n < 12 && (x > 2 || y > 2); n++) { const a = steps(x), b = steps(y); step(a, b); x -= far(a); y -= far(b) }
+  for (const down of [true, false]) { pause(80); events([{ type: "btn", data: { down, button: "left" } }]) } })
+let dx = 0, dy = 0; addEventListener("mousemove", e => { if (document.pointerLockElement == screen) dx += e.movementX, dy += e.movementY })
+setInterval(() => { const x = Math.round(dx), y = Math.round(dy); if (x || y) dx = dy = 0, events([{ type: "rel", data: { axis: "x", value: x } }, { type: "rel", data: { axis: "y", value: y } }]) }, 40)
+for (const [on, down] of [["mousedown", true], ["mouseup", false]]) addEventListener(on, e => { if (document.pointerLockElement == screen) events([{ type: "btn", data: { down, button: "left" } }]) })
+const draw = async () => {
+  try {
+    const r = await fetch("/screen")
+    if (r.status == 200) { const p = await createImageBitmap(await r.blob()); if (screen.width != p.width || screen.height != p.height) { screen.width = p.width; screen.height = p.height; screen.style.aspectRatio = p.width / p.height } pen.drawImage(p, 0, 0) }
+    else { pen.clearRect(0, 0, screen.width, screen.height); $("#says").textContent = "It is off. Start it with one of the buttons." }
+  } catch { $("#says").textContent = "The virtual computer has been taken away." }
+  setTimeout(draw, document.hidden ? 2000 : 250)
+}
+draw()
+</script>
+</html>

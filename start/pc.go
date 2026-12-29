@@ -39,6 +39,11 @@ type Look struct {
 	Own   bool        `json:"own"`   // it has a home
 	Safe  bool        `json:"safe"`  // all disks are locked
 	Clock bool        `json:"clock"` // it is right
+	Room  bool        `json:"room"`  // BytesOS can go on a disk of this computer
+	Open  bool        `json:"open"`  // a home can be let in
+	Air   bool        `json:"air"`   // it can join a Wi-Fi
+	Brain string      `json:"brain"` // how the AI is that its stick has brought, as long as it does not run
+	Wakes bool        `json:"wakes"` // and it can be woken
 }
 
 type Remark struct {
@@ -48,7 +53,7 @@ type Remark struct {
 
 // Order is what the person wants, or a question to the model.
 type Order struct {
-	Do   string `json:"do"` // off, restart, look, ask
+	Do   string `json:"do"` // off, restart, look, install, home, wifi, wake, ask
 	Body []byte `json:"body,omitempty"`
 }
 
@@ -69,7 +74,7 @@ func (p *pc) want(do string) {
 			return
 		default: // too many are waiting already
 		}
-		if do == "look" {
+		if do != "off" && do != "restart" {
 			return
 		}
 		select { // but nobody has to press this twice
@@ -283,14 +288,16 @@ func (s *Screen) stroke(k string) {
 	// The same letters as on the plain page of text. One in the middle of a word is
 	// no order: whoever writes a question must not switch the computer off with it
 	k = strings.ToLower(k)
-	do := map[string]string{"o": "off", "r": "restart", "l": "look"}[k]
+	do := map[string]string{"o": "off", "r": "restart", "l": "look", "i": "install", "h": "home", "w": "wifi"}[k]
 	switch {
-	case page == "ask":
+	case page == "ask" || do == "install" && !p.look.Room, do == "home" && !p.look.Open, do == "wifi" && !p.look.Air:
 	case do != "" && !quick:
 		p.want(do)
 	case k == "a" && p.look.Asks:
 		s.open(visit{page: "ask"})
 		p.focus = 1
+	case k == "a" && p.look.Wakes:
+		p.want("wake")
 	}
 }
 
@@ -578,6 +585,22 @@ func (s *Screen) pcHome(c *canvas) {
 		}
 		all = append(all, row{"ask", "Ask", right, s.conf.Agent.Questions[0]})
 	}
+	if l.Brain != "" && !l.Asks {
+		title := "Its AI"
+		if l.Wakes {
+			title = "Wake its AI"
+		}
+		all = append(all, row{"wake", title, "", l.Brain})
+	}
+	if l.Room && l.Doing == "" {
+		all = append(all, row{"install", "Install BytesOS", "", "It asks before anything is erased"})
+	}
+	if l.Air && !strings.Contains(l.row("Network"), "joined") && l.Doing == "" {
+		all = append(all, row{"wifi", "Join a Wi-Fi", "", "Choose it from a list and type its password"})
+	}
+	if l.Open && l.Doing == "" {
+		all = append(all, row{"home", "Let a home in", "", "Then your other computer can work on this one"})
+	}
 	all = append(all, row{"off", "Switch off", "", "Or restart, or look at everything again"})
 	left, top, wide, high := split, margin-20, c.w-margin-split, c.h-2*margin+40
 	if c.w < c.h {
@@ -588,12 +611,24 @@ func (s *Screen) pcHome(c *canvas) {
 	top += (high - each*len(all)) / 2
 	for i, a := range all {
 		r := rect{left, top + i*each, wide, each}
-		s.touchable(c, r, func(s *Screen) { s.open(visit{page: a.page}) })
+		s.touchable(c, r, func(s *Screen) {
+			switch a.page {
+			case "install", "home", "wifi": // the first program asks everything about it
+				s.pc.want(a.page)
+				return
+			case "wake":
+				if l.Wakes {
+					s.pc.want("wake")
+				}
+				return
+			}
+			s.open(visit{page: a.page})
+		})
 		if i > 0 {
 			c.fill(rect{r.x + 40, r.y - 1, r.w - 80, 2}, faint)
 		}
 		mid, k := r.y+r.h/2, white
-		if a.page == "ask" || a.page == "code" {
+		if a.page == "ask" || a.page == "code" || a.page == "wake" && l.Wakes {
 			k = accent
 		}
 		right := c.cut("body", a.right, r.w/2)

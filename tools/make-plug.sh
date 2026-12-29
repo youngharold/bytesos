@@ -6,8 +6,10 @@ k=$(basename "$pc"/usr/lib/modules/*); from=$pc/usr/lib/modules/$k; to=$r/lib/mo
 mkdir -p "$to" "$r"/{proc,sys,dev,run}
 
 # Drivers: everything a disk, a keyboard, a network card or a battery may need.
-# Not the ones for USB drives: the plug's own drive is not needed any more once
-# this runs, and nobody else's stick is our business.
+# The ones for USB drives are there too, but no stick starts them, because their
+# aliases are left out: the plug's own drive is not needed any more once this runs,
+# and nobody else's stick is our business. Only who puts BytesOS on a disk at the
+# computer's own screen needs its own drive once more, see plug/drive_linux.go.
 depmod -b "$pc/usr" "$k" 2>/dev/null || depmod -b "$pc" "$k"
 python3 - "$from" "$to" <<'PY'
 import glob, os, re, shutil, subprocess, sys
@@ -18,6 +20,7 @@ want = re.compile(r"""^kernel/(
   drivers/(block/virtio_blk|cpufreq/acpi-cpufreq|hid/hid(-generic|-multitouch)?\.|input/mouse/psmouse\.|net/virtio_net) |
   drivers/(watchdog/(iTCO_wdt|sp5100_tco|wdat_wdt)|mfd/lpc_ich|i2c/busses/i2c-i801)\. |
   drivers/(hwmon/(coretemp|k10temp|drivetemp)|mmc/core/|mmc/host/sdhci(-pci|-acpi)?\.|mmc/host/cqhci) |
+  drivers/usb/storage/(usb-storage|uas)\. |
   drivers/net/usb/(cdc_ncm|cdc_ether|rndis_host|usbnet)\. |
   drivers/net/wireless/(ath/(ath5k|ath9k)/|ralink/rt2x00/rt2[45]00(pci|usb)\.|realtek/rtl818x/) | crypto/(ccm|ctr|cmac|gcm)\. |
   drivers/net/phy/(realtek|broadcom|bcm|marvell|smsc|micrel|intel) |
@@ -46,7 +49,7 @@ with open(f"{dst}/modules.dep", "w") as o:
 with open(f"{dst}/modules.alias", "w") as o:
     for l in open(f"{src}/modules.alias"):
         p = l.split()
-        if len(p) == 3 and p[2].replace("-", "_") in names: o.write(l)
+        if len(p) == 3 and p[2].replace("-", "_") in names - {"usb_storage", "uas"}: o.write(l)
 print(len(take), "drivers")
 if radio:
     got, missing = set(), []
@@ -97,10 +100,13 @@ if [ "$grub_platform" = pc ]; then
 fi
 # A disk with BytesOS on it has the same number. The drive that this comes from is first
 search --no-floppy --hint=$root --fs-uuid --set=root 4279-5465
+set carried=
+if [ -f /carried ]; then set carried=plug.carried; fi    # not on a disk, see plug/clean.go
 if [ -f /home.cfg ]; then source /home.cfg; fi    # on a stick, see tools/make-stick.sh
+if [ -f /ai.cfg ]; then source /ai.cfg; fi    # as above
 function bytesos {
     echo "BytesOS starts. This can take a minute from a slow port."
-    linux /plug/kernel quiet loglevel=3 consoleblank=0 panic=30 oops=panic PLUGARGS $whose
+    linux /plug/kernel quiet loglevel=3 consoleblank=0 panic=30 oops=panic PLUGARGS $carried $whose $ai
     if [ -f /wifi.cpio ]; then initrd /plug/system /wifi.cpio; else initrd /plug/system; fi    # as above
     boot
 }
@@ -125,7 +131,10 @@ else
 fi
 CFG
 sed -i "s/ESCAPE/$(printf '\033')/" "$w/files/EFI/debian/grub.cfg"
+# A number of its own, so that a computer with two such drives in it knows its own one
+sed -i "s/ PLUGARGS/ plug.build=$(cat "$w/files/plug/kernel" "$w/files/plug/system" | sha256sum | cut -c1-16) PLUGARGS/" "$w/files/EFI/debian/grub.cfg"
 sed -i "s/ PLUGARGS/${PLUG_ARGS:+ $PLUG_ARGS}/" "$w/files/EFI/debian/grub.cfg"
+echo "This drive is no disk of a computer." >"$w/files/carried"
 cat >"$w/files/README.txt" <<'TXT'
 BytesOS, the plug
 

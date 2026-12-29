@@ -21,6 +21,13 @@ import (
 	"time"
 )
 
+// Near is a network that can be heard here. Its name comes from strangers.
+type Near struct {
+	Name []byte `json:"name"`
+	Fits bool   `json:"fits"` // we could join it
+	DBm  int    `json:"dbm"`
+}
+
 // Key makes the master key of a network from its password. Only this key travels
 // and is kept, never the password itself.
 func Key(password, network string) ([]byte, error) {

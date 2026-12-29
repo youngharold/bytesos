@@ -37,15 +37,24 @@ type Report struct {
 	Place    string   `json:"place,omitempty"`        // of the system that runs, see placeNow
 	Changed  string   `json:"changed_disk,omitempty"` // since this start
 	Works    []string `json:"-"`                      // the programs of home that run now
+	Asks     bool     `json:"-"`                      // its AI does
 	Writing  bool     `json:"-"`                      // a job is being put on its own disk
 	In       bool     `json:"-"`                      // a person has let its home in
 	Stick    bool     `json:"-"`                      // it was started from a stick that says whose it is
+	Alone    bool     `json:"-"`                      // the installation has no home
+	Made     bool     `json:"-"`                      // it was made since this start
+	Air      bool     `json:"-"`                      // it could join a Wi-Fi
+	Open     bool     `json:"-"`                      // a home could be let in at the keyboard
+	Room     bool     `json:"-"`                      // it can go on a disk of this computer now
+	Brain    string   `json:"-"`                      // how the AI of the stick is, see brain.go
+	Wakes    bool     `json:"-"`                      // and it can be woken now
 	Led      bool     `json:"-"`                      // the phone or a stick started it, so the home it had stays outside
 }
 
 // ID says that a disk is still the same one, at the same start of this
 // computer. It says nothing about which disk in the world it is.
 type Disk struct {
+	End      string `json:"-"` // of its number, only for the page that asks which disk, see setup.go
 	ID       string `json:"id,omitempty"`
 	Name     string `json:"name"`
 	Model    string `json:"model"`
@@ -216,6 +225,12 @@ func disks(root string) (list []Disk, locked bool) {
 	for _, e := range all {
 		n := e.Name()
 		if !isDisk(sys, n) {
+			continue
+		}
+		// What hangs on USB is somebody's stick, or the drive that this came from. It is
+		// locked like all others, and nobody looks into it
+		if onUSB(sys, n) {
+			locked = locked && text(sys, "block", n, "ro") == "1"
 			continue
 		}
 		b := filepath.Join(sys, "block", n)

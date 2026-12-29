@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -164,9 +165,18 @@ func (a *air) late(now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.trial && now.After(a.until) {
-		a.trial, a.why = false, "home did not reach it in the new network, so it went back to the one before"
+		a.trial, a.why = false, "home did not reach it in the new network"
+		if len(a.up) == 0 {
+			a.why = "it could not join the new network"
+			if a.said != "" {
+				a.why += " (" + a.said + ")"
+			}
+		}
 		if a.wrong > 0 {
-			a.why = "the new network did not take the key, " + wifi.WrongPassword + ", so it went back to the one before"
+			a.why = "the new network did not take the key, " + wifi.WrongPassword
+		}
+		if a.before.Name != "" {
+			a.why += ", so it went back to the one before"
 		}
 		a.change(a.before)
 	}
@@ -247,6 +257,38 @@ func (a *air) isUp(card string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.up[card]
+}
+
+// tried says how the trial of this network goes: joined, or over and why
+func (a *air) tried(n network) (joined, over bool, why string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.want == n && !a.trial && a.why == "" { // home has been here in the meantime, and that proves it too
+		return true, false, ""
+	}
+	if a.want != n || !a.trial {
+		return false, true, cmp.Or(a.why, "it was changed by somebody else")
+	}
+	return len(a.up) > 0, false, a.said
+}
+
+// stop ends a trial at once
+func (a *air) stop() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.trial {
+		a.trial = false
+		a.change(a.before)
+	}
+}
+
+// forNow takes a network that somebody has chosen at the keyboard. It counts like
+// one from a stick: for this start, and an installation takes it along.
+func (a *air) forNow(n network) {
+	a.put("", n)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.stick = true
 }
 
 // state is for home: one word, and in the next line the reason

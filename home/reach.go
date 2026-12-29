@@ -37,7 +37,8 @@ const help = `reach  works on a computer that was started from the plug, through
 
   reach find                  which computers with BytesOS are there now
   reach new                   get to know a computer that was started from a
-                              stick of this home, see tools/make-stick.sh
+                              stick of this home, see tools/make-stick.sh, or
+                              has got BytesOS from it at its own screen
   reach name                  who home is: write this into the phone's
                               start.json as "door"
   reach hello                 is the door open?
@@ -95,6 +96,30 @@ func has(file, words string) (bool, error) {
 	return bytes.Contains(b, []byte(words)), err
 }
 
+// forDisk makes an image for a disk out of the one of a drive that is carried
+// around: without the file that says so. A new system does that itself, but the
+// computer may still run from an older drive, see ../plug/clean.go. The name lies in
+// the table of the top folder, 32 bytes for each file.
+func forDisk(image []byte) error {
+	name, found := []byte("CARRIED    \x20"), 0
+	for i := 0; ; i += 32 {
+		n := bytes.Index(image[i:], name)
+		if n < 0 {
+			break
+		}
+		if i += n; i%32 == 0 {
+			image[i] = 0xe5
+			found++
+		} else {
+			i -= i % 32
+		}
+	}
+	if found > 1 {
+		return errors.New("that is no image of BytesOS")
+	}
+	return nil
+}
+
 func (l letters) Write(b []byte) (int, error) {
 	if _, err := io.WriteString(l.w, plain(string(b))); err != nil {
 		return 0, err
@@ -142,7 +167,7 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 		return os.WriteFile(do[2], door.End(door.Put(nil, 0, "wifi.next", string(n), 0o100600), 0), 0o600)
 	}
 	if do[0] == "new" && len(do) == 1 {
-		return meetNew(out, os.Stdin, key, book(computers), guest, 5*time.Second)
+		return meetNew(out, os.Stdin, key, book(computers), computers, guest, 5*time.Second)
 	}
 	if do[0] == "find" && len(do) == 1 {
 		for _, o := range find(door.Public(key), known, 3*time.Second, false) {
@@ -398,8 +423,24 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 					return errors.New("nothing was changed")
 				}
 			}
+			image, err := os.ReadFile(do[2])
+			if err != nil {
+				return err
+			}
+			if err := forDisk(image); err != nil {
+				return err
+			}
+			f, err := os.CreateTemp("", "bytesos-")
+			if err != nil {
+				return err
+			}
+			defer os.Remove(f.Name())
+			_, err = f.Write(image)
+			if err = errors.Join(err, f.Close()); err != nil {
+				return err
+			}
 			var name strings.Builder
-			if err := send("/disk", v, [][2]string{{"image", do[2]}}, &name); err != nil {
+			if err := send("/disk", v, [][2]string{{"image", f.Name()}}, &name); err != nil {
 				return err
 			}
 			o := one{name: strings.TrimSpace(name.String()), label: r.Maker + " " + r.Model}

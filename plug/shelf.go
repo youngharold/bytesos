@@ -151,10 +151,11 @@ func (s *workshop) change(do func(d disk, k Kept, from, to int64) (Kept, error))
 // keptBy is the list, as far as it is from this computer's home
 func (s *workshop) keptBy(d io.ReaderAt, size, keep int64) (Kept, error) {
 	k, err := keptOn(d, size, keep)
-	if err == nil && k.Home != s.home {
+	home := s.whose()
+	if err == nil && k.Home != home {
 		k = Kept{Jobs: map[string]Job{}, Parts: map[string]lies{}}
 	}
-	k.Home = s.home
+	k.Home = home
 	return k, err
 }
 
@@ -278,6 +279,13 @@ func (s *workshop) why(name, reason string) {
 		s.kept = map[string]string{}
 	}
 	s.kept[name] = reason
+}
+
+// running is the job with this name, if there is one
+func (s *workshop) running(name string) *work {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.all[name]
 }
 
 func (s *workshop) isKept(name string) bool {

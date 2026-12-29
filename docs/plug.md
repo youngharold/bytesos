@@ -11,7 +11,7 @@ You plug an old phone into an old computer and switch the computer on. It starts
 | What the computer sees | first a USB drive to start from, then a network card | a drive and a Wi-Fi adapter |
 | Drivers the computer needs for the network | one that is part of every Linux kernel | the one for that adapter, and the software its maker wrote for it |
 | Who knows the Wi-Fi password | only the phone | the stick |
-| What it can show | code, progress and questions, on its own screen | nothing |
+| What it can show | code, progress and questions, on its own screen | nothing, but [the computer can](#at-its-own-screen-without-a-second-computer) |
 | For whom | whoever has one: the phone comes first here | everybody else, with the same system on it |
 
 The phone wins on the point where most live systems fail: the Wi-Fi chip in an old computer often needs a driver or a file that is not there. With the phone as the network card it does not matter which chip is inside, or whether there is one at all.
@@ -152,8 +152,8 @@ This tool can start any computer it is plugged into and look into its disks. Tha
 - **Looking comes first.** Disks are locked in the kernel before anything else runs. Opening one for writing is a right of its own, for one disk and one job.
 - **No key to the house in the computer.** While it runs from the plug, it gets neither the Wi-Fi nor a login. An installed one can [be given the Wi-Fi](#its-own-wi-fi), and even then not the password, only the key that is made from it. The way in goes from home to the phone to the computer, never the other way.
 - **A new key for every start from the plug.** It lives in memory and is gone when the computer is switched off. A computer that has taken over makes its own.
-- **The model is not on the plug.** The agent runs on a machine at home. An old computer that turns out to be strong enough [works for its home](work.md) and can run a model there.
-- **Small.** The aim is less than 64 MB for everything, so that it starts quickly from a slow port and fits into a computer with 512 MB.
+- **The plug works without a model.** The agent runs on a machine at home. An old computer that turns out to be strong enough [works for its home](work.md) and can run a model there, from home or [from the stick](#at-its-own-screen-without-a-second-computer).
+- **Small.** The aim is less than 64 MB for everything except a model, so that it starts quickly from a slow port and fits into a computer with 512 MB.
 
 ## On the disk
 Whatever started a computer from the plug starts it from its own disk too, so the disk gets the same bytes. Behind them is a small part for what this computer keeps: its own lasting key, and the key of the home it obeys. Then come two places for newer systems, and the [jobs](work.md) that it keeps for its home.
@@ -185,6 +185,44 @@ The computer joins, waits there for its home, and stays in this Wi-Fi when Bytes
 
 The line on the stick is no secret, it is only the name of your home. The computer has another key at every start, so the digits have to be compared each time, until BytesOS is on its disk. What a stick cannot do is press the keys: you choose it in the start menu of the computer yourself. Take the stick out after the installation: as long as it is in and starts first, the computer is a stranger again. `tools/stick-test.sh` does all of it with a virtual computer.
 
+### At its own screen, without a second computer
+Write `out/plug.img` onto a stick as it is, with no name in it. The old computer starts from it and does the rest itself, with a keyboard:
+
+| Key | What happens |
+| --- | --- |
+| `I` | **It puts BytesOS on one of its disks.** It lists the disks and what is on them. Everything on the chosen one will be gone, so it wants the word `erase`. The system comes from the stick, not from the internet. |
+| `W` | **It joins a Wi-Fi.** It lists the networks it hears and asks for the password. The new network counts only when it works, otherwise the computer goes back to the one before. The password is not kept, only the key that is made from it. |
+| `A` | **It asks the AI,** if one runs there or has come on the stick. |
+| `H` | **It lets a home in.** For ten minutes it answers whoever types `reach new` in the same network. Both sides show six digits, and both have to say yes. |
+
+The order is up to you. A computer without a home is nobody's: no door is open, and nobody on the network hears from it.
+
+**The AI can come along.** A stick has room for a small model, so the old computer answers questions with no internet and no second computer:
+
+```sh
+tools/make-stick.sh - stick.img small.gguf          # the "-" is a stick without a name
+```
+
+`A` brings the model from the stick into the memory, and then opens the page for questions. When BytesOS goes onto a disk, the model goes there too, and from then on it is ready after every start. The model lies behind the partition of the stick, where other systems see nothing. The start menu knows the sum of a list, and the list knows the sums of the files, so nothing else is ever started from there. It needs a processor from about 2009 on, and about 1.3 GB of memory for a model of 0.5 GB.
+
+- **The first program asks, and nobody else.** The start screen only says that somebody pressed a key. Then it is ended, and the questions come on the plain page of text. No other program can draw that page, answer it or read what is typed there.
+- **A stranger who is faster gets nothing.** In the window for a home, the first one to come can only compare digits. If the person at the computer types no, that one is sent away and does not come in again. Whoever comes and shows no digits takes nobody's place.
+- **The stick stays shut otherwise.** Its driver is loaded only while the system or the AI is read from it, and taken out again.
+- **A disk does not become a stick.** What belongs only on a stick, its mark, the name of a home and the key of a Wi-Fi, is wiped from the copy before it goes onto the disk. So is everything in the places that no file has.
+- **Two equal disks can be told apart.** The list shows the end of the number that is printed on each of them. A disk that has BytesOS already is the only choice, because a computer can have it only once.
+- **The system comes from the drive that started the computer.** Each drive has a number of its own in the start menu, so a second stick in the same computer is not mistaken for it.
+
+`tools/setup-test.sh` does all of it with virtual computers. No real one has done it yet.
+
+**Try it without an old computer.** This starts a virtual one and shows its screen in your browser. The keyboard and the mouse work there, and on a phone your finger and the text field under the screen:
+
+```sh
+tools/try.sh stick.img                        # then open http://localhost:4180
+AT=0.0.0.0 tools/try.sh stick.img             # other devices in your house may open it too
+```
+
+Its disk is a file, so you can type `erase` without fear. "Start without it" shows whether BytesOS starts from that disk. On a computer with another kind of processor, like a new Mac, every instruction is imitated: it takes about a minute to start, and the AI needs minutes for an answer. The virtual computer has no way into your network.
+
 **An update can go wrong without harm.** The system that the phone put on the disk is never changed from afar. A newer one goes into a place behind it and is tried once. If home does not reach it within 15 minutes, or it does not even start, the one before comes back by itself. A newer one that was fine and later fails three starts in a row makes room for the first system.
 
 **It comes back by itself.** When the kernel has a fault, the computer starts again after half a minute. When everything stands still, a small clock in the chipset does the same: most computers since about 2004 have one, and BytesOS winds it every five seconds. It stops winding when there is no first report ten minutes after the start, because then some part of the start hangs. `tools/freeze-test.sh` stops a virtual computer in this way.
@@ -200,7 +238,7 @@ out/reach -on latitude system KERNEL SYSTEM   # try another BytesOS in its memor
 out/reach -on latitude update KERNEL SYSTEM   # the same, and keep it when it is fine
 ```
 
-A new system in the memory is gone after the next start. The first system comes onto a disk only through the phone and with a yes.
+A new system in the memory is gone after the next start. The first system comes onto a disk only when the phone, a stick or somebody at its keyboard is there, and always with a yes.
 
 `tools/install-test.sh` does all of it with three virtual computers.
 

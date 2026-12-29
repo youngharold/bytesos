@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -32,14 +33,15 @@ import (
 // compared the two. What home can do here: read what the kernel knows, and start
 // another BytesOS in the memory. The disks stay locked.
 type doorway struct {
-	over func() bool // says that this door is closed for good
-	old  bool        // of a home that this computer had when it started
-	made func(Own)   // hears of an installation
+	over func() bool            // says that this door is closed for good
+	old  bool                   // of a home that this computer had when it started
+	made func(o Own, here bool) // hears of an installation
 	key  ed25519.PrivateKey
 	root string
 	// next starts another system
 	next func(kernel, system, place string) error
-	seen func() // the code is new, or home was here
+	seen func() // home was here
+	news func() // there is a code, or it has done its work
 	// keep puts a new system on the disk of an installed computer
 	keep func(kernel, system string) (place string, err error)
 	// onDisk opens one disk for one job
@@ -51,10 +53,14 @@ type doorway struct {
 	mu    sync.Mutex
 	phone ed25519.PublicKey
 	busy  sync.Mutex
-	stays bool // an installed computer: its key is on its disk and belongs to nobody else
+	stays bool               // an installed computer: its key is on its disk and belongs to nobody else
+	waits bool               // for a yes at the keyboard, see invite.go
+	sent  map[string]bool    // away, by the person there
+	meets map[string]meeting // at the window, by key: what we have promised to whom
 	// for the code, see door.Code
 	own, other, shown string
 	in                bool // the person has said yes to the code
+	said              bool // the same at the window, and now the other door opens
 	runs              int
 	air               *air                                                              // the computer's own Wi-Fi
 	join              func(n network, proved bool, home string) (trial bool, err error) // see hardware.join
@@ -65,7 +71,14 @@ type doorway struct {
 func (d *doorway) lets(k ed25519.PublicKey) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.phone == nil || d.phone.Equal(k)
+	return (d.phone == nil || d.phone.Equal(k)) && !d.sent[string(k)]
+}
+
+// mine is the key of this door, nil as long as it has none
+func (d *doorway) mine() ed25519.PrivateKey {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.key
 }
 
 // whom names the one that has been let in
@@ -78,7 +91,10 @@ func (d *doorway) whom() string {
 func (d *doorway) first(k ed25519.PublicKey) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.phone == nil && len(k) == ed25519.PublicKeySize {
+	if d.waits { // only digits on the screen take the place there, see meetOne
+		return (d.phone == nil || d.phone.Equal(k)) && len(k) == ed25519.PublicKeySize && !d.sent[string(k)]
+	}
+	if d.phone == nil && len(k) == ed25519.PublicKeySize && !d.sent[string(k)] {
 		d.phone = append(ed25519.PublicKey(nil), k...)
 	}
 	return d.phone != nil && d.phone.Equal(k)
@@ -87,11 +103,16 @@ func (d *doorway) first(k ed25519.PublicKey) bool {
 // meet makes the code together with the phone. Without a number it answers with
 // the promise, with one it shows what it had promised. The number of tries is
 // small, so that nobody in between can go on until a code fits.
-func (d *doorway) meet(number string) (string, error) {
+func (d *doorway) meet(who ed25519.PublicKey, number string) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	me := door.Public(d.key)
+	if d.waits {
+		return d.meetOne(me, who, number)
+	}
 	switch {
+	case !d.phone.Equal(who):
+		return "", errors.New("one after the other")
 	case number == "":
 		if d.own == "" || d.other != "" {
 			if d.runs++; d.runs > 5 {
@@ -105,8 +126,8 @@ func (d *doorway) meet(number string) (string, error) {
 	}
 	if d.other == "" {
 		d.other, d.shown, d.in = number, door.Code(me, d.phone, d.own, number), false
-		if d.seen != nil {
-			go d.seen()
+		if d.news != nil {
+			go d.news()
 		}
 	}
 	return d.own, nil
@@ -128,8 +149,8 @@ func (d *doorway) agreed() {
 		return
 	}
 	d.shown, d.in = "", true
-	if d.seen != nil {
-		go d.seen()
+	if d.news != nil {
+		go d.news()
 	}
 }
 
@@ -175,7 +196,7 @@ func open(name string) bool {
 func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /meet", func(w http.ResponseWriter, r *http.Request) {
-		s, err := d.meet(r.URL.Query().Get("number"))
+		s, err := d.meet(door.Other(r.TLS), r.URL.Query().Get("number"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -277,10 +298,17 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 			http.Error(w, "another phone was here first", http.StatusForbidden)
 			return
 		}
-		if d.stays && d.seen != nil {
-			d.seen()
+		if d.stays {
+			w.Header().Set("Stays", "yes") // it will have this name after a restart too
+			if d.seen != nil {
+				d.seen()
+			}
 		}
 		if r.URL.Path != "/hello" && r.URL.Path != "/meet" {
+			if d.waits {
+				notYet(w)
+				return
+			}
 			d.agreed()
 		}
 		mux.ServeHTTP(w, r)
@@ -387,34 +415,38 @@ func (d *doorway) settle(r *http.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	f, err := os.Open(file)
+	image, err := os.ReadFile(file)
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	i, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
+	os.Remove(file) // it lies in memory too
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return "", err
 	}
 	own := Own{Key: base64.RawURLEncoding.EncodeToString(key.Seed()), Home: home}
+	return door.Name(pub), d.putOn(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), image, own, false)
+}
+
+// putOn takes the image of any BytesOS drive, also that of a stick. here says that
+// somebody at this computer's own keyboard wants it.
+func (d *doorway) putOn(name, id string, image []byte, own Own, here bool) error {
+	if err := forDisk(image); err != nil {
+		return fmt.Errorf("%w. Nothing was changed", err)
+	}
 	also := func(to disk, keep int64) error {
 		if n, ok := d.air.brought(); ok { // so it stays in the Wi-Fi when the stick is gone
 			return putAir(to, keep, own, n)
 		}
 		return nil
 	}
-	err = d.onDisk(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), func(to disk, size int64) error {
-		err := install(to, size, f, i.Size(), own, also)
+	return d.onDisk(name, id, func(to disk, size int64) error {
+		err := install(to, size, bytes.NewReader(image), int64(len(image)), own, also)
 		if err == nil && d.made != nil {
-			d.made(own)
+			d.made(own, here)
 		}
 		return err
 	})
-	return door.Name(pub), err
 }
 
 // receive reads one file and keeps it only when every byte is the one that was sent.

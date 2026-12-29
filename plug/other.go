@@ -80,7 +80,7 @@ func pretend(card, file string) error {
 		fmt.Printf("BytesOS is on %s, %s, and obeys %.6s\n", name, id, own.Home)
 		return err
 	}
-	d.seen = func() { fmt.Println("the code is", d.code()) }
+	d.news = func() { fmt.Println("the code is", d.code()) }
 	log := func() []byte { return []byte("pretended\n") }
 	return serve(card, report, all, func() { fmt.Println("the phone has read the report") }, func(own *net.IPAddr, end <-chan bool) {
 		fmt.Println("the door is closed:", d.serve(own, d.handler(report, log, all), end))

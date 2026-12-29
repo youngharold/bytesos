@@ -25,7 +25,7 @@ import (
 // Whenever it does not do its work, the page of text is there again.
 type face struct {
 	tty   *os.File
-	texts chan string
+	texts chan leaf
 	keys  *presses // for the first program
 	shop  atomic.Pointer[workshop]
 
@@ -35,17 +35,28 @@ type face struct {
 	start *http.Client  // the start screen, or nil while the page of text is shown
 	fail  func(error)   // ends it
 	news  chan struct{} // look has changed
+	live  bool          // it runs, whether it has the screen or not
+	line  *line         // a question of the first program
+	kept  bool          // for its questions, also between two of them
 	last  time.Time     // when a key was pressed
 	deaf  time.Time     // until then keys were meant for the start screen
 }
 
+// leaf is a page of text. asks says that it has a question
+type leaf struct {
+	text string
+	asks bool
+}
+
 func newFace(tty *os.File, keys *presses) *face {
-	f := &face{tty: tty, keys: keys, texts: make(chan string, 1), news: make(chan struct{}, 1)}
+	f := &face{tty: tty, keys: keys, texts: make(chan leaf, 1), news: make(chan struct{}, 1)}
 	// One key can stop a console, and whoever writes there waits. So this program
 	// never does it itself, and only the newest page counts
 	go func() {
-		for s := range f.texts {
-			if tty != nil {
+		size := letters{tty: tty}
+		for p := range f.texts {
+			if s := p.text; tty != nil {
+				size.size(p.asks, wide+4, strings.Count(s, "\n")+1)
 				// Our purple in place of the one the console came with
 				fmt.Fprint(tty, "\x1b]PDb07cf0\x1b[H\x1b[2J\x1b[?25l"+strings.ReplaceAll(s, "\n", "\r\n"))
 			}
@@ -67,14 +78,86 @@ func (f *face) show(l screenful, page string) {
 	}
 }
 
+// ask puts the start screen away and asks a question on the page of text. The
+// answer is what somebody types until Enter, or escape. It is empty when nobody
+// has pressed a key for so long, or when enough says that the question is no longer needed.
+func (f *face) ask(question string, most time.Duration, enough func() bool) string {
+	l := &line{text: question, done: make(chan string, 1)}
+	defer f.take(l)()
+	for began := time.Now(); ; {
+		select {
+		case s := <-l.done:
+			return s
+		case <-time.After(200 * time.Millisecond):
+			f.mu.Lock()
+			if f.last.After(began) {
+				began = f.last
+			}
+			if time.Since(began) > most {
+				f.deaf = time.Now().Add(2 * time.Second) // what still comes was for the question
+				f.mu.Unlock()
+				return ""
+			}
+			f.mu.Unlock()
+			if enough != nil && enough() {
+				return ""
+			}
+		}
+	}
+}
+
+// keep is for several questions one after the other
+func (f *face) keep() (end func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.kept = true
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.kept = false; !f.live {
+			f.write()
+		}
+	}
+}
+
+// hold shows a page without a question until end is called
+func (f *face) hold(what string) (end func()) { return f.take(&line{text: what}) }
+
+func (f *face) take(l *line) (end func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.line, l.open = l, !f.live
+	if f.live {
+		f.fail(errAway)
+	} else {
+		f.write()
+	}
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.line == l {
+			f.line = nil
+			if !f.live && !f.kept {
+				f.write()
+			}
+		}
+	}
+}
+
+var errAway = errors.New("it makes room for a question")
+
 // write brings the page of text to the console. f.mu is locked.
 func (f *face) write() {
+	page := leaf{text: f.page}
+	if f.line != nil {
+		page = leaf{f.line.page(), true}
+	}
 	select {
 	case <-f.texts:
 	default:
 	}
 	select {
-	case f.texts <- f.page:
+	case f.texts <- page:
 	default:
 	}
 }
@@ -87,6 +170,13 @@ func (f *face) typed(b []byte) {
 	h, fail := f.start, f.fail
 	alone := len(b) == 1 && now.Sub(f.last) > 700*time.Millisecond && now.After(f.deaf)
 	f.last = now
+	if f.line != nil {
+		if f.line.typed(b) {
+			f.write()
+		}
+		f.mu.Unlock()
+		return
+	}
 	f.mu.Unlock()
 	if h == nil {
 		if alone {
@@ -112,7 +202,13 @@ func (f *face) run() {
 	}
 	for tries := 0; tries < 3; tries++ {
 		began := time.Now()
-		note("the start screen: %v", f.once())
+		err := f.once()
+		if errors.Is(err, errAway) { // it is wanted again as soon as the question is answered
+			tries--
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		note("the start screen: %v", err)
 		if time.Since(began) > 10*time.Minute {
 			tries = 0
 		}
@@ -128,13 +224,28 @@ func (f *face) once() error {
 	if err := os.MkdirAll(in.Dir, 0o755); err != nil {
 		return err
 	}
+	ctx, fail := context.WithCancelCause(context.Background())
+	defer fail(nil)
+	f.mu.Lock()
+	if f.line != nil || f.kept {
+		f.mu.Unlock()
+		return errAway
+	}
+	f.live, f.fail = true, fail
+	f.mu.Unlock()
+	defer func() { // only when it has ended can nobody else write on this screen
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.live = false; f.line != nil {
+			f.line.open = true
+		}
+		f.write()
+	}()
 	says := new(tail)
 	wait, end, err := beginLocked("face", Job{MemoryMB: faceMB, Percent: 100}, in, says)
 	if err != nil {
 		return err
 	}
-	ctx, fail := context.WithCancelCause(context.Background())
-	defer fail(nil)
 	gone := make(chan struct{})
 	go func() {
 		defer close(gone)
@@ -170,7 +281,7 @@ func (f *face) once() error {
 	// From here on the console keeps its letters to itself
 	f.console(true)
 	f.mu.Lock()
-	f.start, f.fail = h, fail
+	f.start = h
 	f.mu.Unlock()
 	defer func() {
 		f.console(false)
@@ -232,8 +343,10 @@ func (f *face) orders(ctx context.Context, h *http.Client) {
 			continue
 		}
 		switch o.Do {
-		case "off", "restart", "look":
+		case "off", "restart", "look", "install", "home", "wifi":
 			f.keys.add(o.Do[0])
+		case "wake":
+			f.keys.add('a')
 		case "ask":
 			if len(o.Body) > 64<<10 || !busy.CompareAndSwap(false, true) {
 				put(h, "/answer?status=429", nil)

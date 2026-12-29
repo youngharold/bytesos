@@ -20,7 +20,13 @@ import (
 
 // A computer that was started from a stick opens its door to the home whose
 // name is on that stick. Home does not know it yet: it has a new key at every
-// start. So a person compares six digits, as with the phone.
+// start. So a person compares six digits, as with the phone. It is the same with
+// one on which somebody has put BytesOS at its own screen: that one keeps its key.
+
+var (
+	errNotYet   = errors.New("nobody has said yes at that computer")
+	errSentAway = errors.New("that computer does not let us in: somebody there has said no, or another one was faster")
+)
 
 // strangers are the computers that answer to this home and are not in the book
 func strangers(home ed25519.PublicKey, known []one, wait time.Duration) (all []one) {
@@ -52,13 +58,15 @@ func strangers(home ed25519.PublicKey, known []one, wait time.Duration) (all []o
 	return all
 }
 
+const mostSilence = 45 * time.Second // of a computer whose door is changing
+
 // meetNew makes the code with the one new computer, asks the person, and
-// remembers it for as long as it runs
-func meetNew(out io.Writer, in io.Reader, key ed25519.PrivateKey, known []one, guest string, wait time.Duration) error {
+// remembers it, or for as long as it runs when it has a new key at every start
+func meetNew(out io.Writer, in io.Reader, key ed25519.PrivateKey, known []one, computers, guest string, wait time.Duration) error {
 	me := door.Public(key)
 	all := strangers(me, known, wait)
 	if len(all) != 1 {
-		return fmt.Errorf("%d new computers answer. One must run from your stick, with a network cable in it, and only one at a time", len(all))
+		return fmt.Errorf("%d new computers answer. One must run from your stick, or have got BytesOS from it, with a network cable in it, and only one at a time. At one that has its own keyboard and no home yet, press H first", len(all))
 	}
 	o := all[0]
 	var who ed25519.PublicKey
@@ -69,13 +77,21 @@ func meetNew(out io.Writer, in io.Reader, key ed25519.PrivateKey, known []one, g
 	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: conf}
 	c := door.Straight(func(ctx context.Context) (net.Conn, error) { return d.DialContext(ctx, "tcp", o.at) })
 	c.Timeout = 30 * time.Second
+	stays := false
 	ask := func(what string, most int64) (string, error) {
 		r, err := c.Get("https://plug" + what)
 		if err != nil {
 			return "", err
 		}
 		defer r.Body.Close()
+		stays = r.Header.Get("Stays") != ""
 		b, err := io.ReadAll(io.LimitReader(r.Body, most))
+		if err == nil && r.StatusCode == http.StatusTooEarly {
+			return "", errNotYet
+		}
+		if err == nil && r.StatusCode == http.StatusForbidden {
+			return "", errSentAway
+		}
 		if err == nil && r.StatusCode != http.StatusOK {
 			err = errors.New(strings.TrimSpace(string(b)))
 		}
@@ -97,7 +113,21 @@ func meetNew(out io.Writer, in io.Reader, key ed25519.PrivateKey, known []one, g
 	if s, _ := bufio.NewReader(in).ReadString('\n'); strings.TrimSpace(strings.ToLower(s)) != "yes" {
 		return errors.New("then it stays a stranger. Switch it off")
 	}
+	// One that is let in at its own keyboard waits for a yes there too, and then its
+	// door is another one: for a moment nobody answers
 	report, err := ask("/report", 1<<20)
+	if errors.Is(err, errNotYet) {
+		fmt.Fprintln(out, "Now type yes at that computer as well.")
+		heard := time.Now()
+		for end := time.Now().Add(15 * time.Minute); err != nil && !errors.Is(err, errSentAway) && time.Now().Before(end); {
+			time.Sleep(time.Second)
+			if report, err = ask("/report", 1<<20); errors.Is(err, errNotYet) {
+				heard = time.Now()
+			} else if err != nil && time.Since(heard) > mostSilence {
+				return errors.New("it does not answer any more. If its window has closed, press H there and begin again")
+			}
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -109,8 +139,11 @@ func meetNew(out io.Writer, in io.Reader, key ed25519.PrivateKey, known []one, g
 	if o.label == "" {
 		o.label = "computer"
 	}
-	os.Remove(guest) // only the newest one: the others are gone after their next start
-	if err := o.keep(guest); err != nil {
+	if !stays {
+		computers = guest
+		os.Remove(guest) // only the newest one: the others are gone after their next start
+	}
+	if err := o.keep(computers); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "%s. Speak to it with a piece of this name, for example: reach -on %q report\n", plain(o.label), strings.ToLower(strings.Fields(plain(o.label))[0]))

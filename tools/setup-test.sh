@@ -1,0 +1,21 @@
+#!/bin/bash
+# Somebody at the keyboard of a virtual computer sets it up, without another
+# computer that does it for them.
+#   tools/setup-test.sh old|new|secure|small    BytesOS goes onto its disk, from the stick of a home
+#   tools/setup-test.sh old|new|secure bare     a stick without a name: a home is let in at the keyboard
+#   tools/setup-test.sh old wifi                no cable either: a Wi-Fi is chosen at the keyboard
+#   tools/setup-test.sh old|new ai MODEL.gguf   the stick carries a small AI model as well
+# "small" has so little memory that there is only the page of text. Pictures of its
+# screen go to $SHOTS
+set -eu
+cd "$(dirname "$0")/.."
+more=(); shots=${SHOTS:-build/shots}; mkdir -p "$shots"; shots=$(cd "$shots" && pwd)
+case "${2:-}" in
+bare) test=invite ;;
+wifi) test=air; mkdir -p build/wifi; go=${GOROOT:+$GOROOT/bin/}go
+    (cd wifi && GOTOOLCHAIN=local GOPROXY=off GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go" build -tags router -trimpath -ldflags "-s -w" -o ../build/wifi/try ./try) ;;
+ai) test=brain; f=$(mktemp -d "$PWD/build/ai.XXXXXX"); trap 'rm -rf "${f:?}"' EXIT; tools/make-stick.sh - "$f/stick.img" "$3"; more=(-v "$f/stick.img:/m/stick.img:ro" -e IMAGE=/m/stick.img) ;;
+*) test=setup ;;
+esac
+docker run --rm -i --network none --cpus "${CPUS:-3}" --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0 \
+    -v "$PWD:/w:ro" -v "$shots:/shots" ${more[@]+"${more[@]}"} "${PLUG_BUILDER:-bytesos-plug:1}" python3 - "${1:-old}" <"tools/$test-test.py"

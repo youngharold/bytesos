@@ -121,16 +121,16 @@ func TestNext(t *testing.T) {
 
 func TestNextLine(t *testing.T) {
 	const stick = "quiet plug.home=AAAA plug.report=ttyS0"
-	if a := nextLine(stick, "memory"); !strings.Contains(a, "plug.home=AAAA") {
+	if a := nextLine(stick, "memory", "BBBB"); !strings.Contains(a, "plug.home=AAAA") {
 		t.Fatal("a system through the door of the stick forgot whose it is:", a)
 	}
 	for _, p := range []string{byHome, "2"} {
-		if a := nextLine(stick, p); strings.Contains(a, "plug.home") || !strings.Contains(a, "plug.place="+p) {
+		if a := nextLine(stick, p, "BBBB"); strings.Contains(a, "plug.home") || !strings.Contains(a, "plug.place="+p) {
 			t.Fatal("a system from its own home still listens to the stick:", a)
 		}
 	}
-	a := nextLine("quiet panic=30 oops=panic plug.place=disk plug.report=ttyS0\n", "memory")
-	if a != "quiet plug.report=ttyS0 plug.place=memory panic=20 oops=panic" || nextLine(a, "memory") != a {
+	a := nextLine("quiet panic=30 oops=panic plug.place=disk plug.report=ttyS0\n", "memory", "")
+	if a != "quiet plug.report=ttyS0 plug.place=memory panic=20 oops=panic" || nextLine(a, "memory", "") != a {
 		t.Fatal(a)
 	}
 }

@@ -177,9 +177,15 @@ func readPlace(d io.ReaderAt, at int64, head []byte, to []string) error {
 //
 // Whose stick it was counts only for a system that came through the door of the
 // stick. One that its own home sends listens to its own home.
-func nextLine(now, place string) string {
+//
+// guest is a home that somebody has let in at the keyboard. The next system runs in the
+// same start, so it is the home of that one as well.
+func nextLine(now, place, guest string) string {
+	if guest != "" && place == "memory" && guestOf(now) == nil {
+		now += " plug.home=" + guest
+	}
 	words := slices.DeleteFunc(strings.Fields(now), func(w string) bool {
-		return strings.HasPrefix(w, "plug.home=") && place != "memory" || strings.HasPrefix(w, "plug.place=") || strings.HasPrefix(w, "panic=") || strings.HasPrefix(w, "oops=")
+		return (strings.HasPrefix(w, "plug.home=") || strings.HasPrefix(w, loadMark) || w == carried) && place != "memory" || strings.HasPrefix(w, "plug.place=") || strings.HasPrefix(w, "panic=") || strings.HasPrefix(w, "oops=")
 	})
 	return strings.Join(append(words, "plug.place="+place, "panic=20", "oops=panic"), " ")
 }

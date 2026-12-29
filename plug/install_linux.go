@@ -47,6 +47,10 @@ func control(f *os.File, what, value uintptr) error {
 // onDisk opens this one disk for writing, for this one job. It locks itself
 // again when the job is done, also when it failed.
 func (h *hardware) onDisk(name, id string, do func(d disk, size int64) error) error {
+	if !h.job.TryLock() { // two at once could make two disks with BytesOS
+		return errors.New("a disk is being written already")
+	}
+	defer h.job.Unlock()
 	list, _ := disks("/")
 	found := false
 	for _, d := range list {
@@ -65,6 +69,7 @@ func (h *hardware) onDisk(name, id string, do func(d disk, size int64) error) er
 		return fmt.Errorf("its sectors have %d bytes, I can only do %d", s, sector)
 	}
 	h.opened.Store(&name)
+	defer h.opened.Store(nil)
 	h.redraw()
 	wrote, err := h.write(name, id, do)
 	if wrote {
@@ -139,7 +144,7 @@ func (h *hardware) write(name, id string, do func(d disk, size int64) error) (wr
 }
 
 func plugged() bool {
-	if guestOf(text("/proc/cmdline")) != nil {
+	if line := text("/proc/cmdline"); guestOf(line) != nil || slices.Contains(strings.Fields(line), carried) {
 		return true // a stick is as good as the phone
 	}
 	return slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Kind == "plug" }) ||
@@ -181,7 +186,7 @@ func (h *hardware) decide() {
 	if err == nil {
 		var kernel, system string
 		if kernel, system, err = getPlace(f, keep, n, dir); err == nil {
-			if err = startNext(kernel, system, strconv.Itoa(n)); err == nil {
+			if err = startNext(kernel, system, strconv.Itoa(n), ""); err == nil {
 				time.Sleep(15 * time.Second) // it does not come back, unless it did not work
 			}
 		}
@@ -339,8 +344,10 @@ func (h *hardware) again() {
 }
 
 // remember changes what this computer keeps about itself
-func (h *hardware) remember(change func(Own) Own) error {
-	_, _, err := h.mine(func(d disk, _, at int64, own Own) error {
+func (h *hardware) remember(change func(Own) Own) error { return h.rememberOf(h.belongs, change) }
+
+func (h *hardware) rememberOf(who func(Own) bool, change func(Own) Own) error {
+	_, _, err := h.ownDisk(who, func(d disk, _, at int64, own Own) error {
 		if now := change(own); now != own {
 			return putOwn(d, at, now)
 		}

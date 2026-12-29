@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 )
@@ -43,7 +42,9 @@ func rows(r Report) (all [][2]string) {
 			which = "the system in place " + r.Place
 		}
 		can := "Its home can work on it over the network"
-		if r.Led {
+		if r.Alone {
+			can = "It has no home yet, so nobody else can reach it"
+		} else if r.Led {
 			can = "The home it had can come in again after a start without the phone or a stick"
 		}
 		add("BytesOS", "is installed on %s, %s runs. %s", r.Own, which, can)
@@ -114,9 +115,11 @@ func remarks(r Report, met bool, code, doing string) (all []remark) {
 	add := func(loud bool, f string, a ...any) { all = append(all, remark{fmt.Sprintf(f, a...), loud}) }
 	switch {
 	case doing != "":
-		add(true, "Home puts BytesOS on the disk %s. Please leave it switched on.", doing)
+		add(true, "BytesOS is being put on the disk %s. Please leave it switched on.", doing)
 	case r.Writing:
 		add(false, "Something for its home is being written to its own disk. Turn it off with O only.")
+	case r.Locked && r.Changed != "" && r.Changed == r.Own && !r.Led: // it runs from there, and keeps its own books
+		add(false, "BytesOS is on the disk %s. All disks are locked.", r.Own)
 	case r.Locked && r.Changed != "":
 		add(false, "The disk %s was changed. All disks are locked again.", r.Changed)
 	case r.Locked:
@@ -124,18 +127,19 @@ func remarks(r Report, met bool, code, doing string) (all []remark) {
 	default:
 		add(true, "A DISK COULD NOT BE LOCKED. Nothing was written to it, but take care.")
 	}
+	if r.Made && doing == "" {
+		add(true, "BytesOS is on the disk %s. Take the stick or the phone off and restart with R.", r.Changed)
+	}
 	if len(r.Works) > 0 {
 		add(true, "It works for home: %s.", strings.Join(r.Works, ", "))
 	}
 	if r.In && doing == "" && len(r.Works) == 0 {
 		add(true, "Its home has been let in.")
 	}
-	if r.Stick && !met && !r.In {
-		if code == "" {
-			add(false, "It waits for its home on the network. There: reach new")
-		} else {
-			add(true, "Its home is here and must show %s.", code)
-		}
+	if code != "" && !met {
+		add(true, "Its home is here and must show %s.", code)
+	} else if r.Stick && !met && !r.In {
+		add(false, "It waits for its home on the network. There: reach new")
 	}
 	if met {
 		add(false, "The phone on the cable shows the same.")
@@ -168,14 +172,15 @@ func whole(b []byte, full bool) (now, rest []byte) {
 }
 
 // presses are the orders from the keyboard. While the first program is busy one of
-// them waits for it, and that is the strongest: off before restart before look.
+// them waits for it, and that is the strongest: off before restart before look
+// before setting something up.
 type presses struct {
 	mu sync.Mutex
 	c  chan byte // has room for one
 }
 
 func (p *presses) add(k byte) {
-	const all = "lro"
+	const all = "awhilro"
 	if k |= 0x20; strings.IndexByte(all, k) < 0 {
 		return
 	}
@@ -205,6 +210,11 @@ type screenful struct {
 	Own   bool        `json:"own"`
 	Safe  bool        `json:"safe"`
 	Clock bool        `json:"clock"`
+	Room  bool        `json:"room"`
+	Open  bool        `json:"open"`
+	Air   bool        `json:"air"`
+	Brain string      `json:"brain"`
+	Wakes bool        `json:"wakes"`
 }
 
 func lookOf(r Report, done, met bool, code, doing string) screenful {
@@ -212,7 +222,7 @@ func lookOf(r Report, done, met bool, code, doing string) screenful {
 		return screenful{}
 	}
 	l := screenful{Name: called(r), Done: true, Rows: rows(r), Notes: remarks(r, met, code, doing), Code: code, Who: "home", Doing: doing,
-		Works: r.Works, Asks: slices.Contains(r.Works, aiName), Own: r.Own != "" || r.In, Safe: r.Locked || r.Writing}
+		Works: r.Works, Asks: r.Asks, Own: r.Own != "" && !r.Alone || r.In, Safe: r.Locked || r.Writing, Room: r.Room, Open: r.Open, Air: r.Air, Brain: r.Brain, Wakes: r.Wakes}
 	if met {
 		l.Who = "phone"
 	}
@@ -257,6 +267,19 @@ func page(r Report, done, met bool, code, doing string) string {
 		}
 	}
 	b.WriteString("\n  O  switch off     R  restart     L  look again\n")
+	var more []string
+	if r.Room {
+		more = append(more, "I  install BytesOS on a disk")
+	}
+	if r.Air {
+		more = append(more, "W  join a Wi-Fi")
+	}
+	if r.Open {
+		more = append(more, "H  let a home in")
+	}
+	if len(more) > 0 {
+		b.WriteString("  " + strings.Join(more, "     ") + "\n")
+	}
 	return b.String()
 }
 

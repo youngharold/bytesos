@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -100,23 +101,9 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 	if err := errors.Join(ipv6(card, "accept_ra", "0"), ipv6(card, "disable_ipv6", "1")); err != nil {
 		return nil, err
 	}
-	if err := airRooms(); err != nil {
-		return nil, err
-	}
-	// The system before this one, or its key, may have switched the radio off
-	switches, _ := filepath.Glob("/sys/class/net/" + card + "/phy80211/rfkill*/soft")
-	for _, s := range switches {
-		if text(s) == "1" {
-			note("Wi-Fi %s was switched off, I switch it on: %v", card, os.WriteFile(s, []byte("0"), 0))
-		}
-	}
-	b, err := json.Marshal(wifi.Station{Card: card, Network: n.Name, Key: key})
+	c, group, err := station(airOrder{Station: wifi.Station{Card: card, Network: n.Name, Key: key}})
 	if err != nil {
 		return nil, err
-	}
-	group, err := airGroup()
-	if err != nil {
-		return nil, fmt.Errorf("no limits for the station: %w", err)
 	}
 	defer group.Close()
 	tells, tell, err := os.Pipe()
@@ -129,11 +116,7 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 		tell.Close()
 		return nil, err
 	}
-	c := exec.Command("/init", onAir)
-	c.Env, c.Dir, c.Stdin, c.ExtraFiles = []string{}, "/", strings.NewReader(string(b)), []*os.File{tell}
-	c.SysProcAttr = &syscall.SysProcAttr{Chroot: airRoom, Setsid: true, Credential: &syscall.Credential{Uid: airUser, Gid: airUser},
-		AmbientCaps: []uintptr{setUpNets, barePkts}, UseCgroupFD: true, CgroupFD: int(group.Fd()), Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS}
-	c.Stdout = says
+	c.ExtraFiles, c.Stdout = []*os.File{tell}, says
 	err = c.Start()
 	tell.Close()
 	says.Close()
@@ -211,6 +194,73 @@ func (a *air) start(card string, n network, changed, end func()) (stop func(), e
 	return func() { c.Process.Kill() }, nil
 }
 
+// airOrder is what the program of the station is told
+type airOrder struct {
+	wifi.Station
+	Look bool // only at what is there
+}
+
+// heard is what it answers then
+type heard struct {
+	Near  []wifi.Near `json:"near"`
+	Error string      `json:"error"`
+}
+
+// station makes ready to start that program in its small world
+func station(o airOrder) (c *exec.Cmd, group *os.File, err error) {
+	if err := airRooms(); err != nil {
+		return nil, nil, err
+	}
+	// The system before this one, or its key, may have switched the radio off
+	switches, _ := filepath.Glob("/sys/class/net/" + o.Card + "/phy80211/rfkill*/soft")
+	for _, s := range switches {
+		if text(s) == "1" {
+			note("Wi-Fi %s was switched off, I switch it on: %v", o.Card, os.WriteFile(s, []byte("0"), 0))
+		}
+	}
+	b, err := json.Marshal(o)
+	if err != nil {
+		return nil, nil, err
+	}
+	if group, err = airGroup(); err != nil {
+		return nil, nil, fmt.Errorf("no limits for the station: %w", err)
+	}
+	c = exec.Command("/init", onAir)
+	c.Env, c.Dir, c.Stdin = []string{}, "/", strings.NewReader(string(b))
+	c.SysProcAttr = &syscall.SysProcAttr{Chroot: airRoom, Setsid: true, Credential: &syscall.Credential{Uid: airUser, Gid: airUser},
+		AmbientCaps: []uintptr{setUpNets, barePkts}, UseCgroupFD: true, CgroupFD: int(group.Fd()), Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS}
+	return
+}
+
+// around asks one card which networks it hears
+func around(card string) ([]wifi.Near, error) {
+	c, group, err := station(airOrder{Station: wifi.Station{Card: card}, Look: true})
+	if err != nil {
+		return nil, err
+	}
+	defer group.Close()
+	out, err := c.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Start(); err != nil {
+		return nil, fmt.Errorf("the station does not start: %w", err)
+	}
+	late := time.AfterFunc(time.Minute, func() { c.Process.Kill() })
+	defer late.Stop()
+	var h heard
+	err = json.NewDecoder(io.LimitReader(out, 64<<10)).Decode(&h)
+	c.Process.Kill()
+	c.Wait()
+	switch {
+	case err != nil:
+		return nil, errors.New("the Wi-Fi card does not answer")
+	case h.Error != "":
+		return nil, errors.New(printable(h.Error, 200))
+	}
+	return h.Near, nil
+}
+
 // airGroup is where all stations are counted
 func airGroup() (*os.File, error) {
 	g := groups + "/air"
@@ -265,10 +315,8 @@ func airRooms() error {
 
 // airMain is the station itself
 func airMain() {
-	tell := os.NewFile(3, "tell")
-	syscall.CloseOnExec(3)
 	say := func(f string, v ...any) { fmt.Printf(f+"\n", v...) }
-	var s wifi.Station
+	var s airOrder
 	if err := json.NewDecoder(os.Stdin).Decode(&s); err != nil {
 		say("no order: %v", err)
 		os.Exit(1)
@@ -277,6 +325,17 @@ func airMain() {
 		say("it could not be locked in: %v", err)
 		os.Exit(1)
 	}
+	if s.Look {
+		var h heard
+		var err error
+		if h.Near, err = wifi.Look(s.Card); err != nil {
+			h.Error = err.Error()
+		}
+		json.NewEncoder(os.Stdout).Encode(h)
+		os.Exit(0)
+	}
+	tell := os.NewFile(3, "tell")
+	syscall.CloseOnExec(3)
 	s.Say = say
 	s.Up = func(up bool) {
 		b := []byte{0}
