@@ -167,7 +167,8 @@ Whatever started a computer from the plug starts it from its own disk too, so th
 **Without the phone at all: a stick.** The drive that the phone shows also works from an ordinary USB stick. It is the same drive with one more line in it: whose it is. An old computer that starts from it opens its door on its own network cable, to this one home, and stays silent to everybody else.
 
 ```sh
-tools/make-stick.sh "$(out/reach name)" stick.img   # then write this image onto a stick, which erases it
+tools/make-stick.sh "$(out/reach name)" stick.img
+tools/write-stick.sh stick.img disk7                # on a Mac: looks first, and erases the stick only with --write
 out/reach new                                       # when the computer has started: compare the six digits
 out/reach -on latitude report                       # from here on as always
 out/reach -on latitude install sda out/plug.img     # it asks here before it takes the disk
