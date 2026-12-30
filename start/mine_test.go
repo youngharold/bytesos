@@ -606,28 +606,18 @@ func TestApart(t *testing.T) {
 	}
 	add("Dell", "Dell", "")
 	add("Dell 755", "Dell 755", "") // another model, whatever it is called
-	s.buttons = buttons{read: true, all: []*keptButton{{"Night", []string{"lights off", "stop Dell", "stop dell 755"}}}}
 	add(" dell", "dell 2", "dell 1")
-	if do := s.buttons.all[0].Do; !slices.Equal(do, []string{"lights off", "stop dell 1", "stop dell 755"}) {
-		t.Error("the button means another computer now:", do)
-	}
-	if b, err := os.ReadFile(filepath.Join(s.root, ownButtons)); err != nil || !strings.Contains(string(b), "stop dell 1") {
-		t.Error("and it is not written down:", string(b), err)
-	}
 	add("Dell", "Dell 3", "")
 	add(long, long, "")
 	add(long, cut+" 2", cut+" 1")
-	s.buttons.all = append(s.buttons.all, &keptButton{"Work", []string{"wake Dell 3"}})
-	s.forgetMine(aName(4))
-	add("Dell", "Dell 4", "") // a button still says the name of the one that has gone
-	s.buttons.all = nil
 	s.forgetMine(aName(1))
-	s.forgetMine(aName(3))
-	add("Dell", "Dell 5", "")
-	add("", "", "")
 	s.fleet = fleet{} // as after a new start
-	add("dell", "dell 6", "")
-	if l := list(); !slices.Equal(l, []string{"Dell 755", cut + " 1", cut + " 2", "Dell 4", "Dell 5", "", "dell 6"}) {
+	add("dell", "dell 4", "")
+	add("", "", "")
+	add("dell 2", "dell 2 1", "") // a model that is really called so
+	id = 2
+	add("Dell", "dell 2", "") // the same one again
+	if l := list(); !slices.Equal(l, []string{"Dell 755", "dell 2", "Dell 3", cut + " 1", cut + " 2", "dell 4", "", "dell 2 1"}) {
 		t.Errorf("%q", l)
 	}
 	for i, l := range labelled(s.ours()) {
@@ -635,19 +625,91 @@ func TestApart(t *testing.T) {
 			t.Errorf("%q does not mean one of them", l)
 		}
 	}
-	// A list from before there were numbers
-	s.writeMine([]mine{{Name: aName(20), Label: "HP"}, {Name: aName(21), Label: "HP"}})
-	s.buttons.all = []*keptButton{{"Off", []string{"stop HP (" + aName(21)[:10] + ")"}}}
-	id = 30
-	add("HP", "HP 3", "HP 2")
-	if do := s.buttons.all[0].Do[0]; do != "stop HP 2" {
-		t.Error("the button means another computer now:", do)
+	// Nothing changes when it cannot be written, or when the list cannot be read
+	b, _ := os.ReadFile(s.mineFile())
+	os.WriteFile(s.mineFile(), []byte("{"), 0o600)
+	s.fleet = fleet{}
+	if _, _, err := s.adds(mine{Name: aName(40), Label: "Dell 755"}); err == nil {
+		t.Error("it is written over a list that cannot be read")
 	}
-	// Nothing changes when it cannot be written
+	os.WriteFile(s.mineFile(), b, 0o600)
+	s.ours()
 	os.RemoveAll(s.root)
 	if _, _, err := s.adds(mine{Name: aName(40), Label: "Dell 755"}); err == nil || slices.Contains(list(), "Dell 755 1") {
 		t.Error("the names have changed, but not in the storage:", list(), err)
 	}
+}
+
+// A button of the owner means that one computer, whatever happens to the names
+func TestButtonMeansOne(t *testing.T) {
+	s, _ := ourPhone(t)
+	s.writeMine(nil)
+	add := func(id byte, label string) {
+		s.adds(mine{Name: aName(id), Label: label, Cards: []string{"52:54:00:00:00:0" + string('0'+id)}})
+	}
+	means := func(name string) (all []string) { // the keys of those that a press on it would reach
+		list, _ := s.lookUp(s.keptAs(name).Do)
+		for _, a := range list {
+			if a.does != nil && a.keep != "" {
+				all = append(all, a.keep)
+			}
+		}
+		return
+	}
+	keep := func(name string, offers ...string) {
+		t.Helper()
+		s.way, s.offers = []visit{{page: "home"}, {page: "ask"}}, offers
+		list, _, _ := s.together()
+		o := &atOnce{ended: time.Now()}
+		for _, a := range list {
+			o.steps = append(o.steps, step{act: a})
+		}
+		s.once = o
+		s.open(visit{page: "words", group: "button"})
+		s.buttonTyped(name)
+		s.once = nil
+		if s.keptAs(name) == nil {
+			t.Fatal("no button", name, len(list))
+		}
+	}
+	add(1, "Dell")
+	keep("Night", "stop Dell", "rest")
+	add(2, "Dell")
+	keep("Second", "stop Dell 2", "wake Dell 2")
+	check := func(when string, night, second []string) {
+		t.Helper()
+		for i := range 2 { // also as after a new start
+			if a, b := means("Night"), means("Second"); !slices.Equal(a, night) || !slices.Equal(b, second) {
+				t.Errorf("%s, %d: %q %q", when, i, a, b)
+			}
+			s.buttons, s.fleet = buttons{}, fleet{}
+			s.readButtons()
+		}
+	}
+	one, two := []string{"stop " + aName(1)}, []string{"stop " + aName(2), "wake " + aName(2)}
+	check("two of them", one, two)
+	s.forgetMine(aName(1))
+	check("the first one has gone", nil, two)
+	s.forgetMine(aName(2))
+	add(3, "Dell")
+	add(4, "Dell 2")
+	add(5, "Dell")
+	check("others have these names now", nil, nil)
+	if w := titles(s.every(), s.keptAs("Night").Do); !strings.Contains(w, "Stop Dell") || strings.Contains(w, aName(1)[:8]) {
+		t.Error("what has gone is called", w)
+	}
+	// Buttons from before have only names
+	s.writeMine([]mine{{Name: aName(6), Label: "HP"}})
+	os.WriteFile(filepath.Join(s.root, ownButtons), []byte(`[{"name":"Night","do":["stop HP","rest"]},{"name":"Second","do":["stop Acer","rest"]}]`), 0o600)
+	s.buttons, s.fleet = buttons{}, fleet{}
+	s.readButtons()
+	add(7, "Acer")
+	add(8, "HP")
+	check("old buttons", []string{"stop " + aName(6)}, nil)
+	s.forgetMine(aName(6))
+	s.forgetMine(aName(8))
+	add(9, "HP")
+	check("old buttons, and another HP", nil, nil)
 }
 
 // With two of one model, a wish that does not say which means neither

@@ -22,6 +22,7 @@ type act struct {
 	why  string                   // and when it should
 	of   string                   // many that differ only in a name: what stands for all of them
 	or   string                   // another way to name it, that a model takes now and then
+	keep string                   // what a button remembers instead, because the name can go over to another one
 	also bool                     // the house has two of this name, so this one has another here
 	run  func(*Screen)            // after the press
 	fill func(string) (act, bool) // the rest of the line says more than a name: what the owner wants there
@@ -293,6 +294,13 @@ func named(answer string, all []act) (text string, do []string) {
 
 // match finds the one of this name. Large and small letters only count when there are two.
 func match(all []act, do string) (act, bool) {
+	if keep, _, ok := ofOurs(do); ok { // that one computer, whatever it is called now, or none
+		i := slices.IndexFunc(all, func(a act) bool { return a.keep == keep })
+		if i < 0 {
+			return act{}, false
+		}
+		return all[i], true
+	}
 	i := slices.IndexFunc(all, func(a act) bool { return a.do == do })
 	if i < 0 {
 		i = slices.IndexFunc(all, func(a act) bool { return strings.EqualFold(a.do, do) })

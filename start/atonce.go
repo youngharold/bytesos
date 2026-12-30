@@ -95,6 +95,13 @@ func (o *atOnce) names() (all []string) {
 	return
 }
 
+func (o *atOnce) kept() (all []string) {
+	for _, t := range o.steps {
+		all = append(all, t.kept())
+	}
+	return
+}
+
 // together is what of the offers goes into one list, what is too much for it, and what stays a button of its own
 func (s *Screen) together() (list, over []act, alone []deed) {
 	all := s.can()
@@ -130,7 +137,8 @@ func pickOut(all []act, names []string) (list []act, there int) {
 		if ok = ok && a.does != nil; ok {
 			there++
 		} else {
-			a = act{deed: deed{do: do, title: upper(do)}}
+			_, say, _ := ofOurs(do)
+			a = act{deed: deed{do: do, title: upper(say)}}
 		}
 		list = append(list, a)
 	}
@@ -536,7 +544,7 @@ func (s *Screen) askList(c *canvas, y int, list, over []act, alone []deed) {
 	default:
 		var names []string
 		for _, a := range list {
-			names = append(names, a.do)
+			names = append(names, a.kept())
 		}
 		s.choice(c, main, allOf(len(list), len(list)), true, func(s *Screen) { s.doAll("", names) })
 		s.places[len(s.places)-1].id = strings.Join(names, "\n")
@@ -632,6 +640,15 @@ func (s *Screen) readButtons() {
 		os.Rename(name, name+".damaged")
 		all = nil
 	}
+	changed := false
+	if s.ours(); s.fleet.read {
+		for _, b := range slices.DeleteFunc(slices.Clone(all), func(b *keptButton) bool { return b == nil }) {
+			for i, do := range b.Do {
+				b.Do[i] = s.tied(do)
+				changed = changed || b.Do[i] != do
+			}
+		}
+	}
 	k.read = true
 	mine := k.all
 	k.all = nil
@@ -640,7 +657,7 @@ func (s *Screen) readButtons() {
 			k.all = append(k.all, b)
 		}
 	}
-	if len(mine) > 0 {
+	if len(mine) > 0 || changed {
 		s.writeButtons()
 	}
 }
@@ -677,7 +694,7 @@ func (s *Screen) buttonTyped(said string) {
 	}
 	s.back()
 	if o := s.once; name != "" && o.here() && !o.busy() && len(k.all) < mostKept {
-		k.all = append(k.all, &keptButton{name, o.names()})
+		k.all = append(k.all, &keptButton{name, o.kept()})
 		o.named = name
 		s.writeButtons()
 	}

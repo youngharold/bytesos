@@ -190,14 +190,14 @@ func (s *Screen) remember(m mine) error {
 func (m mine) kind() string { return cmp.Or(m.Kind, strings.TrimSpace(m.Label)) }
 
 // apart gives a new one a name that means no other. As soon as there are two of one model, all of them
-// get a number and keep it: "the Dell" must not be the first one when there is a second. A name that is
-// taken, because a button of the owner still says it, is left out
-func apart(m mine, all []mine, taken func(string) bool) (mine, []mine) {
+// get a number and keep it: "the Dell" must not be the first one when there is a second
+func apart(m mine, all []mine) (mine, []mine) {
 	kind, n, same := m.kind(), 0, false
 	for _, o := range all {
 		if strings.EqualFold(o.kind(), kind) {
 			same, n = true, max(n, o.Number)
 		}
+		same = same || strings.EqualFold(o.Label, kind) // a model that is really called "ProBook 2"
 	}
 	if !same || kind == "" {
 		return m, all
@@ -207,7 +207,7 @@ func apart(m mine, all []mine, taken func(string) bool) (mine, []mine) {
 		for m.Kind = kind; ; {
 			n++ // see labelled, which takes no more than 40 letters
 			l := fmt.Sprintf("%s %d", strings.TrimSpace(string(r[:min(len(r), 36)])), n)
-			if !taken(l) && !slices.ContainsFunc(all, func(o mine) bool { return strings.EqualFold(o.Label, l) }) {
+			if !slices.ContainsFunc(all, func(o mine) bool { return strings.EqualFold(o.Label, l) }) {
 				m.Label, m.Number = l, n
 				return
 			}
@@ -224,41 +224,66 @@ func apart(m mine, all []mine, taken func(string) bool) (mine, []mine) {
 }
 
 // adds writes down a new one. It says what that one is called, and the one before it, when that has
-// got a new name as well. The buttons of the owner go on meaning the same computers
+// got a new name as well
 func (s *Screen) adds(m mine) (called, other string, err error) {
 	before := s.ours()
-	s.readButtons()
-	says := func(name string) func(string) bool {
-		return func(do string) bool {
-			return strings.EqualFold(do, "stop "+name) || strings.EqualFold(do, "wake "+name)
-		}
+	if !s.fleet.read {
+		return "", "", errors.New("the list cannot be read")
 	}
-	m, all := apart(m, before, func(l string) bool {
-		return slices.ContainsFunc(s.buttons.all, func(b *keptButton) bool { return slices.ContainsFunc(b.Do, says(l)) })
-	})
+	all := before
+	if o := s.our(m.Name); o != nil { // the same one again keeps its name
+		m.Label, m.Kind, m.Number, m.Cards = o.Label, o.Kind, o.Number, o.Cards
+	} else {
+		m, all = apart(m, before)
+	}
 	if s.fleet.all = all; s.remember(m) != nil {
 		s.fleet.all = before
 		return "", "", errors.New("it is not on the list")
 	}
-	changed := false
-	was, is := labelled(before), labelled(all)
-	for i := range was {
-		if was[i] == is[i] {
-			continue
+	for i, l := range labelled(all) {
+		if l != labelled(before)[i] {
+			other = l
 		}
-		other = is[i]
-		for _, b := range s.buttons.all {
-			for j, do := range b.Do {
-				if says(was[i])(do) {
-					b.Do[j], changed = do[:len("stop ")]+is[i], true
-				}
-			}
-		}
-	}
-	if changed {
-		s.writeButtons()
 	}
 	return m.Label, other, nil
+}
+
+// ---- what a button of the owner remembers of a computer
+
+// A name can change, and it can go over to another one. So a button keeps the key of the computer, and
+// the name behind it only says what it was when that one has gone: "stop KEY Dell 2"
+
+// nobody is for buttons from before, whose computer was not in the list any more
+var nobody = strings.Repeat("A", 43)
+
+func ofOurs(do string) (keep, name string, ok bool) {
+	f := strings.SplitN(do, " ", 3)
+	if len(f) < 2 || f[0] != "stop" && f[0] != "wake" || !door.Good(f[1]) {
+		return "", do, false
+	}
+	return f[0] + " " + f[1], f[0] + " " + strings.Join(f[2:], " "), true
+}
+
+// kept is how a button remembers it
+func (a act) kept() string {
+	if a.keep == "" {
+		return a.do
+	}
+	_, name, _ := strings.Cut(a.do, " ")
+	return a.keep + " " + name
+}
+
+// tied makes that of a step that says only the name
+func (s *Screen) tied(do string) string {
+	what, name, _ := strings.Cut(do, " ")
+	if _, _, ok := ofOurs(do); ok || what != "stop" && what != "wake" {
+		return do
+	}
+	all := s.ours()
+	if i := slices.IndexFunc(labelled(all), func(l string) bool { return strings.EqualFold(l, name) }); i >= 0 {
+		return what + " " + all[i].Name + " " + name
+	}
+	return what + " " + nobody + " " + name
 }
 
 func (s *Screen) forgetMine(name string) {
@@ -740,7 +765,7 @@ func (s *Screen) canOurs(acts *[]act, each func(what, name, title, small, why st
 					s.fleet.tell(m.Name, "I am still at another list, so I did nothing here.", false)
 					return
 				}
-				s.doAll(m.Name, []string{do})
+				s.doAll(m.Name, []string{do + " " + m.Name})
 			}
 		}
 		last := func() *act {
@@ -748,13 +773,15 @@ func (s *Screen) canOurs(acts *[]act, each func(what, name, title, small, why st
 			a.quiet = i < len(all)-mostCalled // the newest ones are the last
 			return a
 		}
-		each("stop", name, "Switch off "+name, "Its programs end", "switch off one of the owner's computers that run BytesOS, only when the owner means this computer", one("stop "+name))
+		each("stop", name, "Switch off "+name, "Its programs end", "switch off one of the owner's computers that run BytesOS, only when the owner means this computer", one("stop"))
 		a := last()
 		a.or, a.does, a.past, a.seeks = "switch off "+name, func(s *Screen) ends { return s.switchesOff(m.Name) }, "goes off", true
+		a.keep = "stop " + m.Name
 		if len(m.Cards) > 0 {
-			each("wake", name, "Call "+name+" awake", "It takes a minute or two to start", "switch on one of these computers that is off", one("wake "+name))
+			each("wake", name, "Call "+name+" awake", "It takes a minute or two to start", "switch on one of these computers that is off", one("wake"))
 			a := last()
 			a.or, a.does, a.past = "switch on "+name, func(s *Screen) ends { return s.wakes(m.Name) }, "called"
+			a.keep = "wake " + m.Name
 		}
 	}
 }
