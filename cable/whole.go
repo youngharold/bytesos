@@ -123,8 +123,13 @@ func (s *starter) serve(l net.Listener, parts map[string]Part) {
 				}
 			}
 			mu.Unlock()
-			if p, ok := parts[t.sum]; ok && pour(c, p) == nil && p.Say != "" {
-				s.say(p.Say, "%s", p.Say)
+			if p, ok := parts[t.sum]; ok && pour(c, p) == nil {
+				if t.sum == runsHere(s.mark) || strings.HasSuffix(s.whole, "/"+t.sum) {
+					s.itRuns() // or it has fetched itself, so it does
+				}
+				if p.Say != "" {
+					s.say(p.Say, "%s", p.Say)
+				}
 			}
 		}()
 	}
@@ -205,6 +210,18 @@ func Open(ctx context.Context, from string, cards []string, sum string, size int
 		why = err
 	}
 	return nil, why
+}
+
+// Runs tells the computer that this one was started from that BytesOS runs here. Whoever never says
+// so gets another way at its next start
+func Runs(ctx context.Context, from, mark string, cards []string) error {
+	r, err := Open(ctx, from, cards, runsHere(mark), 1)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	_, err = io.ReadFull(r, make([]byte, 1))
+	return err
 }
 
 func open(ctx context.Context, at, sum string, size int64) (io.ReadCloser, error) {

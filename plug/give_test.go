@@ -92,11 +92,11 @@ func TestGivingPages(t *testing.T) {
 	if got := startWord("quiet plug.net plug.from=fe80::1/2/3 x", "plug.from="); got != "fe80::1/2/3" || startWord("a b", "plug.from=") != "" {
 		t.Error(got)
 	}
-	line := "quiet plug.net plug.home=abc plug.from=fe80::1/2/3 plug.build=12"
-	if got := nextLine(line, "1", ""); strings.Contains(got, "plug.from") || strings.Contains(got, "plug.net") || !strings.Contains(got, "plug.build=12") {
+	line := "quiet plug.net plug.home=abc plug.from=fe80::1/2/3 plug.mark=XY plug.build=12"
+	if got := nextLine(line, "1", ""); strings.Contains(got, "plug.from") || strings.Contains(got, "plug.mark") || strings.Contains(got, "plug.net") || !strings.Contains(got, "plug.build=12") {
 		t.Error(got)
 	}
-	if got := nextLine(line, "memory", ""); !strings.Contains(got, "plug.from=fe80::1/2/3") {
+	if got := nextLine(line, "memory", ""); !strings.Contains(got, "plug.from=fe80::1/2/3") || !strings.Contains(got, "plug.mark=XY") {
 		t.Error(got)
 	}
 }

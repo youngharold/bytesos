@@ -411,6 +411,27 @@ func again(ctx context.Context, do func() error) error {
 	}
 }
 
+// sayRuns tells the computer that has started this one over the cable that BytesOS runs here. Else that one
+// thinks at our next start that this one came to nothing, and lets us go another way
+func sayRuns() {
+	from := startWord(text("/proc/cmdline"), wire.From)
+	mark := startWord(text("/proc/cmdline"), wire.Mark)
+	if from == "" || mark == "" {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil { // it is only a word, and this is the first program
+			note("saying that it runs: %v", r)
+		}
+	}()
+	for range 10 {
+		if wire.Runs(context.Background(), from, mark, onCable(context.Background())) == nil {
+			return
+		}
+		time.Sleep(10 * time.Second)
+	}
+}
+
 // fetched is the drive for a computer that was started over its cable
 func fetched(ctx context.Context) ([]byte, error) {
 	from := startWord(text("/proc/cmdline"), wire.From)

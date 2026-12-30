@@ -108,6 +108,7 @@ func main() {
 	// Without a report after ten minutes nobody winds it any more. That is long, but
 	// a dying disk may need minutes for its answers, and it is read before
 	var reported atomic.Bool
+	var runs sync.Once
 	began, frozen := time.Now(), strings.Contains(" "+text("/proc/cmdline")+" ", " plug.freeze ") // for tools/freeze-test.sh
 	go alive(func() bool {
 		return (!frozen || time.Since(began) < 20*time.Second) && (reported.Load() || time.Since(began) < 10*time.Minute)
@@ -436,6 +437,7 @@ func main() {
 		reported.Store(true)
 		h.signs.say(cable.SignSeen)
 		h.signs.end()
+		runs.Do(func() { go sayRuns() })
 		// While a system is being written, the disk may say already whose it is, and we do
 		// not know it yet. We look again when that is done
 		if r.Own != "" && h.doing() == "" {

@@ -389,17 +389,17 @@ func TestHandLastThanks(t *testing.T) {
 
 func TestWhose(t *testing.T) {
 	s := &starter{home: "abc", whole: "123456/00ff"}
-	if got := string(s.whose("fe80::1")); got != "# BytesOS\nset whose=plug.home=abc\nset from=plug.from=fe80::1/123456/00ff\n" {
+	if got := string(s.whose("fe80::1")); got != "# BytesOS\nset whose=plug.home=abc\nset from=plug.from=fe80::1/123456/00ff\nset way=1\nset without=" {
 		t.Error(got)
 	}
-	s.ai = "5:00aa"
-	if got := string(s.whose("fe80::1")); !strings.HasSuffix(got, "/00ff\nset ai=plug.ai=5:00aa\n") {
+	s.ai, s.mark = "5:00aa", "NOW"
+	if got := string(s.whose("fe80::1")); !strings.HasSuffix(got, "/00ff\nset mark=plug.mark=NOW\nset ai=plug.ai=5:00aa\nset way=1\nset without=") {
 		t.Error(got)
 	}
-	if got := string((&starter{ai: "5:00aa"}).whose("fe80::1")); got != "# BytesOS\n" { // nobody could fetch it
+	if got := string((&starter{ai: "5:00aa"}).whose("fe80::1")); got != "# BytesOS\nset way=1\nset without=" { // nobody could fetch it
 		t.Error(got)
 	}
-	if got := string((&starter{whole: "1/2"}).whose("")); got != "# BytesOS\n" { // never empty: a file of no size is one that GRUB does not expect
+	if got := string((&starter{whole: "1/2"}).whose("")); got != "# BytesOS\nset way=1\nset without=" { // never empty: a file of no size is one that GRUB does not expect
 		t.Error(got)
 	}
 }
@@ -582,5 +582,126 @@ func TestTwoAtOnce(t *testing.T) {
 	whole(last, 1<<20-1000)
 	for _, c := range many {
 		c.Close()
+	}
+}
+
+// A computer that has everything and comes back without a word gets a way that asks less of it. One where
+// BytesOS runs gets nothing, or it would never start from its own disk
+func TestComesBack(t *testing.T) {
+	was := soonest
+	soonest = 50 * time.Millisecond
+	defer func() { soonest = was }()
+	var said []string
+	made := func() *starter {
+		said = nil
+		return &starter{tell: func(s string) { said = append(said, s) }, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1), way: Way{Number: 1}, ways: true}
+	}
+	mine, other := &asks{card: net.HardwareAddr{2, 0, 0, 0, 0, 1}}, &asks{card: net.HardwareAddr{2, 0, 0, 0, 0, 2}}
+	way := func(s *starter) string { return string(s.whose("")) }
+	s := made()
+	for n := 1; n <= Ways; n++ {
+		for range 3 { // a BIOS asks several times
+			if !s.may(mine) {
+				t.Fatal(n, "it gets nothing:", said)
+			}
+		}
+		if n > 1 && len(s.done) != 1 {
+			t.Error(n, "the time does not begin anew")
+		} else if n > 1 {
+			<-s.done
+		}
+		if !strings.Contains(way(s), fmt.Sprintf("set way=%d\n", n)) {
+			t.Error(n, way(s))
+		}
+		s.had("kernel")
+		if !s.may(mine) || !strings.Contains(way(s), fmt.Sprintf("set way=%d\n", n)) { // it fell while it loaded
+			t.Error(n, "half of it:", way(s))
+		}
+		s.had("system")
+		if len(s.done) != 1 {
+			t.Error(n, "nobody hears that it has everything")
+		}
+		<-s.done
+		if s.may(mine) {
+			t.Error(n, "a late question of the same start")
+		}
+		time.Sleep(60 * time.Millisecond)
+		if s.may(other) {
+			t.Error("another one gets it")
+		}
+	}
+	for range 3 {
+		if s.may(mine) {
+			t.Error("a way too many")
+		}
+	}
+	if len(said) != 5 || !strings.Contains(said[2], "careful") || !strings.Contains(said[3], "little") || !strings.Contains(said[4], "nothing more") {
+		t.Errorf("%q", said)
+	}
+	for _, l := range said {
+		if len(l) > 200 { // plug/give_linux.go shows no more of it
+			t.Error(len(l), l)
+		}
+	}
+	// One question comes too late, or somebody made it up. The word that it runs counts all the same
+	s = made()
+	s.may(mine)
+	s.had("kernel")
+	s.had("system")
+	time.Sleep(60 * time.Millisecond)
+	s.may(mine)
+	s.itRuns()
+	if s.may(mine) {
+		t.Error("it runs, and would never start from its own disk")
+	}
+	// A drive of last week knows only one way, and never says that it runs
+	s = made()
+	s.ways = false
+	s.may(mine)
+	s.had("kernel")
+	s.had("system")
+	time.Sleep(60 * time.Millisecond)
+	if s.may(mine) {
+		t.Error("an old drive is given twice")
+	}
+	s = made()
+	s.may(mine)
+	s.had("kernel")
+	s.had("system")
+	s.itRuns()
+	s.itRuns()
+	time.Sleep(60 * time.Millisecond)
+	if s.may(mine) || !strings.Contains(way(s), "set way=1\n") || len(said) != 2 {
+		t.Errorf("it runs there: %q", said)
+	}
+}
+
+func TestRuns(t *testing.T) {
+	l := make(listener)
+	defer close(l)
+	said := make(chan string, 9)
+	s := &starter{tell: func(t string) { said <- t }, told: map[string]bool{}, mark: "NOW", whole: "9/" + strings.Repeat("5", 64)}
+	go s.serve(l, map[string]Part{runsHere("NOW"): {Of: strings.NewReader("1"), Size: 1}, strings.Repeat("5", 64): {Of: strings.NewReader("BytesOS!!"), Size: 9}})
+	for _, x := range []struct{ asks, gets string }{{runsHere("BEFORE"), ""}, {runsHere(""), ""}, {runsHere("NOW"), "1"}, {runsHere("NOW"), "1"}, {strings.Repeat("5", 64), "BytesOS!!"}} {
+		s.mu.Lock()
+		if x.gets == "" && s.runs {
+			t.Error("the word of another start counts")
+		}
+		s.mu.Unlock()
+		here, there := net.Pipe()
+		here.SetDeadline(time.Now().Add(5 * time.Second))
+		l <- pretended{there, "fe80::1"}
+		io.WriteString(here, x.asks)
+		if b, err := io.ReadAll(here); err != nil || string(b) != x.gets {
+			t.Error(string(b), err)
+		}
+	}
+	if got := <-said; !strings.Contains(got, "runs there") {
+		t.Error(got)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.runs || len(said) != 0 {
+		t.Error("it was not heard, or twice", len(said))
 	}
 }

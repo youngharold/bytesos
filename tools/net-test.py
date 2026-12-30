@@ -15,6 +15,9 @@ for _ in range(50):
     time.sleep(0.2)
 else: say("FAIL the router does not work:", open(f"{w}/router").read()); os._exit(1)
 shutil.copy(f"{w}/image", f"{w}/net.img"); cfg = run("mtype", "-i", f"{w}/net.img@@1M", "::/net/grub.cfg").decode()
+still = {"back-old": 1, "back-new": 2}.get(sys.argv[1], 0) # so many ways come to nothing
+if still: cfg = re.sub(r"(linux /kernel .*)", r"\1 plug.hang=start", cfg)
+if still > 1: cfg = cfg.replace("plug.way=2 ", "plug.way=2 plug.hang=ahci ")
 open(f"{w}/net.cfg", "w").write(re.sub(r"(linux /kernel .*)", r"\1 plug.report=ttyS0 plug.prove", cfg)); run("mcopy", "-o", "-i", f"{w}/net.img@@1M", f"{w}/net.cfg", "::/net/grub.cfg"); run("mcopy", "-o", "-i", f"{w}/plug.img@@1M", f"{w}/net.cfg", "::/net/grub.cfg")
 if not os.path.isdir("/shots"): os.mkdir("/shots")
 def made(kind, memory=1024):   # two different start programs: iPXE, and that of UEFI itself
@@ -40,7 +43,7 @@ def ends(c): # all is well at the end
     q = subprocess.run(["grep", "-aoE", "BUG:|Oops|segfault|WARNING:.*|hung task", c.log], capture_output=True, text=True).stdout; want(not q, "the kernel has no complaint", q)
     c.off(); want(sums(f"{c.d}/nvme") == c.other, "its other disk is as it was")
 sata = lambda r: next(d for d in r["disks"] if d["kind"] != "NVMe SSD")
-what = sys.argv[1]; kind = what.removeprefix("next-").removeprefix("alone-").removeprefix("direct-").removeprefix("ai-")
+what = sys.argv[1]; kind = what.removeprefix("next-").removeprefix("alone-").removeprefix("direct-").removeprefix("ai-").removeprefix("back-")
 if what == kind:             # home starts it
     c, e = made(kind); before = sums(f"{c.d}/sata"); log = open(f"{w}/start", "w+"); said = lambda: open(f"{w}/start").read()
     home = subprocess.Popen(["/w/build/plug/reach", "-key", f"{c.d}/home", "start", f"{w}/net.img"], stdout=log, stderr=subprocess.STDOUT); time.sleep(1)
@@ -60,6 +63,20 @@ if what == kind:             # home starts it
     want(r.get("own_disk") == disk["name"], ("it asks its network first, nobody answers, and " if kind == "old" else "") + "it starts from its own disk", r)
     if kind != "old": me = met(c, c)
     r = c.home("-on", me, "hello"); want(r[1] == "BytesOS", "and its home is there", r); ends(c)
+elif what.startswith("back-"): # it stands still, somebody switches it off and on, and it goes another way
+    c, e = made(kind); log = open(f"{w}/start", "w+"); said = lambda: open(f"{w}/start").read()
+    home = subprocess.Popen(["/w/build/plug/reach", "-key", f"{c.d}/home", "start", f"{w}/net.img"], stdout=log, stderr=subprocess.STDOUT); time.sleep(1)
+    def until(words, most):
+        t = time.time()
+        while time.time() < t + most and words not in said(): time.sleep(1)
+        return words in said()
+    def shows(): return b"disks_locked" in open(c.log, "rb").read()
+    plugged(c, True); want(until("It has everything", 200), "it takes everything", said()); time.sleep(40); want(not shows(), "and stands still"); e.shot("still")
+    for n in range(2, still + 2):
+        words = {2: "in a careful way", 3: "with as little as possible"}[n]; c.off(); plugged(c, True); want(until(words, 200), f"switched off and on, it starts {words}", said())
+        if n <= still: time.sleep(60); want(not shows(), "and stands still"); e.shot(f"still-{n}")
+    r = c.report(300); want(r.get("way") == still + 1 and r["disks_locked"], f"there it starts, {time.time() - c.at:.0f} s", r); want(until("BytesOS runs there", 60), "it says so to its home", said()); time.sleep(3); e.shot("start")
+    was = said(); c.off(); plugged(c, True); time.sleep(90); want(said() == was and not shows(), "at its next start it asks again, and nobody answers", said()[len(was):]); say("     " + was.strip().replace("\n", "\n     ")); home.kill(); ends(c)
 elif what.startswith("ai-"): # home starts one from a stick with an AI, and that one starts the next. The AI comes along both times
     nice = lambda e: lambda p: e.colours(p) > 20
     def thinks(at, who, name, e, more="", most=400):

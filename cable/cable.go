@@ -5,6 +5,7 @@ package cable
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -194,7 +195,7 @@ func openGate(n int) (*gate, error) {
 		if errors.Is(err, os.ErrPermission) {
 			return nil, fmt.Errorf("this machine does not let everybody answer at door %d. %s", n, LowDoors)
 		}
-		return nil, fmt.Errorf("door %d of this machine is taken: %w", n, err)
+		return nil, fmt.Errorf("door %d of this machine is taken. Does it start another computer already? Then end that first: %w", n, err)
 	}
 	raw, err := u.SyscallConn()
 	if err == nil {
@@ -271,6 +272,63 @@ type starter struct {
 	told    map[string]bool
 	fed     map[string]bool
 	done    chan bool // it has all it needs
+	way     Way       // how it shall start
+	since   time.Time // when it had all it needs
+	mark    string    // what only a computer that was started this time can know
+	ways    bool      // this drive knows more than one way
+	runs    bool      // BytesOS has said so from there, or has fetched itself for the disk
+	given   bool      // no way has helped
+}
+
+// again is about the computer that has everything already and asks once more. When BytesOS runs
+// there, or did, it gets nothing: many computers ask their network first at every start, and this one shall
+// go on from its disk. When BytesOS has never said a word from there, that start came to nothing. Then it gets
+// everything once more, and goes a way that asks less of it
+func (s *starter) again(card net.HardwareAddr) (yes bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.runs || s.given {
+		return false
+	}
+	if s.since.IsZero() {
+		return true
+	}
+	if !s.ways || time.Since(s.since) < soonest {
+		return false
+	}
+	if s.given = s.way.Number >= Ways; s.given {
+		s.tell(fmt.Sprintf("%s has come back again without a word from BytesOS. It gets nothing more. BytesOS cannot start on it yet, or does not know its network card. Its screen says which.", card))
+		return false
+	}
+	s.way.Number++
+	s.since, s.fed = time.Time{}, map[string]bool{}
+	select {
+	case s.done <- true: // the half hour begins anew
+	default:
+	}
+	s.tell(fmt.Sprintf("%s has come back without a word from BytesOS. This time it starts %s.", card, map[int]string{2: "in a careful way", 3: "with as little as possible, which is slow"}[s.way.Number]))
+	return true
+}
+
+// soonest is less than any computer needs from the last piece of BytesOS to its next question
+var soonest = 5 * time.Second
+
+func (s *starter) itRuns() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.runs {
+		s.runs = true
+		s.tell("BytesOS runs there.")
+	}
+}
+
+// Mark is the word in the start line that is another one each time. Without it a computer that was started
+// before could still say that it runs, and we would take it for the next one
+const Mark = "plug.mark="
+
+// runsHere is what BytesOS asks for in place of a sum, when it runs
+func runsHere(mark string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("BytesOS runs here "+mark)))
 }
 
 func (s *starter) say(once, text string, a ...any) {
@@ -297,6 +355,9 @@ func (s *starter) may(q *asks) bool {
 	s.mu.Unlock()
 	if !yes {
 		s.say(q.card.String(), "%s asks too. It gets no answer.", q.card)
+		return false
+	}
+	if !s.again(q.card) {
 		return false
 	}
 	s.say(q.card.String(), "%s asks for a system. It gets BytesOS.", q.card)
@@ -387,7 +448,7 @@ func (s *starter) hands(p *gate) error {
 	busy := make(chan bool, 8)
 	return listen(p, func(b []byte, from *net.UDPAddr, w way) {
 		s.mu.Lock()
-		begun := s.begun
+		begun := s.begun && (s.since.IsZero() || time.Since(s.since) < time.Second)
 		s.mu.Unlock()
 		name, how := fileAsked(b)
 		if name == "" || !begun { // nobody has a reason to ask
@@ -548,6 +609,9 @@ func (s *starter) had(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fed[name] = true; s.fed["kernel"] && s.fed["system"] {
+		if s.since.IsZero() {
+			s.since = time.Now()
+		}
 		select {
 		case s.done <- true:
 		default:
@@ -563,11 +627,16 @@ func (s *starter) whose(at string) []byte {
 	}
 	if s.whole != "" && at != "" {
 		text += "set from=" + From + at + "/" + s.whole + "\n"
+		if s.mark != "" {
+			text += "set mark=" + Mark + s.mark + "\n"
+		}
 		if s.ai != "" {
 			text += "set ai=" + AI + s.ai + "\n"
 		}
 	}
-	return []byte(text)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]byte(text), bytes.TrimRight(s.way.file(), "\n")...)
 }
 
 // Give is what this computer has for another one
@@ -589,7 +658,8 @@ const (
 )
 
 // Start waits for one computer and gives it BytesOS. After that it stays for a while, so
-// that BytesOS can go onto a disk at the screen of the other one.
+// that BytesOS can go onto a disk at the screen of the other one, and so that one that stood still
+// can try again.
 func (g Give) Start(ctx context.Context) error {
 	size, err := wholeOf(g.Drive, g.Size)
 	if err != nil {
@@ -604,7 +674,8 @@ func (g Give) Start(ctx context.Context) error {
 	if _, err := io.Copy(sum, drive); err != nil {
 		return err
 	}
-	s := &starter{files: files, only: g.Only, alone: g.Alone, home: g.Home, tell: g.Tell, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1)}
+	s := &starter{files: files, only: g.Only, alone: g.Alone, home: g.Home, tell: g.Tell, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1), way: Way{Number: 1},
+		mark: rand.Text()[:16], ways: bytes.Contains(files["grub.cfg"], []byte("$mark"))}
 	l, err := net.Listen("tcp6", fmt.Sprintf("[::]:%d", wholeDoor))
 	if err != nil {
 		g.Tell("The other computer cannot put it on a disk at its own screen: " + err.Error())
@@ -613,27 +684,21 @@ func (g Give) Start(ctx context.Context) error {
 		s.whole, s.ai = fmt.Sprintf("%d/%x", size, sum.Sum(nil)), g.AI
 		parts := map[string]Part{fmt.Sprintf("%x", sum.Sum(nil)): {Of: drive, Size: size, Say: "It has fetched BytesOS for its disk. You can end this when its own screen says that it is done."}}
 		maps.Copy(parts, g.Parts)
+		parts[runsHere(s.mark)] = Part{Of: strings.NewReader("1"), Size: 1}
 		go s.serve(l, parts)
 	}
-	if err := s.start(ctx); err != nil {
-		return err
-	}
-	if g.Done != nil {
-		g.Done(s.whole != "")
-	}
-	if s.whole != "" {
-		select {
-		case <-ctx.Done():
-		case <-time.After(toFetch):
+	return s.start(ctx, func() bool {
+		if g.Done != nil {
+			g.Done(s.whole != "")
 		}
-	}
-	return nil
+		return s.whole != ""
+	})
 }
 
-// start is over when the other computer has all it needs. Then nobody else gets anything,
-// also not the same one when it asks its network again at its next start.
-func (s *starter) start(ctx context.Context) error {
-	ctx, stop := context.WithTimeout(ctx, toStart)
+// start gives everything to one computer, and nobody else gets anything. When it has all it needs,
+// stays says whether it may still want something. See again for what it gets when it asks once more.
+func (s *starter) start(ctx context.Context, stays func() bool) error {
+	first, stop := context.WithTimeout(ctx, toStart)
 	defer stop()
 	var gates []*gate
 	defer func() {
@@ -655,10 +720,9 @@ func (s *starter) start(ctx context.Context) error {
 	select {
 	case <-s.done:
 		time.Sleep(time.Second) // for its last thank you
-		return nil
 	case err := <-ended:
 		return err
-	case <-ctx.Done():
+	case <-first.Done():
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.begun {
@@ -666,4 +730,14 @@ func (s *starter) start(ctx context.Context) error {
 		}
 		return errors.New("no computer has asked. Is it on the cable, is the network switched on in its BIOS, and does no firewall on this machine keep it away?")
 	}
+	for more := stays(); more; {
+		select {
+		case <-ctx.Done():
+			more = false
+		case <-time.After(toFetch):
+			more = false
+		case <-s.done: // once more
+		}
+	}
+	return nil
 }

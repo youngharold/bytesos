@@ -180,12 +180,14 @@ mkdir -p "$w/files/net"
 cp "$pc/usr/lib/grub/x86_64-efi-signed/grubnetx64.efi.signed" "$w/files/net/grub.efi"
 {
     sed -n '1,/^fi$/{s/ and take this drive out//;p;}' "$w/files/EFI/debian/grub.cfg"
-    echo 'source /home.cfg'
+    printf 'set way=1\nset without=\nsource /home.cfg\n'    # cable/cable.go says there which way it is
+    sed -n '/^    set more=$/,/^    if \[ -n "$without"/s/^    //p' "$w/files/EFI/debian/grub.cfg"
     echo 'echo "BytesOS comes over the network cable. This can take a minute."'
-    sed -n 's/^ *linux \/plug\/kernel \(.*\) \$carried \$whose \$ai$/linux \/kernel \1 plug.net $whose $from $ai/p' "$w/files/EFI/debian/grub.cfg"
+    sed -n 's/^ *linux \/plug\/kernel \(.*\) \$carried \$whose \$ai$/linux \/kernel \1 plug.net $whose $from $mark $ai/p' "$w/files/EFI/debian/grub.cfg"
     printf 'initrd /system\nboot\necho "It did not come. This computer goes on as always."\nsleep 10\nexit\n'
 } >"$w/files/net/grub.cfg"
-grep -q '^linux /kernel .* plug.build=[0-9a-f]* .*$whose $from $ai$' "$w/files/net/grub.cfg" || { echo "the start over the network has no kernel line"; exit 1; }
+grep -q '^linux /kernel .* plug.build=[0-9a-f]* .*$whose $from $mark $ai$' "$w/files/net/grub.cfg" || { echo "the start over the network has no kernel line"; exit 1; }
+[ "$(grep -c 'plug.way=[23]\|plug.without=\$without' "$w/files/net/grub.cfg")" = 3 ] || { echo "the start over the network knows no other way"; exit 1; }
 # An old BIOS keeps only what the router has said, and the router does not know who has the
 # files. So home writes its address into a part of this program that is not used, when it
 # gives it away (withHome in cable/cable.go), and the program reads it there in the memory
