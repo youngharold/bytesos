@@ -67,7 +67,9 @@ func memory(mb int64) string {
 func (s *Screen) sleep() {
 	s.resting, s.typed, s.way = true, "", s.way[:1]
 	s.lockNow()
-	if s.kept() != nil || s.keptView() {
+	if s.isCareful() { // whoever comes later wants to know why so much is missing
+		s.open(visit{page: "careful"})
+	} else if s.kept() != nil || s.keptView() {
 		s.open(s.keep)
 	}
 }

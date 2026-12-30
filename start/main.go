@@ -251,6 +251,9 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 	}
 	programs()
 	s.recall()
+	if s.isCareful() {
+		s.way = append(s.way[:1], visit{page: "careful"})
+	}
 	s.nears = make(chan []view.Near, 1)
 	house, answers := make(chan news, 1), make(chan reply, 1)
 	found, finding, missed := make(chan *Computer, 1), false, 0

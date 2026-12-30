@@ -221,6 +221,8 @@ func (s *Screen) draw(c *canvas) {
 		s.device(c)
 	case "off":
 		s.offPage(c)
+	case "careful":
+		s.carefulPage(c)
 	case "battery":
 		s.battery(c)
 	case "plug":
@@ -690,6 +692,11 @@ func (s *Screen) device(c *canvas) {
 	}
 	s.touchable(c, r, func(s *Screen) { s.pad = pad{}; s.open(visit{page: "lock"}) })
 	c.text("title", r.x+40, r.y+116, accent, "Lock")
+	if s.isCareful() {
+		s.touchable(c, rect{margin - 20, r.y - 100, 1200, 100}, func(s *Screen) { s.open(visit{page: "careful"}) })
+		c.text("small", margin, r.y-30, accent, "A careful start: most things are left out")
+		return
+	}
 	c.text("small", margin, r.y-30, grey, c.cut("small", s.air.says(), c.w-2*margin))
 }
 

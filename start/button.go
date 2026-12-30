@@ -66,6 +66,29 @@ const (
 	mostOff = 40 * time.Second // then it has not worked
 )
 
+// careful: the device has started badly three times in a row, and left most things out this time.
+// at-home of Second Shift does that, and tries everything again later
+const careful = "/tmp/careful"
+
+func (s *Screen) isCareful() bool {
+	_, err := os.Stat(s.root + careful)
+	return err == nil
+}
+
+func (s *Screen) carefulPage(c *canvas) {
+	y := s.head(c, "A careful start", "", grey) + 130
+	for _, t := range c.lines("title", "I started badly three times in a row. So now only the screen, the battery and the cable work, without Wi-Fi. After an hour or more I try everything again by myself.", c.w-2*margin, 9) {
+		c.text("title", margin, y, white, t)
+		y += 110
+	}
+	wide := min(860, (c.w-2*margin-40)/2)
+	s.choice(c, rect{margin, y + 20, wide, 180}, "Stay like this", false, func(s *Screen) { s.back() })
+	s.choice(c, rect{margin + wide + 40, y + 20, wide, 180}, "Start everything", false, func(s *Screen) {
+		s.way = append(s.way[:1], visit{page: "off"}) // it says there how that goes
+		s.leave("again", "Starting again...")
+	})
+}
+
 type leaving struct {
 	say string
 	at  time.Time

@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -61,6 +62,58 @@ func TestButton(t *testing.T) {
 	b.take(s, true, now) // the other half is lost
 	if b.long(now.Add(2*time.Minute)) != nil {
 		t.Error("it is held for ever")
+	}
+}
+
+// After three bad starts most things are left out, and somebody can try everything again
+func TestCarefulPage(t *testing.T) {
+	for end, turn := range map[string]int{"": topLeft, "-tall": upright} {
+		s := withOffers(t)
+		s.root = t.TempDir()
+		os.Mkdir(s.root+"/tmp", 0o755)
+		c, err := newCanvas(1440, 2560, turn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.way = []visit{{page: "home"}, {page: "device"}}
+		const hint = "A careful start: most things are left out"
+		if s.draw(c); strings.Contains(newWords(s, c), hint) || s.isCareful() {
+			t.Error("it is an ordinary start")
+		}
+		os.WriteFile(s.root+careful, nil, 0o644)
+		for _, page := range []string{"device", "careful"} {
+			s.way = []visit{{page: "home"}, {page: page}}
+			s.draw(c)
+			for _, p := range s.places {
+				if p.x < 0 || p.y < 0 || p.x+p.w > c.w || p.y+p.h > c.h {
+					t.Errorf("%s%s: a place is outside: %v", page, end, p.rect)
+				}
+			}
+			if dir := os.Getenv("PICTURES"); dir != "" {
+				f, _ := os.Create(dir + "/careful-" + page + end + ".png")
+				png.Encode(f, c.picture())
+				f.Close()
+			}
+		}
+		if s.press(t, c, "Stay like this"); s.at().page != "home" {
+			t.Error("it does not stay: ", s.at())
+		}
+		if _, err := os.Stat(s.root + please); err == nil {
+			t.Error("it starts again and nobody wanted that")
+		}
+		s.way = []visit{{page: "home"}, {page: "device"}}
+		if s.draw(c); !strings.Contains(newWords(s, c), hint) {
+			t.Error("nothing leads back to it")
+		}
+		if s.sleep(); s.at().page != "careful" {
+			t.Error("whoever wakes it does not learn why so much is missing")
+		}
+		s.resting = false
+		s.draw(c)
+		s.press(t, c, "Start everything")
+		if b, _ := os.ReadFile(s.root + please); string(b) != "again\n" || s.at().page != "off" || s.leaving.say == "" {
+			t.Errorf("%q %v", b, s.at())
+		}
 	}
 }
 
