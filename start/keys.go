@@ -54,9 +54,9 @@ func (s *Screen) pressKey(maker, key string) {
 
 // pressAgain is for the same computer. What it listens with has not changed.
 func (s *Screen) pressAgain(key string) {
-	running := s.keys.running
+	was := s.keys
 	s.pressKey(s.keys.maker, key)
-	s.keys.running = running
+	s.keys.running, s.keys.first = was.running, was.first // firstAt is long ago: that does not move any more
 }
 
 func (s *Screen) forgetKeys() {
@@ -88,7 +88,7 @@ func (s *Screen) mindKeys() {
 	}
 	switch {
 	case s.plug.Card == "" || s.plug.Alone || !s.plug.Power && !s.plug.Heard: // nobody there, or the next one
-		k.deaf, k.took, k.choose, k.running = false, "", false, false
+		k.deaf, k.took, k.choose, k.running, k.first = false, "", false, false, 0
 		s.forgetKeys()
 	case s.howFar.stage >= farMenu || s.computer != nil:
 		// What waits in the queue was meant for its menu and would now choose something in ours
@@ -111,7 +111,7 @@ func (s *Screen) mindKeys() {
 			k.dark = 0
 		}
 		if k.dark >= 2 { // switched off and on: it begins anew. A system that starts is quicker
-			k.deaf, k.took, k.running = false, "", false
+			k.deaf, k.took, k.running, k.first = false, "", false, 0
 		}
 		// With its reset button nobody sees it go. But it begins to talk to us anew. Only then can
 		// anybody say whether its BIOS hears us: what runs there now is something else
@@ -123,21 +123,21 @@ func (s *Screen) mindKeys() {
 		if s.follower != nil {
 			port = s.follower.port.Load()
 		}
-		if s.plug.Dark {
-			k.first = 0
+		if since := s.now.Sub(k.firstAt); s.plug.Dark || k.deaf {
+			// It was gone for a moment, as when another system takes over, or has had its time
 		} else if k.first == 0 {
 			k.first, k.firstAt = port, s.now
-		} else if since := s.now.Sub(k.firstAt); since >= 0 && since < 4*time.Second {
+		} else if since >= 0 && since < 4*time.Second {
 			k.first = port
 		}
-		if s.plug.Taken == 0 && s.plug.Waits >= 3 && !k.running {
+		if s.plug.Taken < 2 && s.plug.Waits >= 3 && !k.running {
 			k.deaf, k.own, k.took = true, k.key, ""
 		}
 		if k.deaf && s.plug.Taken >= 2 && port > 0 && port == k.first { // nothing else has started since it came on: this BIOS is only slow
 			k.deaf, k.own = false, ""
 		}
 		if s.plug.Taken >= 2 && !k.deaf && !k.running {
-			k.took = s.plug.Key
+			k.took, k.own = s.plug.Key, "" // it was not heard before, perhaps, but now it is
 		}
 	}
 }

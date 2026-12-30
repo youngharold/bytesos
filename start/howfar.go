@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -510,7 +509,7 @@ type follower struct {
 	anew atomic.Bool
 	is   atomic.Pointer[cable.Way] // the computer talks to us, and has started like this
 	out  atomic.Bool               // the cable leads nowhere
-	port atomic.Int64              // so often a computer has taken us, and one more. 0: nobody counts
+	port atomic.Int64              // so often a computer has taken us, and one or more. 0: nobody counts
 }
 
 const (
@@ -520,10 +519,7 @@ const (
 
 func follow(root string, each time.Duration) *follower {
 	f := &follower{end: make(chan struct{})}
-	if runtime.GOOS == "linux" {
-		f.port.Store(1)
-		go watchPort(root, f.end, func() { f.port.Add(1) })
-	}
+	go watchPort(root, f.end, func() { f.port.Add(1) })
 	go func() {
 		t, err := newTrail(filepath.Join(root, itsFiles), os.Getpagesize())
 		if err != nil {

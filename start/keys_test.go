@@ -135,12 +135,17 @@ func TestKeysHeard(t *testing.T) {
 		for _, one := range []struct {
 			port, later int64
 			slow        bool
-		}{{1, 0, true}, {1, 1, false}, {0, 0, false}} {
+		}{{1, 0, true}, {10, 0, true}, {20, 1, false}, {30, 0, true}, {0, 0, false}} {
 			s.follower.port.Store(one.port)
-			away()
-			heard("Esc 0 0 0")
-			heard("Esc 0 0 0")
-			there()
+			if one.port != 30 { // this one still gives power when it is off
+				away()
+				s.readCable(root)
+				there()
+			}
+			if one.port != 10 { // and this one is on again before anybody looks
+				heard("Esc 0 0 0")
+				heard("Esc 0 0 0")
+			}
 			s.keys.key = "Esc"
 			if one.port > 0 {
 				s.follower.port.Add(1)
@@ -162,6 +167,52 @@ func TestKeysHeard(t *testing.T) {
 			} else {
 				says("does not hear", "A menu shows")
 			}
+		}
+		// It did not hear us, was switched off and on, and now it does. Its own keyboard is not needed any more
+		s.follower.port.Store(40)
+		away()
+		s.readCable(root)
+		there()
+		s.keys.key = "Esc"
+		heard("Esc 1 0 0")
+		heard("Esc 1 0 4")
+		says("does not hear")
+		heard("Esc 0 0 0")
+		heard("Esc 0 0 0")
+		says("on its own keyboard at once")
+		s.follower.port.Add(1)
+		heard("Esc 1 1 0")
+		heard("Esc 5 4 0")
+		says("It takes my keys")
+		if s.keys.own != "" {
+			t.Errorf("somebody still has to press %s on its own keyboard", s.keys.own)
+		}
+		// Its old system takes over: gone for one look, or in the very second in which we call the BIOS deaf
+		for _, gone := range []bool{true, false} {
+			s.follower.port.Store(50)
+			away()
+			s.readCable(root)
+			there()
+			s.keys.key = "Esc"
+			heard("Esc 1 0 0")
+			s.now = s.now.Add(3 * time.Second)
+			heard("Esc 3 1 3") // one can be a mistake, see reads in the program that presses
+			says("does not hear")
+			s.follower.port.Add(1)
+			if gone {
+				heard("Esc 0 0 0")
+			}
+			s.now = s.now.Add(500 * time.Millisecond)
+			heard("Esc 1 0 0")
+			heard("Esc 5 4 0")
+			says("does not hear", "A menu shows")
+			// It is still that one when somebody lets us press again
+			s.press(t, c, "Esc again")
+			done("keys start Esc 30")
+			heard("Esc 1 0 0")
+			heard("Esc 1 0 4")
+			heard("Esc 5 4 0")
+			says("does not hear")
 		}
 		s.follower = nil
 		// Once more, and nothing of the last time is left
@@ -446,13 +497,17 @@ func TestKeysForReal(t *testing.T) {
 			taps <- l.Text()
 		}
 	}()
-	f, began, was := follow(root, time.Second), time.Now(), ""
+	f, began, was, port := follow(root, time.Second), time.Now(), "", int64(0)
 	s.follower = f
 	for {
 		if s.howFar = (howFar{}); f.far.Load() != nil {
 			s.howFar = *f.far.Load()
 		}
 		s.now = time.Now()
+		if n := f.port.Load(); n != port { // for the rehearsal, see second-shift/tools/virtual-pc.py
+			port = n
+			os.WriteFile(filepath.Join(root, "tmp/port-count"), []byte(fmt.Sprint(n)), 0o600)
+		}
 		s.readCable(root)
 		if now := newWords(s, c); now != was {
 			fmt.Printf("%.1f s: %s\n", time.Since(began).Seconds(), now)

@@ -12,7 +12,8 @@ import (
 )
 
 // watchPort says each time that a computer takes this device on the cable, also when it does so twice
-// before anybody looks again. The kernel tells those who wait for it.
+// before anybody looks again. The kernel tells those who wait for it. It also calls taken when it begins
+// to listen, because nobody knows what was before.
 func watchPort(root string, end <-chan struct{}, taken func()) {
 	for {
 		all, _ := filepath.Glob(filepath.Join(root, "sys/class/udc/*/state"))
@@ -38,7 +39,7 @@ func listen(f *os.File, end <-chan struct{}, taken func()) {
 		if err != nil && err != io.EOF {
 			return
 		}
-		if !first && strings.TrimSpace(string(b[:n])) == "configured" {
+		if first || strings.TrimSpace(string(b[:n])) == "configured" {
 			taken()
 		}
 		for came := false; !came; {
