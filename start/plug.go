@@ -495,9 +495,9 @@ func (s *Screen) plugPage(c *canvas) {
 				six = append(six, option{m[0], presses && s.keys.maker == m[0], func(s *Screen) { s.pressKey(m[0], m[1]) }})
 			}
 		}
-		n := 6
-		if c.w < c.h {
-			n = 3
+		n := pick(c.w < c.h, 3, 6)
+		if deaf { // fewer, with more to say
+			n = pick(c.w < c.h, 2, 4)
 		}
 		w := (wide - 24*(n-1)) / n
 		y -= 20

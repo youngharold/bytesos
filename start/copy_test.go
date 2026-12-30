@@ -225,9 +225,18 @@ func (s *Screen) comes(t *testing.T) {
 // newWords are all that the page says
 func newWords(s *Screen, c *canvas) string {
 	var all []string
-	c.heard = func(t string) { all = append(all, t) }
+	at := map[string]int{}
+	c.heard = func(t string, x, _ int) {
+		all = append(all, t)
+		at[t] = x
+	}
 	s.draw(c)
 	c.heard = nil
+	for _, p := range s.places { // what stands on a button must not touch its frame
+		if x, ok := at[p.say]; ok && p.say != "" && x >= p.rect.x-200 && x < p.rect.x+10 {
+			panic(fmt.Sprintf("%q is too wide for its button of %d", p.say, p.rect.w))
+		}
+	}
 	return strings.Join(all, " ")
 }
 

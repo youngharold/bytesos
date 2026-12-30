@@ -578,7 +578,8 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 				finding = true
 				go func(card string) {
 					c, err := findComputer(card)
-					if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+					// While no computer is there, the card has no address yet
+					if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) && !errors.Is(err, syscall.ENETUNREACH) && !errors.Is(err, syscall.EADDRNOTAVAIL) {
 						log.Print("cable: ", err)
 					}
 					found <- c

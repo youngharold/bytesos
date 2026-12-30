@@ -82,6 +82,7 @@ func calls(maker, model string) string {
 type copying struct {
 	who     string // the computer
 	label   string // what a person calls it
+	called  string // and in the list, where there may be another one like it
 	disks   []aDisk
 	asked   *aDisk    // on this one?
 	at      time.Time // since when the question is there
@@ -351,7 +352,8 @@ func (s *Screen) copyNow(d aDisk) {
 		joined, minded := "", ""
 		if err == nil {
 			later <- func(s *Screen) { // whatever comes now, it is one of ours
-				if err := s.remember(mine{Name: name, Label: k.label, Since: time.Now().Unix()}); err != nil {
+				s.copy.called = another(k.label, s.ours())
+				if err := s.remember(mine{Name: name, Label: s.copy.called, Since: time.Now().Unix()}); err != nil {
 					log.Print("computers: ", err)
 					s.copy.lost = true
 				}
@@ -481,6 +483,9 @@ func (s *Screen) copyPage(c *canvas) {
 			write(white, "Take me off the computer. After some seconds it starts by itself, from its own disk.")
 		} else {
 			write(white, "It starts again by itself now, from its own disk and without me. You can take me off.")
+		}
+		if k.called != "" && !k.lost && !strings.EqualFold(k.called, strings.TrimSpace(k.label)) {
+			write(white, "I have another one of this kind, so I call this one \""+k.called+"\".")
 		}
 		if k.joined == "joined" {
 			write(paint["ok"], "It is in my Wi-Fi, too.")

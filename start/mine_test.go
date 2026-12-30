@@ -584,3 +584,24 @@ func TestGiveHomeLost(t *testing.T) {
 		t.Error("a home that is none")
 	}
 }
+
+func TestAnother(t *testing.T) {
+	long := strings.Repeat("ä", 60)
+	var all []mine
+	for i, l := range [][2]string{{"Dell OptiPlex 755", "Dell OptiPlex 755"}, {" dell optiplex 755", "dell optiplex 755 2"}, {"Dell OptiPlex 755", "Dell OptiPlex 755 3"}, {"HP", "HP"}, {"", ""}, {"", ""}, {long, long}, {long, long[:72] + " 2"}, {long, long[:72] + " 3"}} {
+		got := another(l[0], all)
+		if got != l[1] {
+			t.Errorf("%q is called %q and not %q", l[0], got, l[1])
+		}
+		all = append(all, mine{Name: aName(byte(i + 1)), Label: got})
+	}
+	all = slices.Delete(all, 1, 2) // the third one keeps its number, and the next one takes the free place
+	if got := another("Dell OptiPlex 755", all); got != "Dell OptiPlex 755 2" {
+		t.Error("after one has gone:", got)
+	}
+	for i, l := range labelled(all) {
+		if strings.Contains(l, "(") && all[i].Label != "" {
+			t.Errorf("%q is still not one of them alone: %q", all[i].Label, l)
+		}
+	}
+}

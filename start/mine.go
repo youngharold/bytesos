@@ -183,6 +183,23 @@ func (s *Screen) remember(m mine) error {
 	return s.writeMine(all)
 }
 
+// another is what the next one is called. Many a house has two of the same model, and the second one
+// gets a number that it keeps
+func another(label string, all []mine) string {
+	has := func(l string) bool {
+		return slices.ContainsFunc(all, func(m mine) bool { return strings.EqualFold(strings.TrimSpace(m.Label), l) })
+	}
+	if label = strings.TrimSpace(label); label == "" || !has(label) {
+		return label
+	}
+	r := []rune(label)
+	for n := 2; ; n++ { // see labelled, which takes no more than 40 letters
+		if l := fmt.Sprintf("%s %d", strings.TrimSpace(string(r[:min(len(r), 36)])), n); !has(l) {
+			return l
+		}
+	}
+}
+
 func (s *Screen) forgetMine(name string) {
 	s.writeMine(slices.DeleteFunc(slices.Clone(s.ours()), func(m mine) bool { return m.Name == name }))
 	delete(s.fleet.seen, name)
