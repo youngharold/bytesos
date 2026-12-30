@@ -39,7 +39,8 @@ type face struct {
 	asked    atomic.Pointer[asked]     // a question for the stronger AI that was typed on the start screen
 	spent    atomic.Pointer[string]    // what the last answer has taken, in words
 
-	before *energy.Spent // for the look at the wishes before this question. Only the one question at a time has it
+	counts sync.Mutex    // these two
+	before *energy.Spent // for the look at the wishes before this question
 	wishes bool          // there was such a look
 
 	mu      sync.Mutex
@@ -620,7 +621,14 @@ func (f *face) orders(ctx context.Context, h *http.Client, deeds *keep.Queue) {
 					note("does the AI know the list of wishes already? %v", status == http.StatusOK)
 				}
 				done := sync.OnceFunc(func() { // once: after that it can be busy with the next question
-					f.spends(o.Do, meter.End())
+					end := make(chan *energy.Spent, 1)
+					go func() { end <- meter.End() }()
+					select {
+					case s := <-end:
+						f.spends(o.Do, s)
+					case <-time.After(3 * time.Second): // a battery that does not answer must not end the talk
+						f.spends(o.Do, nil)
+					}
 					busy.Store(false)
 				})
 				pour(ctx, h, fmt.Sprintf("/answer?status=%d", status), &ends{answer, done})
@@ -634,6 +642,8 @@ func (f *face) orders(ctx context.Context, h *http.Client, deeds *keep.Queue) {
 // spends keeps what the model has taken. Before most answers it has already looked whether the question
 // is a wish, and that is part of the same work
 func (f *face) spends(on string, s *energy.Spent) {
+	f.counts.Lock()
+	defer f.counts.Unlock()
 	if on != "ask" {
 		if f.before, f.wishes = nil, on == "wish"; f.wishes {
 			f.before = s

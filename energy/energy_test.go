@@ -119,6 +119,17 @@ func TestProcessor(t *testing.T) {
 	if s := end(m); s != nil {
 		t.Errorf("slept: %+v", *s)
 	}
+	// The same, and our seconds have not gone on meanwhile
+	for up, want := range map[string]bool{"100.5 1.0": true, "3700.0 1.0": false} {
+		root, _ = made(t, processor("0", nil))
+		os.MkdirAll(root+"/proc", 0o755)
+		os.WriteFile(root+"/proc/uptime", []byte("100.0 1.0\n"), 0o644)
+		m = Begin(root)
+		os.WriteFile(root+"/proc/uptime", []byte(up+"\n"), 0o644)
+		if s := end(m); (s != nil) != want {
+			t.Errorf("%s: %+v", up, s)
+		}
+	}
 	// Only root may read it, and here it cannot be read
 	root, _ = made(t, processor("0", map[string]string{"powercap/intel-rapl:0/energy_uj": "permission"}))
 	if s := Begin(root).End(); s != nil {
@@ -136,12 +147,19 @@ func TestBattery(t *testing.T) {
 	}
 	root, set := made(t, laptop)
 	m := Begin(root)
-	steps(m, 10, func(i int) {
-		if i == 0 {
-			set("power_supply/BAT0/power_now", "20000000")
+	steps(m, 10, func(i int) { set("power_supply/BAT0/power_now", fmt.Sprint(20000000+i%2)) })
+	near(t, end(m), 16+9*20, true)
+	// It says something new, but only after half a minute
+	set("power_supply/BAT0/power_now", "5000000")
+	m = Begin(root)
+	steps(m, 36, func(i int) {
+		if i >= 30 {
+			set("power_supply/BAT0/power_now", fmt.Sprint(25000000+i))
 		}
 	})
-	near(t, end(m), 16+9*20, true)
+	if s := end(m); s != nil {
+		t.Errorf("an old number was taken for one of now: %+v", *s)
+	}
 
 	// Some say the same for a minute. Then the processor is better, and without it nobody knows
 	root, set = made(t, laptop)
@@ -179,6 +197,22 @@ func TestBattery(t *testing.T) {
 	m = Begin(root)
 	steps(m, 4, func(i int) { set("power_supply/battery/current_now", "-1000000") })
 	near(t, end(m), 3+3*4, true)
+	for n := range map[string]string{"type": "", "current_now": "", "voltage_now": ""} { // the same battery under another name
+		b, _ := os.ReadFile(filepath.Join(root, "sys/class/power_supply/battery", n))
+		set("power_supply/bms/"+n, string(b[:len(b)-1]))
+	}
+	if w, no := (&Meter{sys: filepath.Join(root, "sys/class")}).gives(); w != 4 || no {
+		t.Error("counted twice:", w, no)
+	}
+	root, set = made(t, laptop)
+	for n, v := range map[string]string{"power_supply/AC/online": "2", "power_supply/BAT0/status": "Unknown", "power_supply/BAT1/status": "Charging"} {
+		was, _ := os.ReadFile(filepath.Join(root, "sys/class", n))
+		set(n, v)
+		if _, no := (&Meter{sys: filepath.Join(root, "sys/class")}).gives(); !no {
+			t.Errorf("%s: %s: it believes the battery", n, v)
+		}
+		set(n, string(was[:len(was)-1]))
+	}
 	for n, v := range map[string]string{"power_supply/charger/charge_behaviour": "[auto] inhibit-charge force-discharge", "power_supply/battery/current_now": "300000"} {
 		root, _ = made(t, phone)
 		f := filepath.Join(root, "sys/class", n)
@@ -219,12 +253,14 @@ func TestSay(t *testing.T) {
 		s    Spent
 		want string
 	}{
-		{Spent{Joules: 0.4}, ""},
-		{Spent{Joules: 1.2}, "The processor took about 1 joule for it, as much as a 10-watt lamp in 1 second."},
+		{Spent{Joules: 9}, ""},
+		{Spent{Joules: 10.2}, "The processor took about 10 joules for it, as much as a 10-watt lamp in 1 second."},
+		{Spent{Joules: 900}, "The processor took about 900 joules for it, as much as a 10-watt lamp in 1.5 minutes."},
+		{Spent{Joules: 54000}, "The processor took about 54000 joules for it, as much as a 10-watt lamp in 1.5 hours."},
 		{Spent{Joules: 213.7, Battery: true}, "This device took about 210 joules for it, as much as a 10-watt lamp in 21 seconds."},
-		{Spent{Joules: 4460}, "The processor took about 4500 joules for it, as much as a 10-watt lamp in 7 minutes."},
+		{Spent{Joules: 4460}, "The processor took about 4500 joules for it, as much as a 10-watt lamp in 7.4 minutes."},
 		{Spent{Joules: 99.7}, "The processor took about 100 joules for it, as much as a 10-watt lamp in 10 seconds."},
-		{Spent{Joules: 90000}, "The processor took about 90000 joules for it, as much as a 10-watt lamp in 3 hours."},
+		{Spent{Joules: 90000}, "The processor took about 90000 joules for it, as much as a 10-watt lamp in 2.5 hours."},
 	} {
 		if got := c.s.Say(); got != c.want {
 			t.Errorf("%q, not %q", got, c.want)

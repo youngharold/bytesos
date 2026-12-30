@@ -26,40 +26,37 @@ type Spent struct {
 
 // Say puts it into words, or says nothing when it is too little to be true
 func (s *Spent) Say() string {
-	if s == nil || !(s.Joules >= 1 && s.Joules < 1e8) {
+	if s == nil || !(s.Joules >= 10 && s.Joules < 1e8) {
 		return ""
 	}
 	who := "The processor"
 	if s.Battery {
 		who = "This device"
 	}
-	unit := "joules"
-	if round(s.Joules) == 1 {
-		unit = "joule"
-	}
-	return fmt.Sprintf("%s took about %d %s for it, as much as a 10-watt lamp in %s.", who, round(s.Joules), unit, span(s.Joules/10))
+	return fmt.Sprintf("%s took about %d joules for it, as much as a 10-watt lamp in %s.", who, round(s.Joules), span(s.Joules/10))
 }
 
 // round keeps two digits, because more would not be true
 func round(f float64) int {
-	if f < 1 {
-		return 1
-	}
 	d := math.Pow(10, math.Max(0, math.Floor(math.Log10(f))-1))
 	return int(math.Round(f/d) * d)
 }
 
 func span(seconds float64) string {
 	n, unit := seconds, "second"
-	if n >= 5400 {
+	if n >= 3600 {
 		n, unit = n/3600, "hour"
-	} else if n >= 90 {
+	} else if n >= 60 {
 		n, unit = n/60, "minute"
 	}
-	if round(n) == 1 {
-		return "1 " + unit
+	say := fmt.Sprint(math.Round(n*10) / 10)
+	if n >= 9.95 {
+		say = fmt.Sprint(round(n))
 	}
-	return fmt.Sprintf("%d %ss", round(n), unit)
+	if say == "1" {
+		return say + " " + unit
+	}
+	return say + " " + unit + "s"
 }
 
 // And adds the next piece of the same work. Both have to come from the same place
@@ -83,10 +80,13 @@ type Meter struct {
 	cpu   float64
 	noCPU bool
 
-	watts, all float64 // what the battery gives now, and what it has given
-	first      float64
-	moved      bool // it has said something new since the beginning. Some batteries do that only now and then
+	watts, all float64   // what the battery gives now, and what it has given
+	fresh      time.Time // when it has said something new
+	moved      bool
 	noBattery  bool
+
+	up      string  // where Linux says how long it is up, and that goes on in its sleep
+	upBegan float64 // and what it said at the beginning
 }
 
 type zone struct {
@@ -100,10 +100,10 @@ var Every = time.Second
 // Begin starts to count. root is "/", or the folder of a test
 func Begin(root string) *Meter {
 	m := &Meter{sys: filepath.Join(root, "sys/class"), stop: make(chan struct{}), began: time.Now()}
-	m.last = m.began
+	m.last, m.fresh, m.up = m.began, m.began, filepath.Join(root, "proc/uptime")
+	m.upBegan = m.isUp()
 	m.find()
 	m.watts, m.noBattery = m.gives()
-	m.first = m.watts
 	if m.noCPU && m.noBattery {
 		return m
 	}
@@ -133,6 +133,9 @@ func (m *Meter) End() *Spent {
 	defer m.mu.Unlock()
 	m.stop = nil
 	s := &Spent{Seconds: m.last.Sub(m.began).Seconds()}
+	if m.isUp()-m.upBegan > s.Seconds+3 {
+		return nil // it slept in between, and our seconds did not go on
+	}
 	switch {
 	case !m.noBattery && m.moved:
 		s.Joules, s.Battery = m.all, true
@@ -147,7 +150,14 @@ func (m *Meter) End() *Spent {
 const (
 	mostWatts = 1000 // of one processor or one battery. Whatever says more is wrong
 	mostGap   = 30 * time.Second
+	mostStale = 5 * time.Second // some batteries say the same number for a minute, whatever goes on
 )
+
+func (m *Meter) isUp() float64 {
+	first, _, _ := strings.Cut(text(m.up), " ")
+	n, _ := strconv.ParseFloat(first, 64)
+	return n
+}
 
 func (m *Meter) read(now time.Time) {
 	m.mu.Lock()
@@ -164,7 +174,11 @@ func (m *Meter) read(now time.Time) {
 		var w float64
 		w, m.noBattery = m.gives()
 		m.all += (m.watts + w) / 2 * gap.Seconds()
-		m.watts, m.moved = w, m.moved || w != m.first
+		if w != m.watts {
+			m.fresh, m.moved = now, true
+		}
+		m.watts = w
+		m.noBattery = m.noBattery || now.Sub(m.fresh) > mostStale
 	}
 	for i := range m.zones {
 		z := &m.zones[i]
@@ -210,7 +224,7 @@ func (m *Meter) find() {
 // gives is how many watts come out of the batteries now, when nothing else supplies the device
 func (m *Meter) gives() (watts float64, no bool) {
 	all, _ := filepath.Glob(filepath.Join(m.sys, "power_supply/*"))
-	from, cable, forced := false, false, false
+	from, cable, forced, seen := false, false, false, map[string]bool{}
 	for _, p := range all {
 		file := func(n string) string { return text(filepath.Join(p, n)) }
 		if file("scope") == "Device" { // of a mouse
@@ -218,17 +232,23 @@ func (m *Meter) gives() (watts float64, no bool) {
 		}
 		forced = forced || strings.Contains(file("charge_behaviour"), "[force-discharge]")
 		if file("type") != "Battery" {
-			cable = cable || file("online") == "1"
+			cable = cable || file("online") != "" && file("online") != "0"
 			continue
 		}
 		if file("present") == "0" {
 			continue
 		}
 		switch file("status") {
-		case "Charging":
-			return 0, true
 		case "Full", "Not charging":
 			continue // the other one gives it
+		case "Discharging", "":
+		default:
+			return 0, true
+		}
+		if is := file("voltage_now") + " " + file("current_now") + " " + file("power_now"); seen[is] {
+			continue // two names of the same one
+		} else {
+			seen[is] = true
 		}
 		w, ok := signed(filepath.Join(p, "power_now"))
 		w /= 1e6

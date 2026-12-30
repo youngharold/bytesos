@@ -34,7 +34,7 @@ func TestSpentByOwn(t *testing.T) {
 			return
 		}
 		for i := range 20 {
-			put("battery/current_now", fmt.Sprint(-2_000_000-i*1000)) // about 8 watts
+			put("battery/current_now", fmt.Sprint(-9_000_000-i*1000)) // about 36 watts
 			time.Sleep(20 * time.Millisecond)
 		}
 		fmt.Fprint(w, `{"choices":[{"message":{"content":"All is well."}}]}`)
@@ -48,7 +48,7 @@ func TestSpentByOwn(t *testing.T) {
 		return c.answer("Is everything all right?", nil, readOwn(root), nil, nil)
 	}
 	r := ask(&Config{Own: own})
-	if r.err != nil || !strings.HasPrefix(r.spent, "This device took about 3 joules for it") && !strings.HasPrefix(r.spent, "This device took about 4 joules for it") {
+	if r.err != nil || !strings.HasPrefix(r.spent, "This device took about 1") || !strings.Contains(r.spent, " joules for it") {
 		t.Errorf("%+v", r)
 	}
 	if r := ask(&Config{Agent: &Agent{Name: "home", URL: model.URL}}); r.err != nil || r.spent != "" {

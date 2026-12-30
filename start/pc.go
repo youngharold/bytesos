@@ -510,6 +510,7 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 		case q := <-s.question:
 			facts, look, tell := p.look.facts(), p.look, s.listens(1500*time.Millisecond)
 			p.offers, p.sure, warm = nil, false, true
+			p.look.Spent = "" // that was the answer before
 			go func() {
 				model.Lock()
 				defer model.Unlock()
