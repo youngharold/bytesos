@@ -161,6 +161,8 @@ func forDisk(image []byte) error {
 		return fmt.Errorf("the drive: %w", err)
 	}
 	v.tidy()
+	v.secondName() // most computers do not need it, so a drive without room for it is good as well
+	v.count()
 	return nil
 }
 
