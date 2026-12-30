@@ -338,7 +338,7 @@ func TestBrokenShelf(t *testing.T) {
 		t.Error("who writes it?")
 	}
 	p.draw(p.c)
-	if n := len(p.places); n != 2 { // back, and the program
+	if n := len(p.places); n != 3 { // back, a ready one, and the program
 		t.Error(n)
 	}
 }

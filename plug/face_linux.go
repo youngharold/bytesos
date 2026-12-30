@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"bytesos/programs/keep"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,20 +37,22 @@ type face struct {
 	opening  atomic.Pointer[string]    // the one that was just made
 	asked    atomic.Pointer[asked]     // a question for the stronger AI that was typed on the start screen
 
-	mu    sync.Mutex
-	page  string
-	look  screenful
-	start *http.Client  // the start screen, or nil while the page of text is shown
-	fail  func(error)   // ends it
-	news  chan struct{} // look has changed
-	live  bool          // it runs, whether it has the screen or not
-	line  *line         // a question of the first program
-	kept  bool          // for its questions, also between two of them
-	last  time.Time     // when a key was pressed
-	deaf  time.Time     // until then keys were meant for the start screen
-	taps  bool          // there is a touch screen
-	board board         // which keys are on it under a question
-	down  spot          // a finger lies on this one
+	mu      sync.Mutex
+	page    string
+	look    screenful
+	start   *http.Client  // the start screen, or nil while the page of text is shown
+	fail    func(error)   // ends it
+	news    chan struct{} // look has changed
+	live    bool          // it runs, whether it has the screen or not
+	line    *line         // a question of the first program
+	painted chan bool     // closed when there is a picture after all
+	kept    bool          // for its questions, also between two of them
+	last    time.Time     // when a key was pressed
+	deaf    time.Time     // until then keys were meant for the start screen
+	taps    bool          // there is a touch screen
+	board   board         // which keys are on it under a question
+	down    spot          // a finger lies on this one
+	other   time.Time     // when a question came or went
 
 	// What the console shows now
 	of     *line     // this question
@@ -79,7 +82,7 @@ type leaf struct {
 }
 
 func newFace(tty *os.File, keys *presses) *face {
-	f := &face{tty: tty, keys: keys, texts: make(chan leaf, 1), news: make(chan struct{}, 1), points: picture("/dev/fb0")}
+	f := &face{tty: tty, keys: keys, texts: make(chan leaf, 1), news: make(chan struct{}, 1), painted: make(chan bool), points: picture(cmp.Or(framebuffer(), "/dev/fb0"))}
 	prove := strings.Contains(" "+text("/proc/cmdline")+" ", " plug.prove ")
 	// One key can stop a console, and whoever writes there waits. So this program
 	// never does it itself, and only the newest page counts
@@ -127,6 +130,28 @@ func (f *face) show(l screenful, page string) {
 	select {
 	case f.news <- struct{}{}:
 	default:
+	}
+}
+
+// since says when a question came or went on the page of text
+func (f *face) since() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.other
+}
+
+// gotScreen is for a computer that had none when it started
+func (f *face) gotScreen() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.points = picture(framebuffer())
+	if f.start == nil {
+		f.write()
+	}
+	select {
+	case <-f.painted:
+	default:
+		close(f.painted)
 	}
 }
 
@@ -355,7 +380,8 @@ func (f *face) drawn(p leaf, all []spot, room [2]int) {
 	defer f.mu.Unlock()
 	// The second of two quick taps was not meant for what lies there now
 	if p.of != nil && !f.belongs(p.of) || (p.board == noBoard) != (f.shown == noBoard) {
-		f.calm = time.Now().Add(500 * time.Millisecond)
+		f.other = time.Now()
+		f.calm = f.other.Add(500 * time.Millisecond)
 	}
 	f.of, f.shown, f.spots, f.room, f.turn = p.of, p.board, all, room, turn
 }
@@ -365,9 +391,9 @@ const faceMB = 160
 // run keeps the start screen on the screen. When it fails three times in a short
 // time nobody tries again.
 func (f *face) run() {
-	if _, err := os.Stat("/dev/fb0"); err != nil {
+	if framebuffer() == "" {
 		note("no start screen: this screen shows only text")
-		return
+		<-f.painted
 	}
 	if mb := field("/proc/meminfo", "MemTotal:") >> 10; mb < 700 {
 		note("no start screen: %d MB of memory are too few", mb)

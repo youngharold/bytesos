@@ -29,7 +29,7 @@ class Computer:
         for v in ("OVMF_VARS_4M.fd", "OVMF_VARS_4M.ms.fd"): shutil.copy(f"/usr/share/OVMF/{v}", self.d)
     def on(self, plug):
         self.n += 1; self.card = f"{self.kind[:4]}{self.n}"; card(self.card); self.log = f"{self.d}/log{self.n}"
-        a = "qemu-system-x86_64 -accel tcg,thread=multi -smp 2 -display none -vga std -nic none -device qemu-xhci -device usb-kbd".split()
+        a = "qemu-system-x86_64 -accel tcg,thread=multi -smp 2 -display none -nic none -device qemu-xhci -device usb-kbd".split() + ["-vga", getattr(self, "vga", "std")]
         a += "-global ICH9-LPC.noreboot=off -action watchdog=reset".split()  # the clock in its chipset
         a += ["-D", f"{self.log}.trace"] + [x for e in ("pci_cfg_write", "e1000e_rx_set_rctl", "e1000e_core_ctrl_sw_reset", "e1000e_rx_written_to_guest") for x in ("-trace", f"enable={e}")]
         a += ["-m", str(self.memory)] + (["-cpu", self.cpu] if self.cpu else [])

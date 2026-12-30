@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -508,5 +509,25 @@ func TestOurFault(t *testing.T) {
 	r := p.Do(Deed{Name: "Counter", Do: "open"}, now)
 	if l, _ := p.Get("Counter"); !r.Ours || r.Error == "" || l.Fault != "" {
 		t.Errorf("%+v %q", r, l.Fault)
+	}
+}
+
+func TestReady(t *testing.T) {
+	p := New(&here{}, func([]Program) error { return nil }, t.Logf)
+	r := p.Do(Deed{Do: "ready", Name: "Timer"}, time.Now())
+	if r.Name != "Timer" || !r.New || r.Error != "" || r.By != "BytesOS" {
+		t.Fatalf("%+v", r)
+	}
+	if r = p.Do(Deed{Do: "ready", Name: "Timer"}, time.Now()); r.Name != "Timer" || len(p.Names()) != 1 { // it is there already
+		t.Fatalf("%+v, %q", r, p.Names())
+	}
+	if r = p.Do(Deed{Do: "ready", Name: "Another"}, time.Now()); r.Error == "" || !r.Refused || len(p.Names()) != 1 {
+		t.Fatalf("%+v, %q", r, p.Names())
+	}
+	for i := range Most {
+		p.Add(t.Context(), Program{Name: "Mine", Text: fmt.Sprint(i)}, "", time.Now())
+	}
+	if r = p.Do(Deed{Do: "ready", Name: "List"}, time.Now()); r.Error == "" || !r.Refused || len(p.Names()) != Most {
+		t.Fatalf("%+v, %d", r, len(p.Names()))
 	}
 }

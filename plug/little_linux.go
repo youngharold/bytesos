@@ -71,7 +71,7 @@ func (f *face) step(ctx context.Context, h *http.Client, d keep.Deed) {
 		r.Shown = programs.Shown{Error: "its page could not be shown"}
 		tell(r)
 	}
-	if d.Do == "open" {
+	if d.Do == "open" || d.Do == "ready" {
 		select {
 		case f.news <- struct{}{}:
 		default:

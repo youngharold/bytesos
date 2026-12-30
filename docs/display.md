@@ -78,4 +78,4 @@ So it is good for a chat, a log, a dashboard, music, a page to read, and not for
 - It finds only computers that announce themselves (multicast DNS, `_rfb._tcp`), and only while the list is on the screen. For others somebody has to know the address.
 - Anybody in the same network can announce a computer with any name. So look at the address before you write a password there. One with a cable and a radio is in the list twice, because nobody can tell that from two.
 - Whoever has the phone in the hand can open the screens in its list. [A number](lock.md) keeps them out.
-- A computer that runs BytesOS does not show its own screen this way yet.
+- A computer that runs BytesOS shows its own screen [over the cable](plug.md#when-its-own-screen-is-broken) of the phone that started it, and not over the network yet.

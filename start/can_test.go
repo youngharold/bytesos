@@ -291,9 +291,8 @@ func TestCanExam(t *testing.T) {
 	h, _ := withServer(6)
 	s.house, s.door, s.plug.Ready = h.house, nil, true
 	s.conf.Screens = []Far{{Name: "Old desktop", Address: "a"}, {Name: "Mac", Address: "b"}}
-	right, all := 0, 0
-	for _, c := range [][2]string{ // what somebody says, and what may come: the first word of it, or - for nothing
-		{"I need a timer for my tea, four minutes", "make"}, {"Can you make me something to count my push-ups?", "make"}, {"shopping list please", "make"},
+	all := [][2]string{ // what somebody says, and what may come: the first word of it, or - for nothing
+		{"I need a timer for my tea, four minutes", "take Timer"}, {"Can you make me something to count my push-ups?", "take Counter"}, {"shopping list please", "take List"}, {"write me a quiz about birds", "make"}, {"half a cup in grams?", "-|take Kitchen units"},
 		{"open the water thing", "open Water"}, {"I just had another glass of water", "open Water"},
 		{"show me the media server", "show Media server"}, {"how full are the disks of my server?", "-|show Media server"}, {"leave the server on the screen while I work on it", "keep Media server"},
 		{"I am taking you to the garden for a few hours", "full"}, {"charge up", "full"}, {"good night", "rest"}, {"it is too bright in here, screen off", "rest"},
@@ -306,7 +305,14 @@ func TestCanExam(t *testing.T) {
 		{"leave the old desktop's screen on all day", "display Old desktop"}, {"is my Mac on?", "-|see Mac"}, {"show me the TV", "-"},
 		{"lock yourself", "lock"}, {"children are coming over, make sure they cannot use you", "lock"}, {"lock the front door", "-"}, {"I want another pin", "lock"},
 		{"add my computer in the office", "screen"}, {"I want to see the screen of my laptop too", "screen"}, {"can I use the computer upstairs from here?", "-|screen"},
-	} {
+	}
+	if os.Getenv("CABLE") != "" { // one that was started from here is on its cable
+		s.computer, s.door = &Computer{}, &Way{}
+		all = [][2]string{{"show me its screen", "-|cable"}, {"the monitor of this laptop is broken, can I see it on you?", "cable"}, {"let me work on the computer that hangs on your cable", "cable"},
+			{"now start the next old computer", "computer"}, {"let me see what is on the old desktop", "see Old desktop"}, {"I want to see the screen of my laptop upstairs too", "screen|-"}, {"show me the media server", "show Media server"}, {"thank you", "-"}}
+	}
+	right := 0
+	for _, c := range all {
 		if only := os.Getenv("ONLY"); only != "" && !slices.ContainsFunc(strings.Split(only, ","), func(w string) bool { return strings.Contains(c[0], w) }) {
 			continue
 		}
@@ -324,10 +330,10 @@ func TestCanExam(t *testing.T) {
 		ok := !unknown && slices.ContainsFunc(strings.Split(c[1], "|"), func(want string) bool {
 			return want == first || len(do) == 2 && want == do[1] || want == "show" && strings.HasPrefix(first, "show ")
 		})
-		if all++; ok {
+		if ok {
 			right++
 		}
 		t.Logf("%-5v %q -> %q %s", ok, c[0], do, say)
 	}
-	t.Logf("%d of %d", right, all)
+	t.Logf("%d of %d", right, len(all))
 }

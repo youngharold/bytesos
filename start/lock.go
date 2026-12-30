@@ -210,7 +210,7 @@ func (s *Screen) shut() bool {
 	if !s.locked || s.resting || s.at().page == "off" {
 		return false
 	}
-	return !(s.keptView() && s.at().page == "view" && s.window.seen()) || s.now.Sub(s.touched) < knocks
+	return !(s.atKept() && s.window.seen()) || s.now.Sub(s.touched) < knocks
 }
 
 func (s *Screen) lockPage(c *canvas) {

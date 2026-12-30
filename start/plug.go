@@ -332,7 +332,7 @@ func (s *Screen) plugPage(c *canvas) {
 		y = s.head(c, "It runs BytesOS", say, k) + 100
 		for _, r := range s.computer.Rows {
 			t := c.lines("body", r[1], wide-430, 2)
-			if y+72*len(t) > c.h-pick(c.w < c.h, 550, 370) {
+			if y+72*len(t) > c.h-pick(c.w < c.h, 920, 370) {
 				break
 			}
 			c.text("body", margin, y, grey, c.cut("body", r[0], 400))
@@ -353,7 +353,14 @@ func (s *Screen) plugPage(c *canvas) {
 		if s.door.tired() {
 			note = "Too many tries for a code. Stop being the plug and begin again."
 		}
-		c.text("small", margin, c.h-pick(c.w < c.h, 520, 340), grey, c.cut("small", note, wide))
+		c.text("small", margin, c.h-pick(c.w < c.h, 890, 340), grey, c.cut("small", note, wide))
+		if who != "" {
+			r := rect{margin + 1848, c.h - 270, c.w - 2*margin - 1848, 150}
+			if c.w < c.h {
+				r = rect{margin, c.h - 820, min(wide, 900), 150}
+			}
+			s.choice(c, r, "Its screen", false, func(s *Screen) { s.open(visit{page: "view", check: theCable}) })
+		}
 		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
 		switch {
 		case s.door.asks() != nil:

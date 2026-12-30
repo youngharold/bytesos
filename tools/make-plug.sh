@@ -23,6 +23,7 @@ want = re.compile(r"""^kernel/(
   drivers/hid/i2c-hid/i2c-hid(-acpi)?\. |
   drivers/input/(evdev|rmi4/rmi_smbus|keyboard/applespi|mouse/(psmouse|elan_i2c|bcm5974|appletouch)|touchscreen/(elants_i2c|goodix_ts|atmel_mxt_ts|usbtouchscreen))\. |
   drivers/(mfd/intel-lpss(-pci|-acpi)?|dma/idma64|pinctrl/intel/[a-z-]+|i2c/busses/i2c-(designware-pci|piix4|amd-mp2-(pci|plat))|spi/spi-pxa2xx-(platform|pci))\. |
+  drivers/video/fbdev/vfb\. |
   drivers/(watchdog/(iTCO_wdt|sp5100_tco|wdat_wdt)|mfd/lpc_ich|i2c/busses/i2c-i801)\. |
   drivers/(hwmon/(coretemp|k10temp|drivetemp)|mmc/core/|mmc/host/sdhci(-pci|-acpi)?\.|mmc/host/cqhci) |
   drivers/usb/storage/(usb-storage|uas)\. |

@@ -297,6 +297,9 @@ func (s *Screen) programsRow(c *canvas, r rect) {
 	c.text("title", r.x+40, mid-16, white, "Programs")
 	all := s.programNames()
 	say, small := "", "Say what you need, and an AI writes it"
+	if s.pc == nil && !s.conf.writes() {
+		small = "A timer, a list, a calculator, a game"
+	}
 	switch {
 	case s.making.busy():
 		say = "writing…"

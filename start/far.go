@@ -98,7 +98,7 @@ func (s *Screen) writeScreens() {
 // freeName is this name, or with a number when another one is called so
 func (c *Config) freeName(name string) string {
 	free := name
-	for n := 2; slices.ContainsFunc(c.Screens, func(f Far) bool { return strings.EqualFold(f.Name, free) }); n++ {
+	for n := 2; strings.EqualFold(free, theCable) || slices.ContainsFunc(c.Screens, func(f Far) bool { return strings.EqualFold(f.Name, free) }); n++ {
 		free = fmt.Sprint(name, " ", n)
 	}
 	return free

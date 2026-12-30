@@ -20,7 +20,7 @@ func quarters() int {
 // tall says whether this screen is higher than it is wide. Only such a one can be built in
 // on its side.
 func tall() bool {
-	p := picture("/dev/fb0")
+	p := picture(framebuffer())
 	_, err := os.Stat(fbcon + "rotate_all")
 	return p[1] > p[0] && err == nil
 }

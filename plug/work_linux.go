@@ -277,7 +277,7 @@ func room(in inside) error {
 		}
 	}
 	if in.Screen {
-		for name, from := range map[string]string{"fb0": "/dev/fb0", "mice": "/dev/input/mice"} {
+		for name, from := range map[string]string{"fb0": framebuffer(), "mice": "/dev/input/mice"} {
 			if _, err := os.Stat(from); err != nil {
 				continue
 			}

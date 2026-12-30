@@ -9,6 +9,7 @@ import (
 	"image"
 	"io/fs"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,6 +30,9 @@ type Far struct {
 	Password string `json:"password"`
 	Size     string `json:"size,omitempty"` // like 1280x720, for a screen that is only made for this one
 	own      bool   // it was typed on this device, see far.go
+
+	dial func(context.Context) (net.Conn, error) // the one on the cable, see cable.go
+	who  string                                  // and which one that is
 }
 
 func (f *Far) size() (w, h int) {
@@ -198,7 +202,7 @@ func (g *window) look(ctx context.Context, seal string) {
 	}
 	for pause := 2 * time.Second; ctx.Err() == nil; pause = min(2*pause, time.Minute) {
 		from := time.Now()
-		v, err := view.Open(ctx, view.To{Address: g.far.Address, User: g.far.User, Password: g.far.Password, Seal: seal})
+		v, err := view.Open(ctx, view.To{Address: g.far.Address, User: g.far.User, Password: g.far.Password, Seal: seal, Dial: g.far.dial})
 		if err == nil {
 			seal = v.Seal // from now on it has to stay the same
 			err = g.follow(ctx, v, tell, wait)
@@ -270,7 +274,7 @@ func (g *window) follow(ctx context.Context, v *view.View, tell func(glimpse) bo
 		}
 		select {
 		case d := <-g.next:
-			v.Ahead(d == 0)
+			v.Ahead(d == 0 && g.far.dial == nil) // over the cable it has to know what is drawn, see view.Here
 			wait(d)
 		case <-ctx.Done():
 			return ctx.Err()
@@ -379,6 +383,12 @@ func (g *window) hurry() {
 // keptView is the screen that stays here, as if this were its display
 func (s *Screen) keptView() bool { return s.keep.page == "view" && s.conf.far(s.keep.check) != nil }
 
+// atKept says whether the screen that stays on is in front, and not another one
+func (s *Screen) atKept() bool {
+	v := s.at()
+	return s.keptView() && v.page == "view" && v.check == s.keep.check
+}
+
 // tendWindow begins and ends the connection. There is one only while its picture is on the
 // screen, or while this is a display that rests.
 func (s *Screen) tendWindow() {
@@ -389,11 +399,14 @@ func (s *Screen) tendWindow() {
 	if v := s.at(); v.page == "view" && (!s.resting || s.keptView() && !s.dark) {
 		name = v.check
 	}
-	if g := s.window; g != nil && g.far.Name != name {
+	f := s.farOf(name)
+	if g := s.window; g != nil && (g.far.Name != name || g.far.dial != nil && (f == nil || f.who != g.far.who)) {
 		g.end()
 		s.window = nil
 	}
-	if f := s.conf.far(name); f != nil && s.window == nil {
+	if f != nil && s.window == nil && f.dial != nil { // it is new each time, so there is no certificate to remember
+		s.window = newWindow(f, "")
+	} else if f != nil && s.window == nil {
 		if known, err := s.readSeals(); err != nil {
 			log.Print("the certificates of the screens: ", err)
 			s.window = &window{far: f, end: func() {}, over: true, torn: true, say: "my list of the certificates is damaged"}
@@ -413,11 +426,11 @@ func (s *Screen) tendWindow() {
 func (s *Screen) glimpsed(e glimpse, now, touched time.Time) (all, alive bool) {
 	g := s.window
 	first := e.err != nil || e.v != g.v
-	alive = g.take(e, now, s.resting) && (s.keptView() || now.Sub(touched) < filmFor)
-	if first && e.v != nil && e.v.Seal != "" {
+	alive = g.take(e, now, s.resting) && (s.atKept() || now.Sub(touched) < filmFor)
+	if first && e.v != nil && e.v.Seal != "" && g.far.dial == nil {
 		s.sealed(g.far.Address, e.v.Seal)
 	}
-	if first && g.stays && s.keptView() { // nobody may be here to touch it
+	if first && g.stays && s.atKept() { // nobody may be here to touch it
 		g.stays, g.bar = false, now.Add(barFor)
 	}
 	if alive && s.resting && !s.dark {
@@ -527,7 +540,9 @@ func (s *Screen) viewPage(c *canvas, v *visit) {
 		say, k := "Looking for its screen…", grey
 		switch {
 		case g == nil:
-			say = "This screen is not in my list any more."
+			if say = "This screen is not in my list any more."; v.check == theCable {
+				say = "The computer has gone from the cable. Its screen comes back with it."
+			}
 		case g.say != "":
 			say, k = upper(g.say)+".", paint["slow"]
 		}
@@ -628,7 +643,11 @@ func (s *Screen) viewBar(c *canvas, v *visit, kept bool) {
 		keep = button{"It stays on", true, func(s *Screen) { stay(s); s.leaveOn(visit{}) }}
 	}
 	x := c.w - 20
-	for _, b := range []button{keep, larger, {"Keys", g.keys, func(s *Screen) { stay(s); g.keys = !g.keys }}} {
+	all := []button{keep, larger, {"Keys", g.keys, func(s *Screen) { stay(s); g.keys = !g.keys }}}
+	if g.far.dial != nil { // it stays on the cable only for a while
+		all = all[1:]
+	}
+	for _, b := range all {
 		w := c.width("body", b.say) + 80
 		x -= w
 		r := rect{x, 0, w, barHigh}

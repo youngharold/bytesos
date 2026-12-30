@@ -14,7 +14,7 @@ func TestReal(t *testing.T) {
 	if os.Getenv("VNC") == "" {
 		t.Skip("no server to look at")
 	}
-	v, err := Open(t.Context(), To{os.Getenv("VNC"), os.Getenv("WHO"), os.Getenv("WORD"), os.Getenv("SEAL")})
+	v, err := Open(t.Context(), To{Address: os.Getenv("VNC"), User: os.Getenv("WHO"), Password: os.Getenv("WORD"), Seal: os.Getenv("SEAL")})
 	if err != nil {
 		t.Fatal(err)
 	}

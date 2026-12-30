@@ -71,9 +71,12 @@ type To struct {
 	User     string // only for one that wants a name as well, like a Mac
 	Password string
 	Seal     string // the one that it had the last time. Then no other will do, see Other
+
+	// Dial is another way there than the network. Who answers is clear then, and nobody listens
+	Dial func(ctx context.Context) (net.Conn, error)
 }
 
-var dialer = net.Dialer{Timeout: 8 * time.Second, Control: impatient, KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 20 * time.Second, Interval: 5 * time.Second, Count: 4}}
+var dialer = net.Dialer{Timeout: 8 * time.Second, Control: Impatient, KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 20 * time.Second, Interval: 5 * time.Second, Count: 4}}
 
 // Open connects and signs in
 func Open(ctx context.Context, to To) (*View, error) {
@@ -85,12 +88,10 @@ func Open(ctx context.Context, to To) (*View, error) {
 }
 
 func open(ctx context.Context, to To, v *View) (*View, error) {
-	address := to.Address
-	if _, _, err := net.SplitHostPort(address); err != nil {
-		address = net.JoinHostPort(strings.Trim(address, "[]"), Port)
+	if to.Dial == nil {
+		to.Dial = func(ctx context.Context) (net.Conn, error) { return dial(ctx, to.Address) }
 	}
-	d := dialer
-	c, err := d.DialContext(ctx, "tcp", address)
+	c, err := to.Dial(ctx)
 	if err != nil {
 		return nil, Plain(err)
 	}
@@ -101,6 +102,13 @@ func open(ctx context.Context, to To, v *View) (*View, error) {
 		return nil, Plain(err)
 	}
 	return v, nil
+}
+
+func dial(ctx context.Context, address string) (net.Conn, error) {
+	if _, _, err := net.SplitHostPort(address); err != nil {
+		address = net.JoinHostPort(strings.Trim(address, "[]"), Port)
+	}
+	return dialer.DialContext(ctx, "tcp", address)
 }
 
 func (v *View) begin(c net.Conn, to To) error {

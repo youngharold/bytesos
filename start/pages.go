@@ -120,10 +120,11 @@ type Screen struct {
 	outgoing chan string // the text of it, after the yes
 	far      bool        // the answer comes from there
 
-	little little  // the program on the screen
-	shelf  *shelf  // where they are, on a device that is no computer
-	making *making // the one that an AI writes right now
-	giving giving  // the one that goes to the computer on the cable
+	little  little  // the program on the screen
+	refused string  // why a ready one was not taken
+	shelf   *shelf  // where they are, on a device that is no computer
+	making  *making // the one that an AI writes right now
+	giving  giving  // the one that goes to the computer on the cable
 
 	pc *pc // on an ordinary computer, see pc.go
 }
@@ -224,6 +225,8 @@ func (s *Screen) draw(c *canvas) {
 		s.sendPage(c)
 	case "programs":
 		s.programList(c)
+	case "ready":
+		s.readyList(c)
 	case "program":
 		s.program(c)
 	case "about":

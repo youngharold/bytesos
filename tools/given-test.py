@@ -31,7 +31,7 @@ for name, text, why in [("word", good.replace("title(", "headline("), "headline"
     x = c.reach("program", file(name, text), wait=300); want(x[0] == 1 and "422" in x[2] and why in x[2], f"it does not take this one: {name}", x)
 want(c.reach("hello")[1] == "BytesOS", "after all that the computer is well")
 for f in ("report", "log"): want("Counter" not in c.reach(f)[1], f"the {f} does not say what somebody has here")
-time.sleep(2); e.shot("given"); e.keys("p"); time.sleep(2); e.shot("programs"); e.tell("sendkey down", "sendkey down", pause=0.5); time.sleep(1); e.keys("\n"); shows(0.1, "counter", "somebody opens it, and it is new")
+time.sleep(2); e.shot("given"); e.keys("p"); time.sleep(2); e.shot("programs"); e.tell("sendkey down", "sendkey down", "sendkey down", pause=0.5); time.sleep(1); e.keys("\n"); shows(0.1, "counter", "somebody opens it, and it is new")
 for k in "mmm": e.keys(k); time.sleep(1.5)
 shows(0.4, "used", "it works"); e.keys("\x1b"); time.sleep(1); e.keys("\x1b"); time.sleep(1)
 
@@ -42,7 +42,7 @@ end = time.time() + 60
 while time.time() < end and c.home("-on", me, "hello")[0]: time.sleep(1)
 x = c.home("-on", me, "program", file("third", "# From home\n" + good), wait=300); want(x[0] == 0 and '"From home"' in x[1], "home sends one through the house", x); time.sleep(5); c.off()
 want(all(t in open(f"{c.d}/sata", "rb").read() for t in (b"# Counter", b"# From home")), "all of them lie on the disk")
-c.on(False); c.report(); back("own-2"); time.sleep(5); e.keys("p"); time.sleep(2); e.shot("list"); e.tell("sendkey down", "sendkey down", pause=0.5); time.sleep(1); e.keys("\n"); shows(0.4, "kept", "after a power cut the first one is as somebody has left it")
+c.on(False); c.report(); back("own-2"); time.sleep(5); e.keys("p"); time.sleep(2); e.shot("list"); e.tell("sendkey down", "sendkey down", "sendkey down", pause=0.5); time.sleep(1); e.keys("\n"); shows(0.4, "kept", "after a power cut the first one is as somebody has left it")
 want(all(d.get("locked") for d in c.report()["disks"]), "all disks are locked", c.report()["disks"])
 logs = subprocess.run(["grep", "-ahoE", "BUG:|Oops|segfault|WARNING:.*|panic: .*", *[f"{c.d}/log{i}" for i in range(1, c.n + 1)]], capture_output=True, text=True).stdout; want(not logs, "the kernel has no complaint", logs); c.off()
 want(sums(f"{c.d}/nvme") == c.other, "its other disk is as it was")

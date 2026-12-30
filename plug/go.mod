@@ -9,6 +9,7 @@ require (
 	bytesos/internet v0.0.0
 	bytesos/outside v0.0.0
 	bytesos/programs v0.0.0
+	bytesos/view v0.0.0
 	bytesos/wifi v0.0.0
 	bytesos/windows v0.0.0
 )
@@ -22,6 +23,7 @@ replace (
 	bytesos/internet => ../internet
 	bytesos/outside => ../outside
 	bytesos/programs => ../programs
+	bytesos/view => ../view
 	bytesos/wifi => ../wifi
 	bytesos/windows => ../windows
 	go.starlark.net => ../programs/starlark-go

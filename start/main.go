@@ -282,11 +282,11 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		if s.plug.Card != "" || s.helper.Card != "" { // somebody is walking to a computer and back
 			rest = max(rest, 10*time.Minute)
 		}
-		if s.keptView() && s.at().page == "view" { // a display goes dark when nothing happens there
+		if s.atKept() { // a display goes dark when nothing happens there
 			rest = max(rest, displayFor)
 		}
-		alone := s.lock != nil && !s.locked && !s.resting && s.keptView() && s.at().page == "view" // it may never rest
-		usual := time.Minute                                                                       // between two rounds of the regular work
+		alone := s.lock != nil && !s.locked && !s.resting && s.atKept() // it may never rest
+		usual := time.Minute                                            // between two rounds of the regular work
 		if !s.resting {
 			usual = often
 		}
@@ -415,19 +415,23 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 			if alive {
 				last = now
 			}
-			if e.err == nil { // after an error nobody waits for that
-				s.window.shown(s.resting)
+			g := s.window
+			after := g.far.dial != nil  // the one on the cable has to know what is really drawn, see view.Here
+			if e.err == nil && !after { // the next one can come while this one is drawn. After an error nobody waits for that
+				g.shown(s.resting)
 			}
-			if s.resting || s.shut() && !was { // the next one can come while this one is drawn
-				continue
-			}
-			if all || was {
+			switch {
+			case s.resting || s.shut() && !was:
+			case all || was:
 				show()
-				continue
+			default:
+				g.paint(c, e.where)
+				if err := p.send(c, c.straight()); err != nil {
+					log.Fatal("screen: ", err)
+				}
 			}
-			s.window.paint(c, e.where)
-			if err := p.send(c, c.straight()); err != nil {
-				log.Fatal("screen: ", err)
+			if e.err == nil && after {
+				g.shown(s.resting)
 			}
 		case <-s.window.hold():
 			s.window.isHeld()

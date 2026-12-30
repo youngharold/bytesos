@@ -56,7 +56,7 @@ reach wake "Kitchen laptop"
 
 Before it goes off, its network card is told to listen for its own number. If it has none that can do that, it stays on and says so, because then only its button could start it again. Home calls this number on every network it is on, and waits until the computer answers. That needs a cable, a card that can do it, and the setting above. `tools/wake-test.sh` tries it with a virtual computer whose network card is a pretended one while it is off. Whether a real card gets power then, only a real computer can show.
 
-The phone presses keys only after a tap on its own screen, only while the computer starts, and shows each key it presses.
+While the computer starts, the phone presses keys only after a tap on its own screen, and shows each key it presses. Later it does so only while it [shows that computer's screen](#when-its-own-screen-is-broken), and only those that somebody taps.
 
 ### When a BIOS does not see the drive
 **The size.** Many BIOSes from the years around 2005 to 2012 take every USB drive with less than 530 MB for a floppy disk. It stands in the manuals of ASUS, Tyan and Acer boards, under "Emulation Type". Our system has 50 MB. So the phone makes the drive look like 1 GB. The rest is empty and takes no room on the phone. Its one partition ends with a full cylinder, because old BIOSes work out the shape of a drive from that.
@@ -103,6 +103,17 @@ out/reach log                        # the messages of its kernel
 out/reach system KERNEL SYSTEM       # start another BytesOS there
 out/reach install sda out/plug.img   # put BytesOS on that disk, after a yes on the phone
 ```
+
+### When its own screen is broken
+Many old laptops are thrown away because of their screen, and an old desktop often has none any more. The phone can be the screen: on its page about the computer, press **Its screen**. (It is there when the phone knows a home, `door` in its settings, because the two then know each other by their keys.) It shows what the computer shows, and a finger, or **Keys**, does there what the mouse and the keyboard would do. So everything that works [at its own screen](#at-its-own-screen-without-a-second-computer) works on the phone: look, check Windows, save files, install BytesOS.
+
+- **A computer without any graphics chip works too,** and one whose old way of drawing is too simple for the start screen. BytesOS then makes a screen in its memory, 1280 x 800 points, as soon as the phone asks for it. From then on even the letters go there, and a real screen on it stands still.
+- **Only over the cable,** and only for the phone that the computer met first. Home has no way to it, and no other network has one. A person with the phone in the hand could press every key before, because the phone is the keyboard. Now they see what they do.
+- **The code:** with a broken screen nobody can compare the six digits. What the phone shows of the computer is no second opinion, because it comes over the same cable.
+- **What it cannot show:** the BIOS and its start menu, because BytesOS has to run first. So on a computer whose screen is dark, the hard part is the start: somebody has to choose the phone in a menu that nobody can see. Another screen on its socket helps for this one minute. Without one, take its disk out: many computers then start from USB by themselves.
+- **What is sent** is only what changed, packed. When nothing moves the computer looks five times a second, and nothing goes over the cable.
+
+It works with virtual computers: started the old way, the new way and with Secure Boot on, and two without a graphics chip. The picture on the pretended phone was the same as on the screen, to the last point: `tools/show-test.sh old|secure|none|oldnone`. A real phone has been the screen of a pretended computer over a real cable, and the taps on it arrived at the right points. No real old computer has been shown this way yet.
 
 ### Over the network cable
 Without the phone, and without a stick. Almost every computer with a socket for a network cable can take its system from there. BytesOS needs one with a 64-bit processor, which most have since about 2007. Home gives it to them, and the router needs no change:
@@ -237,10 +248,10 @@ out/reach save pictures-of-dad       # into a new folder. Somebody at that compu
 `tools/windows-test.sh` compares the reader with two others that we have not written: the driver of the kernel and the one of GRUB. `tools/setup-test.sh old windows` checks a pretended Windows with troubles on a virtual computer, `tools/setup-test.sh old files` copies its files to a home, and `tools/setup-test.sh old usb` puts them onto a USB drive. `tools/setup-test.sh dying usb` does the same with a disk that has dead places, the very first sector among them. **No real Windows has been read yet.**
 
 ## While Windows is running
-**State, December 28, 2026: planned.** Often the computer starts, and only something in it is wrong. Then nobody wants to restart it. You visit your family, plug the phone in, and tell the phone what is wrong.
+**State, December 29, 2026: built, and tried only with a pretended Windows.** What it can do today, and what has never run, stands in [the helper](helper.md). Often the computer starts, and only something in it is wrong. Then nobody wants to restart it. You visit your family, plug the phone in, and tell the phone what is wrong.
 
 1. **You plug it in.** To the running system the phone is a drive with one small program on it, the helper, and a network card that leads to the phone and nowhere else.
-2. **Somebody at the computer says yes twice:** they start the helper, and Windows asks whether it may change things. Both screens show the same four digits, so that the right two have found each other. The phone never gets past a locked screen and never guesses a password.
+2. **Somebody at the computer says yes twice:** they start the helper, and Windows asks whether it may change things. Both screens show the same six digits, so that the right two have found each other. The phone never gets past a locked screen and never guesses a password.
 3. **You say what is wrong,** in your own words, on the phone.
 4. **It looks first.** Reading needs no further question: free space, health of the disks, what starts with Windows, the last errors, updates that failed, drivers, what the virus scanner found.
 5. **It says what it found and how to fix it,** in two or three sentences, with what could go wrong. You say yes on the phone. For a list of small harmless things one yes is enough.
@@ -462,6 +473,7 @@ Each one is finished when it has run and its result is written down.
 | 2c | BIOS settings: read all, copy, change one, change it back | the first Dell, HP or Lenovo we get | two settings work with pretended ones, see [above](#an-agent-that-knows-the-bios) |
 | 2d | The same by looking at the screen | the virtual computer first, its BIOS has a menu too | planned |
 | 3 | Code, yes, and the way from home through the phone | strangers, a second phone, another computer and somebody in between are refused; another BytesOS starts in the memory and has the same key | works with virtual computers, also with Secure Boot on |
+| 3b | [The phone is the screen](#when-its-own-screen-is-broken) of a computer whose own is broken | the picture on the phone is the same to the last point, keys and a finger there do something | works with virtual computers and a pretended phone, also without a graphics chip, and with a real phone and a pretended computer |
 | 4 | The first real old computer | its disk has the same checksum before and after | planned |
 | 4b | Find a fault that we made on purpose, explain it, repair it, take the repair back | the virtual computer, with ten different faults | planned |
 | 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job | works: 400 power cuts on a pretended disk, and three virtual computers whose power went in the middle of the work. The plug finished it, and they started from their own disk, also with Secure Boot on. Their other disk was as before |

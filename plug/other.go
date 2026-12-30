@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -11,6 +12,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
+
+	"bytesos/view"
 )
 
 // On anything but the computer it was made for, plug can only pretend to be
@@ -82,9 +86,54 @@ func pretend(card, file string) error {
 	}
 	d.news = func() { fmt.Println("the code is", d.code()) }
 	log := func() []byte { return []byte("pretended\n") }
+	screen := &mirror{d: d, show: pretendedScreen()}
 	return serve(card, report, all, func() { fmt.Println("the phone has read the report") }, func(own *net.IPAddr, end <-chan bool) {
-		fmt.Println("the door is closed:", d.serve(own, d.handler(report, log, all), end))
+		fmt.Println("the door is closed:", d.serve(own, screen.on(context.Background(), d.handler(report, log, all)), end))
 	})
 }
 
 func health(string) (wear, bool) { return wear{}, false }
+
+// pretendedScreen has a picture that knows where somebody has touched it. A finger leaves a
+// square, and a key a line below, as high as its number.
+func pretendedScreen() func(ctx context.Context, c net.Conn, r io.Reader) error {
+	const w, h = 1280, 800
+	var mu sync.Mutex
+	pix, keys := make([]uint32, w*h), 0
+	fill := func(x0, y0, x1, y1 int, colour uint32) {
+		mu.Lock()
+		defer mu.Unlock()
+		for y := max(y0, 0); y < min(y1, h); y++ {
+			for x := max(x0, 0); x < min(x1, w); x++ {
+				pix[y*w+x] = colour
+			}
+		}
+	}
+	for y := range h {
+		for x := range w {
+			if pix[y*w+x] = uint32(x*255/w)<<16 | uint32(y*255/h)<<8 | 0x40; x%160 == 0 || y%160 == 0 {
+				pix[y*w+x] = 0xffffff
+			}
+		}
+	}
+	return func(ctx context.Context, c net.Conn, r io.Reader) error {
+		fmt.Println("the phone shows the screen")
+		hand := &hands{w: w, h: h, typed: func(b []byte) {
+			fmt.Printf("typed %q\n", b)
+			fill(20+keys*12, h-20-int(b[0]), 28+keys*12, h-20, 0xffff00)
+			keys = (keys + 1) % 100
+		}, touch: func(t touch) {
+			x, y := t.X*w>>16, t.Y*h>>16
+			fmt.Println("finger", t.Kind, x, y)
+			fill(x-20, y-20, x+20, y+20, map[string]uint32{"down": 0xff0000, "up": 0x00ff00}[t.Kind])
+		}}
+		err := (&view.Here{Name: "Pretended", W: w, H: h, Point: hand.point, Key: hand.key, Look: func(p []uint32) error {
+			mu.Lock()
+			defer mu.Unlock()
+			copy(p, pix)
+			return nil
+		}}).Serve(ctx, c, r)
+		fmt.Println("the phone shows it no longer:", err)
+		return err
+	}
+}

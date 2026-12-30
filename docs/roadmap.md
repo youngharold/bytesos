@@ -37,14 +37,14 @@ The table below has all steps, also those far away.
 | 7h | Other models, when a job needs a stronger one: the large providers and OpenRouter, with the owner's own key. Local stays the standard, and the device says before anything leaves the house | works in tests with pretended companies, see F above |
 | 7i | A provider's own agent program running on a BytesOS device, signed in by the owner with their subscription. This is the way for subscriptions, because providers do not allow every program to use them | idea |
 | 7j | **It learns a machine once, for everybody**: finds out by itself what it was plugged into, asks from the small model up to a large one, and turns what worked into a capsule for the next version. [How it learns](learning.md) | first piece: notes kept on the phone |
-| 7k | **Plugged into a running Windows**: say on the phone what is wrong. It looks, explains, asks, fixes and reports. [The plug](plug.md#while-windows-is-running) | planned |
+| 7k | **Plugged into a running Windows**: say on the phone what is wrong. It looks, explains, asks, fixes and reports. [The helper](helper.md) | built, on the phone too. It has never run on a real Windows |
 | 7l | **A model on the device itself** answers when nothing stronger can be reached. Next it is taught the work of BytesOS. [Small models](small-models.md) | answers on the Nexus 6P |
 | 7m | **Speak to it**: the phone's own microphones, and speech that becomes text on the phone itself. Nothing is sent anywhere, and the screen shows when it listens | built: a microphone to touch on the page for your own words, [on the phone itself](voice.md). It understood recordings there, and its microphone hears the room. No person has spoken to it yet |
 | 8 | [A server's screen](https://github.com/youngharold/second-shift/blob/main/docs/server.md), and [an extra display for another computer](display.md) | both work on a real phone. The server's screen with a Mac, a Linux and a copy of the files of an Unraid server, the [display](display.md) with virtual computers |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |
 | 11 | **"Copy yourself"**: plug the phone into another machine, say it, go away. An hour later BytesOS runs there, drivers included, only where its owner wants it | what everything leads to |
-| 12 | Programs that one agent wrote are shared with all, and each kernel checks them itself. The first ones are [small and for one person](programs.md) | after that |
+| 12 | Programs that one agent wrote are shared with all, and each kernel checks them itself. The first ones are [small and for one person](programs.md) | first piece: [ten that are ready](programs.md#ten-that-are-ready) come with every device, and yours can be added in the repository |
 | 13 | A computer for every day in place of its old system, looked after by the agent | the long-term aim |
 
 ## Open questions

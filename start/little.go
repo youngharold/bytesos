@@ -12,6 +12,7 @@ import (
 
 	"bytesos/programs"
 	"bytesos/programs/keep"
+	"bytesos/programs/ready"
 )
 
 // Programs that an AI has written for somebody, see ../programs. This part only draws their
@@ -73,6 +74,10 @@ func (s *Screen) openProgram(name string) {
 // opened says that it has just come to the screen by itself, and ended that a clock on the
 // screen has stopped: whoever waited for that wants to see it.
 func (s *Screen) arrived(r *Running) (opened, ended bool) {
+	if s.refused = ""; r.Refused {
+		s.refused = r.Error
+		return false, false
+	}
 	l := &s.little
 	_, ticks := s.due()
 	page := s.at().page
@@ -123,12 +128,14 @@ func (s *Screen) programList(c *canvas) {
 		right = "cannot be saved now"
 	}
 	y := s.head(c, "Programs", right, paint["slow"]) + 30
-	type row struct {
-		title, small string
-		k            rgb
-		do           func(*Screen)
+	if s.refused != "" {
+		for _, l := range c.lines("body", upper(s.refused)+".", c.w-2*margin, 3) {
+			c.text("body", margin, y+50, paint["slow"], l)
+			y += 70
+		}
+		y += 20
 	}
-	rows := []row{{"Make a new one", "Say what you need, and an AI writes it", accent, func(s *Screen) {
+	rows := []listed{{"Make a new one", "Say what you need, and an AI writes it", accent, func(s *Screen) {
 		s.typed = ""
 		s.open(visit{page: "words", group: "make"})
 	}}}
@@ -137,25 +144,53 @@ func (s *Screen) programList(c *canvas) {
 		if m.why != "" {
 			small = "It did not work"
 		}
-		rows[0] = row{title, small, accent, func(s *Screen) { s.open(visit{page: "making"}) }}
+		rows[0] = listed{title, small, accent, func(s *Screen) { s.open(visit{page: "making"}) }}
 	} else if s.pc == nil && !s.conf.writes() {
 		rows = nil
 	}
+	if len(all) < keep.Most {
+		rows = append(rows, listed{"Take a ready one", "A timer, a list, a calculator, a game", accent, func(s *Screen) {
+			s.little.leaf = 0
+			s.open(visit{page: "ready"})
+		}})
+	}
 	for _, n := range all {
-		rows = append(rows, row{n, "", white, func(s *Screen) { s.openProgram(n) }})
+		rows = append(rows, listed{n, "", white, func(s *Screen) { s.openProgram(n) }})
 	}
+	s.list(c, y, rows)
+}
+
+// readyList has the small programs that nobody has to wait for
+func (s *Screen) readyList(c *canvas) {
+	y := s.head(c, "Ready ones", "", grey) + 30
+	var rows []listed
+	for _, o := range ready.All() {
+		rows = append(rows, listed{o.Name, strings.ToUpper(o.Wish[:1]) + o.Wish[1:], white, func(s *Screen) { s.takeReady(o.Name) }})
+	}
+	s.list(c, y, rows)
+}
+
+func (s *Screen) takeReady(name string) {
+	s.little, s.refused = little{}, ""
+	s.way = append(s.way[:1], visit{page: "programs"}) // from there it opens by itself
+	s.tell("program", keep.Deed{Do: "ready", Name: name})
+}
+
+type listed struct {
+	title, small string
+	k            rgb
+	do           func(*Screen)
+}
+
+func (s *Screen) list(c *canvas, y int, rows []listed) {
 	l := &s.little
-	if len(rows) == 0 {
-		c.text("title", margin, y+100, grey, "There is no program yet")
-		return
-	}
 	room := max(1, (c.h-y-40)/170)
 	if len(rows) > room {
 		n := room - 1
 		from := min(l.leaf, (len(rows)-1)/n) * n
 		last := from+n >= len(rows)
-		rows = append([]row(nil), rows[from:min(from+n, len(rows))]...)
-		rows = append(rows, row{"More", "", grey, func(s *Screen) {
+		rows = append([]listed(nil), rows[from:min(from+n, len(rows))]...)
+		rows = append(rows, listed{"More", "", grey, func(s *Screen) {
 			if s.little.leaf++; last {
 				s.little.leaf = 0
 			}
@@ -169,6 +204,8 @@ func (s *Screen) programList(c *canvas) {
 		if r.small != "" && high >= 190 {
 			foot -= 36
 			c.text("small", margin, foot+66, grey, c.cut("small", r.small, c.w-2*margin))
+		} else if at := margin + max(620, c.width("title", r.title)+60); r.small != "" && c.w-margin-at > 700 { // no room below, but beside it
+			c.text("small", at, foot, grey, c.cut("small", r.small, c.w-margin-at-100))
 		}
 		c.text("title", margin, foot, r.k, c.cut("title", r.title, c.w-2*margin-100))
 		c.right("title", c.w-margin, foot, accent, "›")

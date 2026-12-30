@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"bytesos/programs"
+	"bytesos/programs/ready"
 )
 
 type Program struct {
@@ -150,15 +151,23 @@ func (q *Queue) Next(ctx context.Context) (Deed, bool) {
 
 // running is what the start screen gets to know
 type Running struct {
-	Name string `json:"name"`
-	By   string `json:"by"`
-	Wish string `json:"wish"`
-	New  bool   `json:"new,omitempty"` // it has just been made, and opens by itself
+	Name    string `json:"name"`
+	By      string `json:"by"`
+	Wish    string `json:"wish"`
+	New     bool   `json:"new,omitempty"`     // it has just been made, and opens by itself
+	Refused bool   `json:"refused,omitempty"` // a ready one that could not be taken
 	programs.Shown
 }
 
 // do does it. What a program remembers changes only when the step has worked.
 func (p *Programs) Do(d Deed, now time.Time) Running {
+	if d.Do == "ready" {
+		name, err := p.take(d.Name, now)
+		if err != nil {
+			return Running{Name: d.Name, Refused: true, Shown: programs.Shown{Error: err.Error(), Ours: true}}
+		}
+		d = Deed{Name: name, Do: "open", Fresh: true}
+	}
 	p.one.Lock()
 	defer p.one.Unlock()
 	l, ok := p.Get(d.Name)
@@ -201,6 +210,20 @@ func (p *Programs) Do(d Deed, now time.Time) Running {
 	}
 	r.State = nil // that is nobody else's business
 	return r
+}
+
+// take makes one of the ready ones the owner's own, or finds that it is there already
+func (p *Programs) take(name string, now time.Time) (string, error) {
+	for _, o := range ready.All() {
+		if o.Name != name {
+			continue
+		}
+		if mine, ok := p.Same(o.Text); ok {
+			return mine, nil
+		}
+		return p.Add(context.Background(), Program{Name: o.Name, Wish: o.Wish, By: "BytesOS", Text: o.Text}, "", now)
+	}
+	return "", errors.New("there is none of this name")
 }
 
 func (p *Programs) away(name string) {

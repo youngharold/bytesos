@@ -165,7 +165,7 @@ func TestPages(t *testing.T) {
 				{"Network", "the plug, cable (e1000e), Wi-Fi chip 8086:0085"}, {"Battery", "81 %, holds 55 % of what it did when new"},
 				{"AI on it", "room for a model of 5.0 GB, roughly 2.1 word pieces a second (estimated)"}}}
 			s.open(visit{page: "plug"})
-			s.door, s.learned = &Way{Code: "482 113"}, true
+			s.door, s.learned = &Way{Code: "482 113", computer: "x"}, true
 			return s
 		},
 		"plug-open": func() *Screen {

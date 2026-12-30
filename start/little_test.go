@@ -130,7 +130,7 @@ func TestProgramPages(t *testing.T) {
 				}
 			}
 		}
-		for _, name := range []string{"programs", "none", "about", "away", "broken", "waits", "make", "change", "type"} {
+		for _, name := range []string{"programs", "ready", "none", "about", "away", "broken", "waits", "make", "change", "type"} {
 			s := pcScreen("home")
 			s.pc.look.Makes = true
 			for i := range 14 {
@@ -139,6 +139,8 @@ func TestProgramPages(t *testing.T) {
 			switch name {
 			case "programs":
 				s.open(visit{page: "programs"})
+			case "ready":
+				s.open(visit{page: "ready"})
 			case "none":
 				s.pc.look.Programs = nil
 				s.open(visit{page: "programs"})

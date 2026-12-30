@@ -5,4 +5,4 @@ package view
 
 import "syscall"
 
-func impatient(_, _ string, _ syscall.RawConn) error { return nil }
+func Impatient(_, _ string, _ syscall.RawConn) error { return nil }

@@ -689,6 +689,8 @@ func (s *Screen) pcDraw(c *canvas) {
 		s.words(c)
 	case "programs":
 		s.programList(c)
+	case "ready":
+		s.readyList(c)
 	case "program":
 		s.program(c)
 	case "about":

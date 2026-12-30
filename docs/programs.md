@@ -4,6 +4,26 @@ You say what you need: "a timer for tea", "how many glasses of water I drink", "
 
 **State, December 29, 2026:** it works on a real phone, the [Nexus 6P](../devices/angler.md), and on virtual old computers. A model of 35 billion parameters on a computer at home writes the programs. No real old computer has done it yet.
 
+## Ten that are ready
+Nobody has to wait for an AI to write a timer once more. Under **Programs**, **Take a ready one** has these from the beginning, on a phone and on an old computer, also where no AI can be reached:
+
+| | |
+| --- | --- |
+| Calculator | large keys, four kinds of sums |
+| Counter | glasses of water, push-ups: a count for each day, and the days before |
+| Days until | birthdays, holidays, a trip: `12/24`, `Dec 24` or `24 December 2028` |
+| Dice | one to six of them, or a coin |
+| Kitchen units | cups, spoons, ounces, pounds and degrees, in both directions, also `1 1/2` |
+| List | for shopping or things to do, with what is done below |
+| Stopwatch | with rounds |
+| Three in a row | against the device, which does not lose |
+| Timer | from one minute to ninety-nine |
+| Tip | what to give, and what each one pays |
+
+The one that you take is yours. It runs in the same locked room as one that an AI has written, and an AI can change it for you. When you say on the phone, at **Ask**, what you need, and one of these does it, the model names that one first.
+
+They are plain texts in [programs/ready](../programs/ready), each with its name in the first line and what somebody would have asked for in the second. **Yours can be there too:** put such a text into that folder and open a pull request. `go test ./ready` in `programs/` lets a wild user press everything 1500 times over some simulated years, and it must never stumble. Nothing that you have on your device goes anywhere by itself.
+
 ## Using it on a phone
 Touch **Programs** on the first page, then **Make a new one**. Type what you need with the keys on the screen, or [say it](../start/README.md). The rest happens by itself:
 
@@ -80,7 +100,7 @@ Our start screen draws the page. So every program looks like the rest of BytesOS
 ## What it does not do yet
 - A program is used at the screen of its own device. Home can send one, but not open or see it. What you do in it on the phone is not on the computer.
 - They cannot look something up, ring, or know anything about your house. Each of these will be a word in the language that you allow for one program, or do not.
-- They cannot be shared. That is [step 12](roadmap.md), and it is why a program is a readable text with its wish beside it, and why the computer that runs it does not have to trust it.
+- One that an AI wrote for you cannot be shared from the device yet, only [by hand](#ten-that-are-ready). That is [step 12](roadmap.md), and it is why a program is a readable text with its wish beside it, and why the computer that runs it does not have to trust it.
 - The page is in plain letters of the English keyboard.
 
 ## Trying it without an old computer

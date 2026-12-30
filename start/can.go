@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"bytesos/programs/keep"
+	"bytesos/programs/ready"
 )
 
 // What this device can do for somebody who says it in their own words: "I need a timer for
@@ -41,6 +42,17 @@ func (s *Screen) can() (all []act) {
 	} else if wish := s.asked; s.shelf != nil && s.conf.Agent != nil && utf8.RuneCountInString(wish) <= mostWishes {
 		add("make", "Write this program", "The AI at home does it. It opens when it is ready",
 			"write a new small program for the owner: a timer, a list, a counter, a calculator, a quiz, a game", func(s *Screen) { s.wish(keep.Wish{Wish: wish}) })
+	}
+	if names := s.shelf.names(); s.shelf != nil && len(names) < keep.Most {
+		why := "take one of the small programs that are ready at once, when it does what the owner needs; nobody has to write that one. These are ready: "
+		for _, o := range ready.All() {
+			why += o.Name + " (" + o.Wish + "), "
+		}
+		for _, o := range ready.All() {
+			if _, ok := s.shelf.all.Same(o.Text); !ok {
+				each("take", o.Name, "Take \""+o.Name+"\"", "It is ready, nobody has to write it", strings.TrimSuffix(why, ", "), func(s *Screen) { s.takeReady(o.Name) })
+			}
+		}
 	}
 	for _, n := range s.shelf.names() {
 		each("open", n, "Open "+n, "", "open one of the owner's small programs, also when the owner says something that belongs into it, because only the owner can enter it there", func(s *Screen) { s.openProgram(n) })
@@ -100,6 +112,9 @@ func (s *Screen) can() (all []act) {
 	}
 	if s.plug.Ready {
 		add("computer", "Start a computer", "Plug me into an old one", "start a computer from this device over a cable, any one, also when it does not start by itself any more: to find out what is wrong, to repair its Windows, to save its files or to put BytesOS on it; not for seeing the screen of one that runs", func(s *Screen) { s.open(visit{page: "plug"}) })
+	}
+	if s.computer != nil && s.door != nil {
+		add("cable", "Show its screen", "The computer on my cable", "show the screen of the computer that was started from this device and hangs on its cable now, to look at it or to work there, also when its own screen is broken", func(s *Screen) { s.open(visit{page: "view", check: theCable}) })
 	}
 	if o := s.own; o.Battery >= 0 && o.Limit > 0 {
 		care := func(ready bool) func(*Screen) {
@@ -161,6 +176,11 @@ func named(answer string, all []act) (text string, do []string) {
 		if !ok {
 			rest = append(rest, l)
 		} else if len(do) < mostOffers && !slices.Contains(do, a.do) {
+			do = append(do, a.do)
+		}
+	}
+	if len(do) == 1 && strings.HasPrefix(do[0], "take ") { // a ready one may not be what somebody had in mind
+		if a, ok := match(all, "make"); ok {
 			do = append(do, a.do)
 		}
 	}

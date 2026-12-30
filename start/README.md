@@ -19,7 +19,7 @@ One program without other libraries. It draws straight to the screen, reads the 
 - **Lock:** [a number](../docs/lock.md) for a device that lies where children and guests are.
 - **The button at the side:** a short press puts the screen to rest or wakes it. Hold it for a second, and the device asks whether to switch off or to start again. While it is the start drive of a computer, it does not let itself be switched off there.
 - **Ask a stronger one:** when the models at home are stuck, a button passes the question on to a model of a company, with your own key. Nothing goes there by itself. The device first shows the whole text that would leave your home, every time, and only the last page of it has the button that sends it. One touch takes everything out but the question. See [the settings](#a-stronger-model-with-your-own-key).
-- **Start a computer:** the device becomes [the plug](../docs/plug.md). With `door` in the configuration, the key of your home, it can let home work on that computer after a yes. A disk is erased only after a second yes that names it.
+- **Start a computer:** the device becomes [the plug](../docs/plug.md). With `door` in the configuration, the key of your home, it can let home work on that computer after a yes. A disk is erased only after a second yes that names it. Then there is **Its screen** too: it shows the screen of that computer here, with keys and a finger, also when [its own is broken](../docs/plug.md#when-its-own-screen-is-broken).
 - **Help a computer that runs:** the device brings [the helper](../docs/helper.md) to a computer that still starts Windows. Its pages go from "Be the helper" over six digits, the looks and a yes for each repair to the report.
 
 ## A stronger model with your own key

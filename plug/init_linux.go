@@ -279,7 +279,7 @@ func main() {
 			if !met.Swap(true) {
 				fresh()
 			}
-		}, d, &lasting, h, air)
+		}, d, &lasting, h, air, &mirror{d: d, show: h.showOn(f)})
 	}()
 	for {
 		r := look("/")
@@ -482,7 +482,7 @@ var ready = make(chan bool) // there is a first report
 // installed computer listens to its home, see lasting.go.
 // With a stick that says whose it is, they listen to that home until there is an
 // installation. And they listen to everybody while somebody at the keyboard wants it.
-func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], h *hardware, air *air) {
+func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], h *hardware, air *air, screen *mirror) {
 	<-ready
 	busy := map[string]bool{}
 	ejected := map[string]int{}
@@ -525,7 +525,9 @@ func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer
 				}
 				serve(c.Name, report, all, met, func(own *net.IPAddr, end <-chan bool) {
 					if d.mine() != nil {
-						note("the door is closed: %v", d.serve(own, d.handler(report, kernelLog, all), end))
+						ctx, stop := context.WithCancel(context.Background())
+						defer stop()
+						note("the door is closed: %v", d.serve(own, screen.on(ctx, d.handler(report, kernelLog, all)), end))
 					}
 				})
 				gone <- c.Name
@@ -911,14 +913,18 @@ var halves = map[string][]string{
 	"brcmfmac": {"brcmfmac_wcc", "brcmfmac_cyw", "brcmfmac_bca"},
 }
 
-func (h *hardware) load(name string) {
+func (h *hardware) load(name string) { h.loadWith(name, "") }
+
+// loadWith also tells the driver what it wants to know
+func (h *hardware) loadWith(name, say string) {
 	h.loading.Lock()
 	defer h.loading.Unlock()
 	files := h.x.order(name)
+	its := len(files) - 1
 	for _, more := range halves[name] {
 		files = append(files, h.x.order(more)...)
 	}
-	for _, file := range files {
+	for i, file := range files {
 		h.mu.Lock()
 		seen := h.tried["module "+file]
 		h.tried["module "+file] = true
@@ -934,8 +940,11 @@ func (h *hardware) load(name string) {
 		if strings.HasSuffix(file, ".xz") {
 			flags = compressedModule
 		}
-		none := []byte{0}
-		_, _, e := syscall.Syscall(sysFinitModule, f.Fd(), uintptr(unsafe.Pointer(&none[0])), uintptr(flags))
+		line := []byte{0}
+		if i == its {
+			line = append([]byte(say), 0)
+		}
+		_, _, e := syscall.Syscall(sysFinitModule, f.Fd(), uintptr(unsafe.Pointer(&line[0])), uintptr(flags))
 		f.Close()
 		if e != 0 && e != syscall.EEXIST && e != syscall.ENODEV {
 			if k, err := os.OpenFile("/dev/kmsg", os.O_WRONLY, 0); err == nil {
