@@ -450,9 +450,16 @@ func (s *Screen) plugPage(c *canvas) {
 	case s.howFar.stage >= farMenu:
 		y = s.head(c, "Start a computer", s.farSays(), grey) + 120
 		s.howFarPage(c, &y, write)
-		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
-		if s.farStopped() {
-			s.second(c, "Once more", func(s *Screen) { s.farAnew() })
+		stop, anew := func(s *Screen) { s.setPlug("off") }, func(s *Screen) { s.farAnew() }
+		switch {
+		case s.farStopped() && (s.howFar.stage == farLoads || s.farOut()): // there is nothing else to do
+			button("Once more", anew)
+			s.second(c, "Stop being the plug", stop)
+		case s.farStopped():
+			button("Stop being the plug", stop)
+			s.second(c, "Once more", anew)
+		default:
+			button("Stop being the plug", stop)
 		}
 	case s.plug.Alone:
 		y = s.head(c, "Start a computer", s.farSays(), grey) + 120

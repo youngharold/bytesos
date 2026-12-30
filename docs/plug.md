@@ -78,7 +78,10 @@ So the page shows how much is loaded, and when nothing goes on any more it says 
 | the beginning, and perhaps the start program | it looked at the drive and started something else. Some old Linux systems read as much of every new drive, so this row cannot tell the two apart |
 | the menu, and nothing after it | the start program runs and loads nothing. This is what a 32-bit processor looks like |
 | part of the kernel and the system | it stopped after so many percent: try another port or another cable |
+| the same, and nothing is on the cable any more | the cable is out, or the computer is off |
 | all of it, but it says nothing for three minutes | look at its own screen, or [switch it off and on](#when-it-stands-still) |
+
+"Once more" begins anew and presses the same start key again, if the computer takes our keys. Tap it before the computer is switched on.
 
 `tools/howfar-test.sh` proves it with the real start programs: virtual computers with an old BIOS, a new one, Secure Boot, a 32-bit processor, one that is switched on twice, one whose cable is pulled out, and a Linux that only looks. It has not been tried with a real computer yet.
 

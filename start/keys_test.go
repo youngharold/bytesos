@@ -256,6 +256,61 @@ func TestKeysHeard(t *testing.T) {
 	}
 }
 
+// The cable comes out while the computer loads, and somebody begins once more: they are told at
+// once, and the key is pressed again without another question
+func TestCableOut(t *testing.T) {
+	did := make(chan string, 9)
+	defer func(old func(string, ...string)) { command = old }(command)
+	command = func(n string, a ...string) { did <- n + " " + strings.Join(a, " ") }
+	c, err := newCanvas(1440, 2560, upright)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range []struct {
+		name  string
+		keys  keying
+		stage int
+		want  string // what is pressed
+	}{
+		{"it took our keys", keying{maker: "ASUS", key: "Esc", ended: true}, farLoads, "keys start Esc 30"},
+		{"in our menu", keying{maker: "Dell", key: "F12", ended: true}, farMenu, "keys start F12 30"},
+		{"it takes none", keying{maker: "ASUS", key: "Esc", ended: true, deaf: true}, farLoads, ""},
+		{"nobody chose a maker", keying{}, farLoads, ""},
+	} {
+		s := sample(false)
+		s.now, s.root, s.way, s.computer, s.keys = time.Now(), t.TempDir(), []visit{{page: "home"}, {page: "plug"}}, nil, one.keys
+		s.plug = Plug{Ready: true, Card: "plug0", Heard: true, Power: true}
+		s.howFar = howFar{stage: one.stage, percent: 39, at: s.now}
+		if page := newWords(s, c); strings.Contains(page, "The cable is out") || strings.Contains(page, "Once more") {
+			t.Error(one.name, "while all is well:", page)
+		}
+		s.plug.Heard, s.plug.Power = false, false
+		if page := newWords(s, c); !strings.Contains(page, "The cable is out") {
+			t.Error(one.name, page)
+		}
+		picture(t, s, c, "far-cable")
+		s.press(t, c, "Once more")
+		if page := newWords(s, c); strings.Contains(page, "The cable is out") || strings.Contains(page, "I am pressing its key") != (one.want != "") {
+			t.Error(one.name, "and once more:", page)
+		}
+		got := ""
+		select {
+		case got = <-did:
+		case <-time.After(300 * time.Millisecond):
+		}
+		if got != one.want {
+			t.Errorf("%s: %q is pressed and not %q", one.name, got, one.want)
+		}
+		// Whoever has everything needs no cable any more
+		for _, stage := range []int{farLoaded, farRuns} {
+			s.howFar = howFar{stage: stage, percent: 100, at: s.now, heard: s.now, loaded: s.now}
+			if page := newWords(s, c); strings.Contains(page, "The cable is out") {
+				t.Error(one.name, stage, page)
+			}
+		}
+	}
+}
+
 // This is the page of the device for a whole simulated computer, see tools/virtual-pc.py in Second
 // Shift. Each line names buttons that somebody taps as fast as they can. It says what the page says.
 func TestKeysForReal(t *testing.T) {
@@ -276,9 +331,10 @@ func TestKeysForReal(t *testing.T) {
 		}
 	}()
 	f, began, was := follow(root, time.Second), time.Now(), ""
+	s.follower = f
 	for {
-		if h := f.far.Load(); h != nil {
-			s.howFar = *h
+		if s.howFar = (howFar{}); f.far.Load() != nil {
+			s.howFar = *f.far.Load()
 		}
 		s.now = time.Now()
 		s.readCable(root)
@@ -289,6 +345,7 @@ func TestKeysForReal(t *testing.T) {
 		select {
 		case l := <-taps:
 			for _, b := range strings.Fields(l) {
+				b = strings.ReplaceAll(b, "_", " ")
 				if !slices.ContainsFunc(s.places, func(p place) bool { return p.say == b }) {
 					fmt.Println("there is no button", b)
 					break

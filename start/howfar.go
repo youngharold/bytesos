@@ -631,6 +631,14 @@ func (s *Screen) farAnew() {
 		s.follower.anew.Store(true)
 		s.follower.far.Store(nil)
 	}
+	if k := s.keys; k.maker != "" && k.key != "" && !k.deaf { // it is the same computer, so it needs the same key
+		s.pressKey(k.maker, k.key)
+	}
+}
+
+// farOut: while it loads, it cannot do without the cable. Afterwards it has everything
+func (s *Screen) farOut() bool {
+	return (s.howFar.stage == farMenu || s.howFar.stage == farLoads) && !s.plug.Power && !s.plug.Heard
 }
 
 // farSays is one line for the top of the page and for the start page
@@ -673,8 +681,11 @@ func (s *Screen) howFarPage(c *canvas, y *int, write func(rgb, string)) {
 	c.fill(rect{margin, *y - 40, wide * h.percent / 100, 12}, accent)
 	c.text("big", margin-4, *y+130, white, fmt.Sprintf("%d %%", h.percent))
 	*y += 250
-	again := "Switch it off, wait five seconds, and switch it on again."
+	again := "Switch it off, wait five seconds, tap \"Once more\", and switch it on again."
 	switch {
+	case s.farOut():
+		write(paint["down"], "The cable is out, or the computer is off.")
+		write(white, "Switch it off, plug me in again, and tap \"Once more\" before you switch it on. If this happens again, another cable may help.")
 	case h.stage == farRuns && h.well:
 		write(white, "BytesOS runs there and has looked at the computer. Now it comes to me over the cable.")
 		if quiet >= time.Minute {
@@ -719,7 +730,7 @@ func (s *Screen) howFarPage(c *canvas, y *int, write func(rgb, string)) {
 		}
 	default:
 		write(paint["down"], fmt.Sprintf("It stopped after %d %%.", h.percent))
-		write(white, "Switch it off, wait five seconds, and try another of its USB ports or another cable.")
+		write(white, "Switch it off, wait five seconds, and try another of its USB ports or another cable. Tap \"Once more\" before you switch it on.")
 	}
 }
 
@@ -740,7 +751,7 @@ func (s *Screen) farNext(write func(rgb, string), again string) {
 
 // farStopped: nothing goes on there, so somebody will want to try once more
 func (s *Screen) farStopped() bool {
-	return s.now.Sub(s.howFar.at) >= farQuiet
+	return s.farOut() || s.now.Sub(s.howFar.at) >= farQuiet
 }
 
 // farHint is for a computer that has looked at the drive and started something else
