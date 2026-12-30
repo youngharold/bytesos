@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -94,11 +95,12 @@ func TestRoadsFind(t *testing.T) {
 	var hears []advice
 	var asked int
 	var taken []road
-	var mine []netip.Addr
-	own := []netip.Prefix{}
-	made := func() *roads {
-		asked, taken, mine = 0, nil, nil
-		return &roads{cards: func() []net.Interface { return []net.Interface{card} }, known: map[netip.Prefix]road{}, vain: map[netip.Prefix]time.Time{},
+	var given []time.Duration
+	var own []netip.Addr
+	is := netip.MustParseAddr
+	made := func(says ...advice) *roads {
+		asked, taken, given, own, hears = 0, nil, nil, nil, says
+		return &roads{turn: make(chan bool, 1), cards: func() []net.Interface { return []net.Interface{card} }, known: map[netip.Prefix]road{}, vain: map[netip.Prefix]time.Time{},
 			hear: func(_ context.Context, cards []net.Interface, enough func(advice) bool) error {
 				asked++
 				for _, a := range hears {
@@ -113,77 +115,153 @@ func TestRoadsFind(t *testing.T) {
 				}
 				return errors.New("nobody")
 			},
-			take: func(r road, me netip.Addr, _ time.Duration) error {
-				taken, mine = append(taken, r), append(mine, me)
+			take: func(r road, lasts time.Duration) error {
+				if taken, given = append(taken, r), append(given, lasts); lasts > 0 && !slices.Contains(own, r.me) {
+					own = append(own, r.me)
+				}
 				return nil
 			},
-			has: func(string) []netip.Prefix { return own }}
+			has: func(string) []netip.Addr { return own }}
 	}
 	read := func(from string, more ...[]byte) advice {
-		a, ok := readAdvice(said(more...), netip.MustParseAddr(from), 255)
+		a, ok := readAdvice(said(more...), is(from), 255)
 		if !ok {
 			t.Fatal(from)
 		}
 		return a
 	}
-	lamp, lots := []netip.Addr{netip.MustParseAddr("fd11::1a3b")}, [][]byte{}
+	in := func(a netip.Addr, p string) bool { return netip.MustParsePrefix(p).Contains(a) }
+	all := context.Background()
+	lamp, net11, lots := []netip.Addr{is("fd11::1a3b")}, netip.MustParsePrefix("fd11::/64"), [][]byte{}
 	for i := range 40 { // one that shouts
 		lots = append(lots, way(netip.AddrFrom16([16]byte{0xfd, 0x66, byte(i)}).String(), 64, 1, 1800))
 	}
-	hears = []advice{read("fe80::bad", lots...), read("fe80::1", way("fd11::", 64, 3, 1800)), read("fe80::2", way("fd11::", 64, 0, 99999), gives("2001:db8::", 0xc0, 1800)), read("fe80::3", gives("fd99::", 0xc0, 1800))}
-	r := made()
-	r.find(context.Background(), lamp)
-	if asked != 1 || len(taken) != 1 || taken[0].box != netip.MustParseAddr("fe80::2") || taken[0].lasts != mostLasts || !netip.MustParsePrefix("2001:db8::/64").Contains(mine[0]) {
-		t.Errorf("%d %+v %v", asked, taken, mine)
+	older := func(r *roads, d time.Duration) {
+		k := r.known[net11]
+		k.since, k.ends = k.since.Add(-d), k.ends.Add(-d)
+		r.known[net11] = k
 	}
-	r.find(context.Background(), lamp)
-	if asked != 1 {
+	good := func() advice { return read("fe80::1", way("fd11::", 64, 0, 1800), gives("fd99::", 0xc0, 1800)) }
+
+	r := made(read("fe80::bad", lots...), read("fe80::1", way("fd11::", 64, 3, 1800)), read("fe80::2", way("fd11::", 64, 0, 99999), gives("2001:db8::", 0xc0, 1800)), read("fe80::3", gives("fd99::", 0xc0, 1800)))
+	r.find(all, lamp)
+	if asked != 1 || len(taken) != 1 || taken[0].box != is("fe80::2") || taken[0].lasts != mostLasts || !in(taken[0].me, "2001:db8::/64") {
+		t.Errorf("%d %+v", asked, taken)
+	}
+	if r.find(all, lamp); asked != 1 {
 		t.Error("asked again at once")
 	}
-	// After a while it asks again. One that says nothing then does not take the way that still counts
-	k := r.known[netip.MustParsePrefix("fd11::/64")]
-	k.since = k.since.Add(-2 * time.Minute)
-	r.known[k.to], hears = k, nil
-	r.find(context.Background(), lamp)
-	if asked != 2 || len(r.known) != 1 || len(r.vain) != 0 {
+	// After a while it asks again. When nobody says anything then, the way that still counts stays
+	older(r, 2*time.Minute)
+	hears = nil
+	if r.find(all, lamp); asked != 2 || len(r.known) != 1 || len(r.vain) != 0 {
 		t.Error(asked, r.known, r.vain)
 	}
-	// Nobody knows the way: not asked again for a minute
-	r = made()
-	r.find(context.Background(), lamp)
-	r.find(context.Background(), lamp)
-	if asked != 1 || len(taken) != 0 {
+	// The box says the way anew but gives no address this time: ours still counts, and is not made longer
+	hears = []advice{read("fe80::2", way("fd11::", 64, 0, 1800))}
+	if r.find(all, lamp); asked != 3 || len(taken) != 2 || taken[1].me != taken[0].me || given[1] != 0 || !r.known[net11].ends.Equal(taken[1].ends) {
+		t.Error(asked, taken, given)
+	}
+	older(r, 28*time.Minute) // and now it ends soon
+	if r.find(all, lamp); asked != 4 || len(taken) != 2 {
 		t.Error(asked, taken)
 	}
+
+	// Nobody knows the way: not asked again for a minute
+	r = made()
+	r.find(all, lamp)
+	if r.find(all, lamp); asked != 1 || len(taken) != 0 || len(r.vain) != 1 {
+		t.Error(asked, taken, r.vain)
+	}
+	// But one who has gone says nothing about the boxes
+	r = made()
+	gone, end := context.WithCancel(all)
+	hear := r.hear
+	r.hear = func(ctx context.Context, c []net.Interface, f func(advice) bool) error { end(); return hear(ctx, c, f) }
+	if r.find(gone, lamp); asked != 1 || len(r.vain) != 0 {
+		t.Error(asked, r.vain)
+	}
+	// While one looks, another one waits only as long as he wants to, and one who knows the way does not wait
+	r = made(good())
+	r.find(all, lamp)
+	r.turn <- true
+	short, end := context.WithTimeout(all, 50*time.Millisecond)
+	defer end()
+	began := time.Now()
+	r.find(short, lamp)
+	if d := time.Since(began); d > 20*time.Millisecond {
+		t.Error("it waits for", d, "although it knows the way")
+	}
+	if r.find(short, []netip.Addr{is("fd12::1")}); time.Since(began) > time.Second || asked != 1 {
+		t.Error("it waits for", time.Since(began))
+	}
+	<-r.turn
+	// The Wi-Fi has begun anew
+	own = nil
+	if r.find(all, lamp); asked != 2 || len(taken) != 2 {
+		t.Error("it relies on what the kernel has forgotten", asked, taken)
+	}
+
 	// The way alone is not enough: the lamp could not answer
-	r, hears = made(), []advice{read("fe80::1", way("fd11::", 64, 0, 1800))}
-	if r.find(context.Background(), lamp); len(taken) != 0 {
+	r = made(read("fe80::1", way("fd11::", 64, 0, 1800)))
+	if r.find(all, lamp); len(taken) != 0 {
 		t.Error(taken)
 	}
-	own = []netip.Prefix{netip.MustParsePrefix("fd77::/64")}
-	r = made()
-	if r.find(context.Background(), lamp); len(taken) != 1 || mine[0].IsValid() {
-		t.Error("it has an address already:", taken, mine)
+	// Somebody says that the lamp's own network is on our cable. That must not make us believe it
+	r = made(read("fe80::bad", gives("fd11::", 0xc0, 1800), gives("fd66::", 0xc0, 1800)), good())
+	if r.find(all, lamp); len(taken) != 1 || taken[0].box != is("fe80::1") || !in(taken[0].me, "fd99::/64") {
+		t.Errorf("%+v", taken)
 	}
-	own = []netip.Prefix{netip.MustParsePrefix("fd11::/64")}
-	r = made()
-	if r.find(context.Background(), lamp); asked != 0 {
+	r = made(read("fe80::bad", gives("fd11::", 0xc0, 1800)), read("fe80::2", gives("fd99::", 0xc0, 1800)), read("fe80::1", way("fd11::", 64, 0, 1800)))
+	if r.find(all, lamp); len(taken) != 1 || !in(taken[0].me, "fd99::/64") {
+		t.Errorf("%+v", taken)
+	}
+	// Nor does it help to offer more addresses than anybody can keep
+	lots = nil
+	for i := range 40 {
+		lots = append(lots, gives(netip.AddrFrom16([16]byte{0xfd, 0x66, byte(i)}).String(), 0xc0, 1800))
+	}
+	r = made(read("fe80::bad", lots...), read("fe80::bad1", lots...), good())
+	if r.find(all, lamp); len(taken) != 1 || !in(taken[0].me, "fd99::/64") {
+		t.Errorf("%+v", taken)
+	}
+	// Nor when he has done it before, for a lamp that he has made up
+	r = made(read("fe80::bad", way("fd12::", 64, 0, 1800), gives("fd11::", 0xc0, 1800)))
+	r.find(all, []netip.Addr{is("fd12::1")})
+	hears = []advice{good()}
+	if r.find(all, lamp); len(taken) != 2 || !in(taken[0].me, "fd11::/64") || taken[1].box != is("fe80::1") || !in(taken[1].me, "fd99::/64") {
+		t.Errorf("%+v", taken)
+	}
+	// Really on our own cable
+	r = made(good())
+	own = []netip.Addr{is("fd11::77")}
+	if r.find(all, lamp); asked != 0 {
 		t.Error("this lamp is on our own cable")
 	}
-	own = nil
 	// It takes back what it has said before
-	r, hears = made(), []advice{read("fe80::1", way("fd11::", 64, 0, 0), gives("fd99::", 0xc0, 1800))}
-	if r.find(context.Background(), lamp); len(taken) != 0 {
+	r = made(read("fe80::1", way("fd11::", 64, 0, 0), gives("fd99::", 0xc0, 1800)))
+	if r.find(all, lamp); len(taken) != 0 {
 		t.Error(taken)
 	}
 	// Whoever makes up lamps does not fill anything
 	r = made()
 	for i := range 50 {
 		p := netip.AddrFrom16([16]byte{0xfd, 0x55, byte(i), 15: 1})
-		hears = []advice{read("fe80::1", way(p.String(), 64, 0, 1800), gives("fd99::", 0xc0, 1800))}
-		r.find(context.Background(), []netip.Addr{p})
+		if hears = nil; i%2 == 0 {
+			hears = []advice{read("fe80::1", way(p.String(), 64, 0, 1800), gives("fd99::", 0xc0, 1800))}
+		}
+		r.find(all, []netip.Addr{p})
 	}
-	if len(r.known) > mostRoads {
-		t.Error(len(r.known))
+	if len(r.known) != mostRoads || len(r.vain) != mostRoads {
+		t.Error(len(r.known), len(r.vain))
+	}
+	// Several at once, as when a lamp joins
+	r = made(good())
+	var wait sync.WaitGroup
+	for range 20 {
+		wait.Go(func() { r.find(all, lamp) })
+	}
+	if wait.Wait(); asked != 1 || len(taken) != 1 {
+		t.Error(asked, taken)
 	}
 }

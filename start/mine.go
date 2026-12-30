@@ -296,8 +296,8 @@ func (s *Screen) forgetMine(name string) {
 }
 
 // houseCards are the network cards that lead into the house. A device of this kind does without
-// IPv6 everywhere else, and here it is only for finding its computers: it takes no address, no
-// way out and no advice from anybody.
+// IPv6 everywhere else, and here it is only for finding its computers and lamps: the kernel takes no
+// address, no way out and no advice from anybody. What a lamp needs, roads.go asks for.
 func houseCards(root, cable string) (all []net.Interface) {
 	some, _ := net.Interfaces()
 	for _, i := range some {

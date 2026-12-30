@@ -85,7 +85,13 @@ func TestRoads(t *testing.T) {
 		b = append(b, 24, 1, 0, 0, 0, 0, 7, 8)
 		send(to, box, dst, 58, b)
 	}
-	shout := func() { // somebody else on this cable who wants to fill the memory
+	shout := func() { // somebody else on this cable who wants to fill the memory, or to have the lamp for himself
+		give := func(p string) []byte {
+			return append([]byte{3, 4, 64, 0xc0, 0, 0, 7, 8, 0, 0, 7, 8, 0, 0, 0, 0}, net.ParseIP(p)...)
+		}
+		b := append([]byte{134, 0, 0, 0, 64, 0, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0}, append(give("fd66::"), give(lamp.Mask(net.CIDRMask(64, 128)).String())...)...)
+		b = append(b, 24, 2, 64, 0, 0, 0, 7, 8, 0xfd, 0x13, 0, 0, 0, 0, 0, 0)
+		send(net.HardwareAddr{0x33, 0x33, 0, 0, 0, 1}, net.ParseIP("fe80::bad"), net.ParseIP("ff02::1"), 58, b)
 		for n := range 200 {
 			b := []byte{134, 0, 0, 0, 64, 0, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0}
 			for i := range 40 {
@@ -117,8 +123,8 @@ func TestRoads(t *testing.T) {
 			case b[20] == 58 && body[0] == 135 && net.IP(body[8:24]).Equal(box) && !src.IsUnspecified():
 				a := append([]byte{136, 0, 0, 0, 0xe0, 0, 0, 0}, box...)
 				send(from, box, src, 58, append(append(a, 2, 1), mac...))
-			case b[20] == 17 && dst.Equal(lamp) && src.IsLinkLocalUnicast():
-				t.Error("no box sends this on to the lamp: it comes from", src)
+			case b[20] == 17 && dst.Equal(lamp) && !strings.HasPrefix(src.String(), "fd99:1:2:3:"):
+				t.Error("the lamp cannot answer to this address:", src)
 			case b[20] == 17 && dst.Equal(lamp):
 				answered <- src
 				u := []byte{body[2], body[3], body[0], body[1], 0, 13, 0, 0, 'l', 'i', 'g', 'h', 't'}
@@ -148,6 +154,11 @@ func TestRoads(t *testing.T) {
 		t.Error("it takes advice that it has not asked for")
 	}
 	to := []netip.Addr{netip.MustParseAddr(lamp.String())}
+	// First a lamp that the one who shouts has made up. So there is an address of ours that a real box does not know
+	r.find(context.Background(), []netip.Addr{netip.MustParseAddr("fd13::1")})
+	for len(asked) > 0 {
+		<-asked
+	}
 	began := time.Now()
 	r.find(context.Background(), to)
 	t.Log("found after", time.Since(began))
@@ -172,11 +183,11 @@ func TestRoads(t *testing.T) {
 			continue
 		}
 		flags, _ := strconv.ParseUint(w[8], 16, 32)
-		if found++; w[0][:16] != "fd11222233334444" || w[1] != "40" || flags&0x400000 == 0 {
+		if found++; w[0][:16] != "fd11222233334444" && w[0][:16] != "fd13000000000000" || w[1] != "40" || flags&0x400000 == 0 {
 			t.Error("a way that nobody wanted, or one that never ends:", l)
 		}
 	}
-	if own := r.has("house0"); found != 1 || len(own) != 1 {
+	if own := r.has("house0"); found != 2 || len(own) != 2 {
 		t.Error(found, "ways,", own)
 	}
 	for _, far := range []string{"2001:db8::1", "9000::1"} {
@@ -205,5 +216,26 @@ func TestRoads(t *testing.T) {
 	}
 	if said, err := talk(); said != "light" {
 		t.Errorf("the lamp: %q %v", said, err)
+	}
+	// The Wi-Fi begins anew: the kernel has forgotten all of it
+	for _, up := range []uint16{syscall.IFF_MULTICAST | syscall.IFF_BROADCAST, syscall.IFF_UP | syscall.IFF_MULTICAST | syscall.IFF_BROADCAST} {
+		var req [40]byte
+		copy(req[:], "house0")
+		binary.NativeEndian.PutUint16(req[16:], up)
+		s, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(s), syscall.SIOCSIFFLAGS, uintptr(unsafe.Pointer(&req[0]))); e != 0 {
+			t.Fatal(e)
+		}
+		syscall.Close(s)
+	}
+	if _, err := talk(); err == nil {
+		t.Error("the kernel has not forgotten it")
+	}
+	r.find(context.Background(), to)
+	if said, err := talk(); said != "light" {
+		t.Errorf("the lamp after a new start of the Wi-Fi: %q %v", said, err)
 	}
 }

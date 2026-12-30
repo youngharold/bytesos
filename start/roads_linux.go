@@ -53,7 +53,7 @@ func hearBoxes(ctx context.Context, cards []net.Interface, enough func(advice) b
 		}
 	}()
 	b, more := make([]byte, 1500), make([]byte, 128)
-	for heard := 0; heard < 1000; heard++ { // whoever shouts that much does it to keep us busy
+	for { // whoever shouts keeps us busy only for as long as ctx lets him
 		n, m, _, from, err := c.ReadMsgIP(b, more)
 		if ctx.Err() != nil {
 			return errors.New("no box that knows it has answered")
@@ -85,29 +85,28 @@ func hearBoxes(ctx context.Context, cards []net.Interface, enough func(advice) b
 			return nil
 		}
 	}
-	return errors.New("too many answers")
 }
 
 // takeRoad tells the kernel about this way, and about our own address when we need one. Both end by themselves
-func takeRoad(root string, r road, me netip.Addr, lasts time.Duration) error {
-	if me.IsValid() {
+func takeRoad(root string, r road, lasts time.Duration) error {
+	at := r.me.As16()
+	if lasts > 0 {
 		s := uint32(lasts / time.Second)
 		ends := binary.NativeEndian.AppendUint32(binary.NativeEndian.AppendUint32(nil, s), s)
-		at := me.As16()
 		b := []byte{syscall.AF_INET6, 128, 0, 0} // of the whole world, as the kernel calls it, although this one is of the house
 		b = binary.NativeEndian.AppendUint32(b, uint32(r.card.Index))
 		b = slices.Concat(b, netPart(2, at[:]), netPart(1, at[:]), netPart(6, append(ends, make([]byte, 8)...)))
 		if err := tellKernel(syscall.RTM_NEWADDR, b); err != nil {
 			return fmt.Errorf("an address of our own: %w", err)
 		}
-		if !waitTried(root, r.card.Name, me) {
+		if !waitTried(root, r.card.Name, r.me) {
 			return errors.New("the kernel does not let us use our own address")
 		}
 	}
 	to, box := r.to.Addr().As16(), r.box.WithZone("").As16()
 	const fromAdvice, priority, expires = 9, 6, 23
 	b := []byte{syscall.AF_INET6, 64, 0, 0, syscall.RT_TABLE_MAIN, fromAdvice, syscall.RT_SCOPE_UNIVERSE, syscall.RTN_UNICAST, 0, 0, 0, 0}
-	b = slices.Concat(b, netPart(syscall.RTA_DST, to[:]), netPart(syscall.RTA_GATEWAY, box[:]), netPart(syscall.RTA_OIF, binary.NativeEndian.AppendUint32(nil, uint32(r.card.Index))),
+	b = slices.Concat(b, netPart(syscall.RTA_DST, to[:]), netPart(syscall.RTA_GATEWAY, box[:]), netPart(syscall.RTA_PREFSRC, at[:]), netPart(syscall.RTA_OIF, binary.NativeEndian.AppendUint32(nil, uint32(r.card.Index))),
 		netPart(priority, binary.NativeEndian.AppendUint32(nil, 2048)), netPart(expires, binary.NativeEndian.AppendUint32(nil, uint32(r.lasts/time.Second))))
 	if err := tellKernel(syscall.RTM_NEWROUTE, b); err != nil {
 		return fmt.Errorf("the way itself: %w", err)

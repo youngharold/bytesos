@@ -19,19 +19,21 @@ import (
 // Everybody in the house could say such things, and as many as they like. So the kernel does not listen to it:
 // it would take all of them, until its memory is full. roads asks only when a lamp has an address that this device
 // cannot reach, takes only the way to the network of this one lamp, and one address for itself. Both end by
-// themselves when nobody uses the lamp. There is never a way out of the house in it.
+// themselves after half an hour, and are asked for anew when they are needed. There is never a way out of the
+// house in it.
 //
 // Somebody in the house can still say that the way to a lamp leads to them. Then the lamp does not answer. More
 // they do not get: a Matter lamp and this device know each other by their keys.
 type roads struct {
 	cards func() []net.Interface
+	turn  chan bool // only one looks at a time
 	mu    sync.Mutex
 	known map[netip.Prefix]road
 	vain  map[netip.Prefix]time.Time // nobody knew the way
 	me    [8]byte                    // the second half of our address
 	hear  func(ctx context.Context, cards []net.Interface, enough func(from advice) bool) error
-	take  func(r road, me netip.Addr, lasts time.Duration) error // no address: it has one
-	has   func(card string) []netip.Prefix                       // its addresses that reach further than the cable
+	take  func(r road, lasts time.Duration) error // lasts: of our own address. 0: it is there already
+	has   func(card string) []netip.Addr          // its addresses that reach further than the cable
 }
 
 // road is the way to one small network
@@ -42,6 +44,9 @@ type road struct {
 	good  int // what the box thinks of it: 1, 0 or -1
 	lasts time.Duration
 	since time.Time
+	gives *road      // an address that the same box offers
+	me    netip.Addr // our own address for it: the box may not know the way back to another one
+	ends  time.Time  // and how long that one counts
 }
 
 // advice is what one box has said
@@ -74,7 +79,7 @@ func readAdvice(b []byte, from netip.Addr, hops int) (a advice, ok bool) {
 		case this[0] == 3 && len(this) == 32 && this[2] == 64 && this[3]&0xc0 == 0xc0: // on this cable, and whoever wants may take an address in it
 			copy(at[:8], this[16:24])
 			if p := netip.PrefixFrom(netip.AddrFrom16(at), 64); isOfHouse(p) || isOfWorld(p) {
-				a.give = append(a.give, road{to: p, lasts: min(seconds(this[4:]), seconds(this[8:]))})
+				a.give = append(a.give, road{to: p, box: from, lasts: min(seconds(this[4:]), seconds(this[8:]))})
 			}
 		case this[0] == 24 && len(this) >= 16 && len(this) <= 24 && this[2] == 64:
 			copy(at[:8], this[8:16])
@@ -109,31 +114,91 @@ func missing(lamp []netip.Addr) (to []netip.Prefix) {
 	return
 }
 
+// need is what of this has to be looked for now. One that somebody asks for again after a minute is looked for
+// again: a new line to a lamp is opened only when the old one is broken, and the box may be another one
+func (r *roads) need(to []netip.Prefix) (now []netip.Prefix) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range to {
+		k, is := r.known[p]
+		if !(is && time.Since(k.since) < min(k.lasts, time.Minute) && r.still(k)) && time.Since(r.vain[p]) >= time.Minute {
+			now = append(now, p)
+		}
+	}
+	return
+}
+
+// still: a Wi-Fi that begins anew forgets the address and the way
+func (r *roads) still(k road) bool {
+	return time.Until(k.ends) > 0 && time.Since(k.since) < k.lasts && slices.Contains(r.has(k.card.Name), k.me)
+}
+
 // find looks for the way to this lamp, if it needs one that we do not have
 func (r *roads) find(ctx context.Context, lamp []netip.Addr) {
-	to := missing(lamp)
+	to := r.need(missing(lamp))
 	if len(to) == 0 {
 		return
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	cards := r.cards()
-	near := func(p netip.Prefix) bool {
-		return slices.ContainsFunc(cards, func(c net.Interface) bool { return slices.Contains(r.has(c.Name), p) })
-	}
-	if to = slices.DeleteFunc(to, func(p netip.Prefix) bool {
-		k, is := r.known[p]
-		return is && time.Since(k.since) < min(k.lasts, time.Minute) || time.Since(r.vain[p]) < time.Minute || near(p)
-	}); len(to) == 0 || len(cards) == 0 {
+	select {
+	case r.turn <- true:
+		defer func() { <-r.turn }()
+	case <-ctx.Done():
 		return
 	}
-	found, gives := map[netip.Prefix]road{}, map[string]road{}
-	ctx, end := context.WithTimeout(ctx, roadLook)
+	cards := r.cards()
+	if to = r.need(to); len(to) == 0 || len(cards) == 0 { // somebody else has found it meanwhile
+		return
+	}
+	for _, c := range cards { // on our own cable. An address that we took ourselves says nothing: anybody could have offered it
+		for _, a := range r.has(c.Name) {
+			if b := a.As16(); [8]byte(b[8:]) != r.me {
+				p, _ := a.Prefix(64)
+				to = slices.DeleteFunc(to, func(o netip.Prefix) bool { return o == p })
+			}
+		}
+	}
+	if len(to) == 0 {
+		return
+	}
+	if r.me == [8]byte{} {
+		rand.Read(r.me[:])
+	}
+	// Of everything that is said only this is kept, so that nobody can fill it, or push the right thing out
+	type offer struct {
+		card  string
+		house bool // in a network that nobody outside can reach
+	}
+	found, gives := map[netip.Prefix]road{}, map[offer]road{}
+	good := func(g road) bool { return g.lasts >= leastLasts && !slices.Contains(to, g.to) } // nobody lives on this cable in the network that lies behind the box
+	// me is the address for this way: from the same box if it gives one, else one that nobody outside can reach
+	me := func(x road) (netip.Addr, time.Duration) {
+		g, is := gives[offer{x.card.Name, true}]
+		if x.gives != nil {
+			g, is = *x.gives, true
+		}
+		if !is {
+			g, is = gives[offer{x.card.Name, false}]
+		}
+		if !is {
+			return netip.Addr{}, 0
+		}
+		b := g.to.Addr().As16()
+		copy(b[8:], r.me[:])
+		return netip.AddrFrom16(b), min(g.lasts, mostLasts)
+	}
+	look, end := context.WithTimeout(ctx, roadLook)
 	defer end()
-	err := r.hear(ctx, cards, func(a advice) bool {
-		for _, g := range a.give { // an address that nobody outside can reach is the better one
-			if was, is := gives[g.card.Name]; g.lasts >= leastLasts && (!is || isOfHouse(g.to) && !isOfHouse(was.to)) {
-				gives[g.card.Name] = g
+	err := r.hear(look, cards, func(a advice) bool {
+		var its *road
+		for i, g := range a.give {
+			if !good(g) {
+				continue
+			}
+			if k := (offer{g.card.Name, isOfHouse(g.to)}); !gives[k].to.IsValid() {
+				gives[k] = g
+			}
+			if its == nil || isOfHouse(g.to) && !isOfHouse(its.to) {
+				its = &a.give[i]
 			}
 		}
 		for _, x := range a.roads {
@@ -141,70 +206,85 @@ func (r *roads) find(ctx context.Context, lamp []netip.Addr) {
 				found[x.to] = x
 			}
 		}
+		for p, x := range found {
+			if its != nil && x.box == its.box && x.card.Name == its.card.Name {
+				x.gives = its
+				found[p] = x
+			}
+		}
 		for _, p := range to {
-			if x, is := found[p]; !is || gives[x.card.Name].to == (netip.Prefix{}) && len(r.has(x.card.Name)) == 0 {
+			if x, is := found[p]; !is {
+				return false
+			} else if at, _ := me(x); !at.IsValid() {
 				return false
 			}
 		}
 		return true
 	})
+	if ctx.Err() != nil {
+		return // whoever wanted it has gone, and that says nothing about the boxes
+	}
 	for _, p := range to {
+		r.mu.Lock()
+		was, old := r.known[p]
+		old = old && r.still(was)
+		r.mu.Unlock()
 		x, is := found[p]
 		if is {
-			var me netip.Addr
 			var lasts time.Duration
-			if g, given := gives[x.card.Name]; given {
-				if r.me == [8]byte{} {
-					rand.Read(r.me[:])
-				}
-				at := g.to.Addr().As16()
-				copy(at[8:], r.me[:])
-				me, lasts = netip.AddrFrom16(at), min(g.lasts, mostLasts)
-			} else if len(r.has(x.card.Name)) == 0 {
-				is = false // the lamp could not answer
+			if x.me, lasts = me(x); !x.me.IsValid() && old && time.Until(was.ends) > leastLasts {
+				x.me, x.ends = was.me, was.ends // nobody has given one now, and the old one still counts
+			} else {
+				is, x.ends = x.me.IsValid(), time.Now().Add(lasts)
 			}
-			x.lasts, x.since = min(x.lasts, mostLasts), time.Now()
+			x.lasts, x.since, x.gives = min(x.lasts, mostLasts), time.Now(), nil
 			if is {
-				if err = r.take(x, me, lasts); err != nil {
+				if err = r.take(x, lasts); err != nil {
 					is = false
 				}
 			}
 		}
-		if was, old := r.known[p]; !is && old && time.Since(was.since) < was.lasts {
+		if !is && old {
 			continue // it has not been said anew, and still counts
 		}
-		if !is {
+		r.mu.Lock()
+		if is {
+			makeRoom(r.known, func(x road) time.Time { return x.since })
+			r.known[p] = x
+		} else {
 			log.Printf("no way to the lamps in %v: %v", p, err)
-			if len(r.vain) >= mostRoads {
-				clear(r.vain)
-			}
+			delete(r.known, p)
+			makeRoom(r.vain, func(t time.Time) time.Time { return t })
 			r.vain[p] = time.Now()
-			continue
 		}
-		for len(r.known) >= mostRoads { // the kernel lets the oldest go by itself
-			var oldest netip.Prefix
-			for k, v := range r.known {
-				if oldest == (netip.Prefix{}) || v.since.Before(r.known[oldest].since) {
-					oldest = k
-				}
+		r.mu.Unlock()
+	}
+}
+
+// makeRoom forgets the oldest. The kernel lets them go by itself
+func makeRoom[T any](all map[netip.Prefix]T, when func(T) time.Time) {
+	for len(all) >= mostRoads {
+		var oldest netip.Prefix
+		for k, v := range all {
+			if !oldest.IsValid() || when(v).Before(when(all[oldest])) {
+				oldest = k
 			}
-			delete(r.known, oldest)
 		}
-		r.known[p] = x
+		delete(all, oldest)
 	}
 }
 
 func newRoads(root, cable string) *roads {
-	return &roads{cards: func() []net.Interface { return houseCards(root, cable) }, known: map[netip.Prefix]road{}, vain: map[netip.Prefix]time.Time{},
-		hear: hearBoxes, take: func(r road, me netip.Addr, lasts time.Duration) error { return takeRoad(root, r, me, lasts) },
-		has: func(card string) (all []netip.Prefix) {
+	return &roads{turn: make(chan bool, 1), cards: func() []net.Interface { return houseCards(root, cable) }, known: map[netip.Prefix]road{}, vain: map[netip.Prefix]time.Time{},
+		hear: hearBoxes, take: func(r road, lasts time.Duration) error { return takeRoad(root, r, lasts) },
+		has: func(card string) (all []netip.Addr) {
 			for a, is := range tryouts(root, card) {
 				var b [16]byte
 				if n, err := hex.Decode(b[:], []byte(a[:min(len(a), 32)])); err != nil || n != 16 || is&(onTrial|isRefused) != 0 {
 					continue
 				}
-				if p := netip.PrefixFrom(netip.AddrFrom16(b), 64).Masked(); isOfHouse(p) || isOfWorld(p) {
-					all = append(all, p)
+				if at := netip.AddrFrom16(b); isOfHouse(netip.PrefixFrom(at, 64)) || isOfWorld(netip.PrefixFrom(at, 64)) {
+					all = append(all, at)
 				}
 			}
 			return
