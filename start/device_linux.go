@@ -206,3 +206,16 @@ func stored(dir string) error {
 	}
 	return nil
 }
+
+// onlyOn ties a listener to one network card. Else a computer on the cable could reach the address
+// of the Wi-Fi, too.
+func onlyOn(card string) func(_, _ string, c syscall.RawConn) error {
+	return func(_, _ string, c syscall.RawConn) (err error) {
+		if e := c.Control(func(fd uintptr) {
+			err = syscall.SetsockoptString(int(fd), syscall.SOL_SOCKET, syscall.SO_BINDTODEVICE, card)
+		}); e != nil {
+			return e
+		}
+		return
+	}
+}

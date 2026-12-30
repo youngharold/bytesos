@@ -44,7 +44,12 @@ type Config struct {
 	Outside *outside.Model `json:"outside"` // the one of a company, for what the others do not know
 
 	Screens []Far `json:"screens"` // of other computers, see view.go
+
+	Updates bool `json:"updates"` // home may give this device new programs, see overair.go
 }
+
+// built says when, in the words that door.Built finds. tools/build-start.sh puts it in
+var built string
 
 func readConfig(file string) (Config, error) {
 	c := Config{Name: "BytesOS", Zone: "UTC", Turn: "left", House: "http://127.0.0.1/status.json", Rest: 120}
@@ -101,7 +106,15 @@ func main() {
 	tty := flag.String("tty", "/dev/tty1", "text screen to keep quiet")
 	computer := flag.Bool("computer", false, "this is an ordinary computer, see pc.go")
 	turned := flag.Int("turned", 0, "how many quarters clockwise the kernel turns the letters on its screen")
+	when := flag.Bool("built", false, "say when this program was built, in seconds since 1970")
 	flag.Parse()
+	if *when {
+		if door.When(built) == 0 {
+			log.Fatal("nobody has written down when I was built")
+		}
+		fmt.Println(door.When(built))
+		return
+	}
 	if *computer {
 		log.Fatal(pcMain(*turned))
 	}
@@ -224,6 +237,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 	if s.door, err = newWay(root, conf.Door); err != nil {
 		log.Print("no door: ", err)
 	}
+	s.air = newOverAir(root, conf, s.door, os.Getenv(fromHome))
 	why, tried := "", time.Now()
 	programs := func() {
 		if conf.Programs == "" || s.shelf != nil {
@@ -275,6 +289,9 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 	show()
 	for {
 		now := time.Now()
+		if s.tendAir(now, touched) {
+			return
+		}
 		// Wake up on the full minute for the clock, more often while somebody
 		// is here, and every second only while the agent thinks
 		rest := time.Duration(conf.Rest) * time.Second
@@ -416,6 +433,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 				look()
 			}
 			show()
+		case <-s.air.rings(): // the work is above
 		case e := <-s.window.news():
 			now = time.Now()
 			was := s.resting

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,7 +73,8 @@ var through = map[string]string{
 const (
 	longestVisit = 4 * time.Hour
 	longestWish  = 10 * time.Minute
-	mostVisitors = 16
+	mostVisitors = 32
+	mostUnknown  = 8 // from one address
 	fullRecord   = 1 << 20
 	mostRecords  = 20
 	mostTalks    = 8
@@ -350,6 +352,7 @@ func (w *Way) open(listen, who string) error {
 			http.Error(r, "the computer: "+err.Error(), http.StatusBadGateway)
 		}}
 	s := &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 8 << 10, Handler: w.gate(p)}
+	visitors := onlyFew(l, s, conf)
 	var end *time.Timer
 	end = time.AfterFunc(longestVisit, func() {
 		if !w.late() {
@@ -364,7 +367,7 @@ func (w *Way) open(listen, who string) error {
 		}
 	}()
 	go func() {
-		if err := s.Serve(tls.NewListener(few{l, make(chan bool, mostVisitors)}, conf)); !errors.Is(err, http.ErrServerClosed) {
+		if err := s.Serve(visitors); !errors.Is(err, http.ErrServerClosed) {
 			log.Print("door: ", err)
 			w.shut()
 		}
@@ -521,28 +524,76 @@ func (w *Way) may(q url.Values) bool {
 	return a != nil && time.Now().Before(w.until) && q.Get("disk") == a.Disk && q.Get("id") == a.ID && q.Get("home") == w.home
 }
 
-// few takes only so many visitors at a time
+// few takes only so many visitors at a time, and from each address only some that have not shown the
+// right key yet. Else one device without a key could take all the places again and again. The next
+// one from there takes the place of the oldest: home may be behind the same address.
 type few struct {
 	net.Listener
 	in chan bool
+
+	mu      sync.Mutex
+	unknown map[string][]*visitor
 }
 
-func (l few) Accept() (net.Conn, error) {
+func onlyFew(l net.Listener, s *http.Server, conf *tls.Config) net.Listener {
+	s.ConnState = func(c net.Conn, how http.ConnState) {
+		if t, ok := c.(*tls.Conn); ok && how == http.StateActive { // it asks something, so its key was the right one
+			if v, ok := t.NetConn().(*visitor); ok {
+				v.known()
+			}
+		}
+	}
+	return tls.NewListener(&few{Listener: l, in: make(chan bool, mostVisitors), unknown: map[string][]*visitor{}}, conf)
+}
+
+func (l *few) Accept() (net.Conn, error) {
 	l.in <- true
 	c, err := l.Listener.Accept()
 	if err != nil {
 		<-l.in
 		return nil, err
 	}
-	return visitor{c, sync.OnceFunc(func() { <-l.in })}, nil
+	v := &visitor{Conn: c, few: l, gone: sync.OnceFunc(func() { <-l.in })}
+	if v.from, _, err = net.SplitHostPort(c.RemoteAddr().String()); err != nil {
+		v.from = c.RemoteAddr().String()
+	}
+	var oldest *visitor
+	l.mu.Lock()
+	all := l.unknown[v.from]
+	if len(all) >= mostUnknown {
+		oldest = all[0]
+	}
+	l.unknown[v.from] = append(all, v)
+	l.mu.Unlock()
+	if oldest != nil {
+		oldest.Close()
+	}
+	return v, nil
 }
 
 type visitor struct {
 	net.Conn
+	few  *few
+	from string
 	gone func()
 }
 
-func (v visitor) Close() error { defer v.gone(); return v.Conn.Close() }
+// known: it has shown the right key, or it is gone
+func (v *visitor) known() {
+	l := v.few
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.unknown[v.from] = slices.DeleteFunc(l.unknown[v.from], func(o *visitor) bool { return o == v })
+	if len(l.unknown[v.from]) == 0 {
+		delete(l.unknown, v.from)
+	}
+}
+
+func (v *visitor) Close() error {
+	v.known()
+	defer v.gone()
+	return v.Conn.Close()
+}
 
 // meet keeps the code up to date, for as long as a computer is on the cable.
 func (s *Screen) meet(c *Computer) {
@@ -564,20 +615,29 @@ func (s *Screen) meet(c *Computer) {
 
 // atHome is the address of this device in the house: not the cable, not itself.
 func atHome(cable string) (string, error) {
-	all, err := net.Interfaces()
+	_, ip, err := inHouse(func(card string) bool { return card == cable })
 	if err != nil {
 		return "", err
 	}
+	return net.JoinHostPort(ip, strconv.Itoa(door.Port)), nil
+}
+
+// inHouse gives the card and the address with which this device is in the network of the house
+func inHouse(not func(card string) bool) (card, ip string, err error) {
+	all, err := net.Interfaces()
+	if err != nil {
+		return "", "", err
+	}
 	for _, i := range all {
-		if i.Flags&net.FlagLoopback != 0 || i.Flags&net.FlagUp == 0 || i.Name == cable {
+		if i.Flags&net.FlagLoopback != 0 || i.Flags&net.FlagUp == 0 || not(i.Name) {
 			continue
 		}
 		as, _ := i.Addrs()
 		for _, a := range as {
 			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsPrivate() {
-				return net.JoinHostPort(n.IP.String(), strconv.Itoa(door.Port)), nil
+				return i.Name, n.IP.String(), nil
 			}
 		}
 	}
-	return "", errors.New("I am not in the house's network")
+	return "", "", errors.New("I am not in the house's network")
 }

@@ -191,6 +191,18 @@ func TestPages(t *testing.T) {
 			s.open(visit{page: "plug"})
 			return s
 		},
+		"device-home": func() *Screen {
+			s := sample(false)
+			s.air = &overAir{sum: "x", sure: true, built: s.now.Unix()}
+			s.open(visit{page: "device"})
+			return s
+		},
+		"device-back": func() *Screen {
+			s := sample(false)
+			s.air = &overAir{bad: true, built: s.now.Unix()}
+			s.open(visit{page: "device"})
+			return s
+		},
 		"home-plug": func() *Screen { s := sample(false); s.plug = Plug{Ready: true, Card: "plug0"}; return s },
 		"log":       func() *Screen { s := sample(false); s.open(visit{page: "log"}); return s },
 		"ask":       func() *Screen { s := sample(false); s.open(visit{page: "ask"}); return s },

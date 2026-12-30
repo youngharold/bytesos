@@ -37,3 +37,7 @@ func tie(*exec.Cmd) {}
 
 func group(c *exec.Cmd)    { c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 func endGroup(c *exec.Cmd) { syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
+
+func onlyOn(string) func(_, _ string, _ syscall.RawConn) error {
+	return func(_, _ string, _ syscall.RawConn) error { return errNotHere }
+}

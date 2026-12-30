@@ -58,6 +58,33 @@ The [drive that starts an old computer](../docs/plug.md) shows the same start sc
 
 `tools/screen-test.sh old|new|secure` starts a virtual computer, uses its keyboard and mouse, and keeps pictures of its screen. With a model as the second word, it also asks it something.
 
+## New versions without a cable
+Home can give a phone a newer start screen over the Wi-Fi. This is off until `start.json` on the phone has both lines:
+
+```json
+"door": "the name that out/reach name prints", "updates": true
+```
+
+**Whoever has the key of your home can then run any program on the phone, with all rights**, and so read what is on it: the key of the Wi-Fi, notes, programs. Leave it off if you do not need it.
+
+```
+tools/build-start.sh                             # a newer out/start. The time of the build is in it
+out/reach -at ADDRESS -phone KEY phone state     # what runs there. KEY is in the phone's /data/settings/door.name
+out/reach -at ADDRESS phone give out/start       # from here on it knows the phone's key
+out/reach -at ADDRESS phone use                  # as soon as nobody needs the screen
+```
+
+- **Only home gets in.** The phone listens on port 4245, on its Wi-Fi card and not on the cable. Both sides show their keys, as at [the plug](../docs/plug.md). One visitor at a time.
+- **It takes only what is on a short list:** `start`, `plug.img` for [the plug](../docs/plug.md), and `llama-pc-v2` and `llama-pc-v3`, the AI programs for the computers that it starts. Each has its sum, and takes the place of the old one only when all of it is there. While the phone is the drive of a computer, it does not take another drive.
+- **It waits for you.** The new one begins when the screen rests, or when nobody has touched it for two minutes, and never while the phone is on the cable of a computer, writes a program or copies something. After a restart it begins in any case.
+- **It has to prove itself, each time it begins.** Its main loop has to go round for five minutes without standing still. The very first time home also has to look at it (`phone state`, `tools/over-air.sh` of Second Shift does that): one that home cannot reach could never be replaced. After two beginnings without that, the built-in one runs.
+- **What happens to one that fails:** if it has never proved itself, the phone does not take it again. It remembers the last twenty. If it has at some time, or if it ran well and home did not look at it for 15 minutes, it is only put aside. The built-in one runs until home gives it again. Two power cuts within five minutes are enough for that, or four ends in a row within six hours each.
+- **Nobody has to come.** One that hangs at its beginning is ended after 15 minutes, and one that hangs later ends itself after ten. So a dead screen can last up to three quarters of an hour. Restarting the phone two or three times is faster. That part is [job-start](https://github.com/youngharold/second-shift/blob/main/initramfs/job-start) in Second Shift.
+- **It takes no new one while it does not know the date,** as after a start without a network.
+- **You see it.** "This device" says where the programs come from and how old they are, and what home has given is under what happened.
+
+It has a test (`tools/over-air-test.sh`), but so far it has run only with pretended phones.
+
 ## Try it
 ```
 tools/build-start.sh                  # out/start for a 64-bit ARM device

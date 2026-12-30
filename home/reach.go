@@ -88,6 +88,9 @@ const help = `reach  works on a computer that was started from the plug, through
   reach wifi-off              forget the Wi-Fi
   reach phone-off             the phone that put BytesOS there may do nothing
                               more with it
+  reach phone give FILE...    new programs for the phone itself, over the Wi-Fi:
+                              out/start, plug.img and others. Then
+                              reach phone use, and reach phone state
   reach wifi-file NAME FILE   a file with this Wi-Fi for a stick, see
                               tools/make-stick.sh
   reach install DISK PLUG.IMG put BytesOS on one of its disks, for example sda.
@@ -187,6 +190,9 @@ func sameHome(do []string, sudo string, given bool) error {
 }
 
 func run(out io.Writer, at, phone, on, file string, do []string) error {
+	if len(do) == 3 && do[0] == "phone" && do[1] == "built" { // that needs no key
+		return whenBuilt(out, do[2])
+	}
 	key, err := door.Load(file)
 	if err != nil {
 		return err
@@ -222,6 +228,9 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 			}
 		}
 		return startOne(out, door.Name(door.Public(key)), do[1], only)
+	}
+	if do[0] == "phone" {
+		return toPhone(out, key, at, phone, file+".phone", do[1:])
 	}
 	cards := file + ".cards"
 	if do[0] == "wake" && len(do) == 2 {

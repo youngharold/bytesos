@@ -72,6 +72,7 @@ type leaving struct {
 }
 
 func (s *Screen) leave(how, say string) {
+	s.air.leaves()
 	p := s.root + please
 	err := os.WriteFile(p+".new", []byte(how+"\n"), 0o600)
 	if err == nil {

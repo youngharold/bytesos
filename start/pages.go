@@ -133,6 +133,8 @@ type Screen struct {
 	giving  giving  // the one that goes to the computer on the cable
 
 	pc *pc // on an ordinary computer, see pc.go
+
+	air *overAir // new programs from home, see overair.go
 }
 
 func (s *Screen) under(x, y int) (p place) {
@@ -688,6 +690,7 @@ func (s *Screen) device(c *canvas) {
 	}
 	s.touchable(c, r, func(s *Screen) { s.pad = pad{}; s.open(visit{page: "lock"}) })
 	c.text("title", r.x+40, r.y+116, accent, "Lock")
+	c.text("small", margin, r.y-30, grey, c.cut("small", s.air.says(), c.w-2*margin))
 }
 
 // choice is one of several answers, of which one is always chosen.
