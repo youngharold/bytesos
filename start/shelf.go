@@ -221,7 +221,7 @@ func (s *Screen) letWrite(far bool) {
 		m.who = "The AI on " + a.Name
 		who := m.who
 		ask = func(ctx context.Context, text string) (string, error) {
-			t, err := a.talk(ctx, map[string]any{"max_tokens": 16000, "messages": []map[string]string{{"role": "user", "content": text}}})
+			t, err := a.talk(ctx, map[string]any{"max_tokens": 16000, "messages": []map[string]string{{"role": "user", "content": text}}}, nil)
 			if err != nil && ctx.Err() == nil {
 				log.Print("a program: ", err)
 				err = errors.New(who + " does not answer. Is it switched on, and is this device at home?")

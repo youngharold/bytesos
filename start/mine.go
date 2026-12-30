@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -196,13 +197,17 @@ func houseCards(root, cable string) (all []net.Interface) {
 		if i.Flags&net.FlagLoopback != 0 || i.Flags&net.FlagUp == 0 || i.Flags&net.FlagMulticast == 0 || i.Name == cable || strings.HasPrefix(i.Name, "plug") {
 			continue
 		}
-		house, ready := false, false
+		house, ready, refused := false, false, false
 		look := func() {
 			as, _ := i.Addrs()
+			tried := tryouts(root, i.Name)
 			for _, a := range as {
 				if n, ok := a.(*net.IPNet); ok {
 					house = house || n.IP.To4() != nil && n.IP.IsPrivate()
-					ready = ready || n.IP.To4() == nil && n.IP.IsLinkLocalUnicast()
+					if n.IP.To4() == nil && n.IP.IsLinkLocalUnicast() {
+						is := tried[hex.EncodeToString(n.IP)]
+						ready, refused = ready || is&(onTrial|isRefused) == 0, refused || is&isRefused != 0
+					}
 				}
 			}
 		}
@@ -220,15 +225,48 @@ func houseCards(root, cable string) (all []net.Interface) {
 				continue
 			}
 		}
-		for range 30 { // a new address is tried out for a moment first
-			if look(); ready {
-				all = append(all, i)
+		// A new address is tried out for a moment first. A card that gets none does not hold up everything
+		// else each time
+		tries := 30
+		if was, is := inVain.Load(i.Name); is && time.Since(was.(time.Time)) < time.Minute {
+			tries = 1
+		}
+		for n := range tries {
+			if n > 0 {
+				time.Sleep(100 * time.Millisecond)
+			}
+			if look(); ready || refused {
 				break
 			}
-			time.Sleep(100 * time.Millisecond)
+		}
+		if ready {
+			all = append(all, i)
+		} else if tries > 1 {
+			inVain.Store(i.Name, time.Now())
 		}
 	}
 	return
+}
+
+var inVain sync.Map // cards that did not get an address, and when
+
+const (
+	onTrial   = 0x40 // the kernel still asks whether another one has this address, for about a second
+	isRefused = 0x08 // another one has it, so nothing goes out from it, ever
+)
+
+// tryouts has the IPv6 addresses of a card, and what the kernel says about each. One that is being tried out
+// stands in the list already
+func tryouts(root, card string) map[string]uint64 {
+	all := map[string]uint64{}
+	b, _ := os.ReadFile(filepath.Join(root, "proc/net/if_inet6"))
+	for l := range strings.Lines(string(b)) {
+		if w := strings.Fields(l); len(w) == 6 && w[5] == card {
+			flags, _ := strconv.ParseUint(w[4], 16, 32)
+			all[w[0]] = flags
+		}
+	}
+	return all
 }
 
 // seekOurs asks in the house who knows this device, and says where each one of names answers. That is

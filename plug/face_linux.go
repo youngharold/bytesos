@@ -600,7 +600,7 @@ func (f *face) orders(ctx context.Context, h *http.Client, deeds *keep.Queue) {
 			}
 			go func() {
 				var status int
-				var answer []byte
+				var answer io.ReadCloser
 				if shop := f.shop.Load(); o.Do == "ask" {
 					status, answer = shop.answers(ctx, o.Body)
 				} else {
@@ -609,8 +609,10 @@ func (f *face) orders(ctx context.Context, h *http.Client, deeds *keep.Queue) {
 				if o.Do == "recall" {
 					note("does the AI know the list of wishes already? %v", status == http.StatusOK)
 				}
-				busy.Store(false) // the next one comes as soon as this answer is there
-				put(h, fmt.Sprintf("/answer?status=%d", status), answer)
+				done := sync.OnceFunc(func() { busy.Store(false) }) // once: after that it can be busy with the next question
+				pour(ctx, h, fmt.Sprintf("/answer?status=%d", status), &ends{answer, done})
+				answer.Close()
+				done()
 			}()
 		}
 	}
@@ -625,6 +627,35 @@ func get(ctx context.Context, h *http.Client, path string, most time.Duration) (
 func put(h *http.Client, path string, b []byte) error {
 	_, err := speak(context.Background(), h, "PUT", path, b, 20*time.Second)
 	return err
+}
+
+// ends says so at the end, before whoever reads it knows: the next question comes as soon as this answer is there
+type ends struct {
+	io.Reader
+	end func()
+}
+
+func (e *ends) Read(b []byte) (int, error) {
+	n, err := e.Reader.Read(b)
+	if err != nil {
+		e.end()
+	}
+	return n, err
+}
+
+// pour passes an answer on while it is still being found
+func pour(ctx context.Context, h *http.Client, path string, from io.Reader) error {
+	ctx, stop := context.WithTimeout(ctx, mostThinking)
+	defer stop()
+	r, err := http.NewRequestWithContext(ctx, "PUT", "http://start"+path, from)
+	if err != nil {
+		return err
+	}
+	a, err := h.Do(r)
+	if err != nil {
+		return err
+	}
+	return a.Body.Close()
 }
 
 func speak(ctx context.Context, h *http.Client, how, path string, b []byte, most time.Duration) ([]byte, error) {

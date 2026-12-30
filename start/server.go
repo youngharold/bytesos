@@ -119,6 +119,8 @@ func (s *Screen) writeKept() error {
 func (s *Screen) recall() {
 	s.readLock()
 	s.readScreens()
+	s.readLights()
+	s.readTimes()
 	if s.recalled {
 		return
 	}

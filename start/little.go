@@ -200,6 +200,7 @@ func (s *Screen) list(c *canvas, y int, rows []listed) {
 	for i, r := range rows {
 		b := rect{margin - 40, y + i*high, c.w - 2*margin + 80, high}
 		s.touchable(c, b, r.do)
+		s.places[len(s.places)-1].say = r.title
 		foot := b.y + high/2 + 24
 		if r.small != "" && high >= 190 {
 			foot -= 36

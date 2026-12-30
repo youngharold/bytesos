@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -17,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -103,6 +103,24 @@ func (p *pc) order(o Order) {
 	}
 }
 
+// spoken is an answer on its way to whoever has asked
+type spoken struct {
+	io.Reader
+	begun atomic.Bool
+	once  sync.Once
+	done  chan bool
+}
+
+func (a *spoken) Read(b []byte) (int, error) {
+	a.begun.Store(true)
+	return a.Reader.Read(b)
+}
+
+func (a *spoken) Close() error {
+	a.once.Do(func() { close(a.done) })
+	return nil
+}
+
 // wire carries the questions to the model through the first program.
 type wire struct {
 	orders  chan<- Order
@@ -115,7 +133,8 @@ func (w wire) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	select { // an answer that came too late the last time
-	case <-w.answers:
+	case a := <-w.answers:
+		a.Body.Close()
 	default:
 	}
 	do := "ask"
@@ -175,6 +194,8 @@ type Touch struct {
 	Y    int    `json:"y"`
 	Two  bool   `json:"two"` // and there is another finger
 }
+
+var waitsFor = 10 * time.Second // an answer that nobody reads. Shorter in a test
 
 // serve is the side of the first program. It waits until each piece of news is on
 // the screen. So it notices when this program hangs.
@@ -243,11 +264,25 @@ func serve(l net.Listener, in chan<- told, orders <-chan Order, answers chan<- *
 		pass(w, r, told{touch: &t})
 	})
 	mux.HandleFunc("PUT /answer", func(w http.ResponseWriter, r *http.Request) {
-		if b := body(w, r); b != nil {
-			code, _ := strconv.Atoi(r.URL.Query().Get("status"))
+		// It can come in pieces, as fast as the model finds its words
+		b := &spoken{Reader: http.MaxBytesReader(w, r.Body, 1<<20), done: make(chan bool)}
+		code, _ := strconv.Atoi(r.URL.Query().Get("status"))
+		w.Header().Set("Connection", "close") // or the rest would still be read to its end after nobody wants it
+		select {
+		case answers <- &http.Response{StatusCode: code, Header: http.Header{}, Body: b}:
+		default:
+			return
+		}
+		for {
 			select {
-			case answers <- &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(b))}:
-			default:
+			case <-b.done:
+				return
+			case <-r.Context().Done():
+				return
+			case <-time.After(waitsFor):
+				if !b.begun.Load() { // nobody waits for it any more
+					return
+				}
 			}
 		}
 	})
@@ -472,7 +507,7 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 	ask := func() {
 		select {
 		case q := <-s.question:
-			facts, look := p.look.facts(), p.look
+			facts, look, tell := p.look.facts(), p.look, s.listens(1500*time.Millisecond)
 			p.offers, p.sure, warm = nil, false, true
 			go func() {
 				model.Lock()
@@ -488,7 +523,7 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 					answers <- reply{by: "this computer"}
 					return
 				}
-				t, err := s.conf.Agent.say(ctx, map[string]any{"max_tokens": 120, "chat_template_kwargs": map[string]bool{"enable_thinking": false}}, pcRole, facts+"\nThe question: "+q)
+				t, err := s.conf.Agent.say(ctx, map[string]any{"max_tokens": 120, "chat_template_kwargs": map[string]bool{"enable_thinking": false}}, tell, pcRole, facts+"\nThe question: "+q)
 				answers <- reply{text: t, by: "this computer", err: err}
 			}()
 		default:
@@ -616,13 +651,15 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 				return err
 			}
 			continue
+		case f := <-s.help.later:
+			f(s)
 		case much := <-wanted:
 			if p.offers, p.sure = p.look.offers(much); len(p.offers) > 0 && s.at().page == "ask" {
 				p.focus, p.deaf = 1, time.Now().Add(time.Second) // Enter was for the question
 				awake()
 			}
 		case a := <-answers:
-			s.asking, s.answer, s.badly, s.by = time.Time{}, plain.Replace(a.text), a.err != nil, a.by
+			s.asking, s.answer, s.badly, s.by = time.Time{}, onlyWords(a.text), a.err != nil, a.by
 			if s.at().page == "ask" && len(p.offers) == 0 {
 				p.focus, p.deaf = lastPlace, time.Now().Add(time.Second) // "Ask something else"
 			}
@@ -660,9 +697,9 @@ func pcRun(g *glass, c *canvas, mice <-chan move, in <-chan told, orders chan Or
 // wall is what the clock on the wall shows. The one in an old computer can be anywhere.
 func (p *pc) wall(t time.Time) time.Time { return t.Add(time.Duration(p.look.Ahead) * time.Second) }
 
-// mostThink is more than the first program allows for one question, see ask in
+// mostThink is more than the first program allows for one question, see mostThinking in
 // ../plug/work.go. So it always answers first, and no answer comes to the wrong question.
-const mostThink = 6 * time.Minute
+const mostThink = 11 * time.Minute
 
 // pcDraw is the page of a computer that has just been asked for.
 func (s *Screen) pcDraw(c *canvas) {

@@ -671,9 +671,18 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 		}
 		defer s.asks.Unlock()
 		code, answer := s.answers(r.Context(), q)
+		defer answer.Close()
 		w.Header().Set("Content-Type", http.DetectContentType(nil)) // whatever it is, it is only text
 		w.WriteHeader(code)
-		w.Write(answer)
+		defer until.SetWriteDeadline(time.Time{})
+		for b := make([]byte, 16<<10); ; { // each word goes on as soon as it is there
+			n, err := answer.Read(b)
+			until.SetWriteDeadline(time.Now().Add(mostArriving)) // a phone that has gone does not hold it
+			if _, bad := w.Write(b[:n]); bad != nil || err != nil {
+				return
+			}
+			until.Flush()
+		}
 	})
 	mux.HandleFunc("/talk/{name}/", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
@@ -697,6 +706,7 @@ func onlyTexts(q []byte) ([]byte, error) {
 	}
 	var got struct {
 		Messages []said `json:"messages"`
+		Stream   bool   `json:"stream"` // word by word
 	}
 	if err := json.Unmarshal(q, &got); err != nil {
 		return nil, err
@@ -709,7 +719,11 @@ func onlyTexts(q []byte) ([]byte, error) {
 			return nil, errors.New("who says that?")
 		}
 	}
-	return json.Marshal(map[string]any{"model": "ai", "temperature": 0.2, "max_tokens": mostAnswer, "messages": got.Messages, "chat_template_kwargs": map[string]bool{"enable_thinking": false}})
+	all := map[string]any{"model": "ai", "temperature": 0.2, "max_tokens": mostAnswer, "messages": got.Messages, "chat_template_kwargs": map[string]bool{"enable_thinking": false}}
+	if got.Stream {
+		all["stream"], all["return_progress"] = true, true
+	}
+	return json.Marshal(all)
 }
 
 // talk passes one question of home on to the program. The socket lies in a
@@ -732,7 +746,7 @@ func (s *workshop) talk(socket, under string) http.Handler {
 // aiName is the job that the start screen asks, see home/ai.go
 const aiName = "ai"
 
-var notReady = []byte("it is not ready yet")
+const notReady = "it is not ready yet"
 
 const (
 	mostLoading  = 3 * time.Minute  // from an old disk into the memory
@@ -743,12 +757,13 @@ var askAgain = time.Second
 
 // answers is ask for a question of a person. Its program answers with 503 as long as it still loads the
 // model, and before that it does not listen yet. Nobody should have to ask twice because of that.
-func (s *workshop) answers(ctx context.Context, question []byte) (status int, answer []byte) {
+func (s *workshop) answers(ctx context.Context, question []byte) (status int, answer io.ReadCloser) {
 	for end := time.Now().Add(mostLoading); ; {
 		status, answer = s.ask(ctx, "/v1/chat/completions", question)
 		if status != http.StatusServiceUnavailable || !s.runs(aiName) || time.Now().After(end) {
 			return
 		}
+		answer.Close()
 		select {
 		case <-ctx.Done():
 			return
@@ -767,40 +782,49 @@ func (s *workshop) runs(name string) bool {
 	return w != nil && w.w.Runs
 }
 
-// ask brings a question from the screen of this computer to the model that runs here
-func (s *workshop) ask(ctx context.Context, path string, question []byte) (status int, answer []byte) {
+// ask brings a question from the screen of this computer to the model that runs here. The answer can
+// come word by word, and closing it ends the work on it.
+func (s *workshop) ask(ctx context.Context, path string, question []byte) (status int, answer io.ReadCloser) {
 	if s == nil {
-		return http.StatusServiceUnavailable, notReady
+		return http.StatusServiceUnavailable, only(notReady)
 	}
 	s.mu.Lock()
 	w := s.all[aiName]
 	s.mu.Unlock()
 	if w == nil {
-		return http.StatusServiceUnavailable, notReady
+		return http.StatusServiceUnavailable, only(notReady)
 	}
 	ctx, stop := context.WithTimeout(ctx, mostThinking)
-	defer stop()
 	r, err := http.NewRequestWithContext(ctx, "POST", "http://worker"+path, bytes.NewReader(question))
 	if err != nil {
-		return http.StatusInternalServerError, nil
+		stop()
+		return http.StatusInternalServerError, only("")
 	}
 	r.Header.Set("Content-Type", "application/json")
 	a, err := (&http.Transport{DisableKeepAlives: true, MaxResponseHeaderBytes: 16 << 10, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return s.dial(ctx, filepath.Join(w.in.Dir, "talk", "door.sock"))
 	}}).RoundTrip(r)
 	if err != nil {
-		return http.StatusServiceUnavailable, notReady
+		stop()
+		return http.StatusServiceUnavailable, only(notReady)
 	}
-	defer a.Body.Close()
 	if err := sane(a); err != nil {
-		return http.StatusBadGateway, nil
+		a.Body.Close()
+		stop()
+		return http.StatusBadGateway, only("")
 	}
-	answer, err = io.ReadAll(io.LimitReader(a.Body, 128<<10))
-	if err != nil {
-		return http.StatusBadGateway, nil
-	}
-	return a.StatusCode, answer
+	return a.StatusCode, &spoken{io.LimitReader(a.Body, 512<<10), func() { a.Body.Close(); stop() }}
 }
+
+// spoken is an answer that may still be on its way
+type spoken struct {
+	io.Reader
+	end func()
+}
+
+func (a *spoken) Close() error { a.end(); return nil }
+
+func only(text string) io.ReadCloser { return io.NopCloser(strings.NewReader(text)) }
 
 // quiet is for messages that a program could cause. The screen of this computer
 // belongs to its owner.

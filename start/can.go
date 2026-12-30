@@ -18,11 +18,12 @@ import (
 
 // act is one of these things
 type act struct {
-	deed               // do is what the model says to name it
-	why  string        // and when it should
-	of   string        // many that differ only in a name: what stands for all of them
-	also bool          // the house has two of this name, so this one has another here
-	run  func(*Screen) // after the press
+	deed                          // do is what the model says to name it
+	why  string                   // and when it should
+	of   string                   // many that differ only in a name: what stands for all of them
+	also bool                     // the house has two of this name, so this one has another here
+	run  func(*Screen)            // after the press
+	fill func(string) (act, bool) // the rest of the line says more than a name: what the owner wants there
 }
 
 const (
@@ -82,6 +83,9 @@ func (s *Screen) can() (all []act) {
 			}
 		}
 		add("news", "Show what happened", "", "show the list of all that happened lately", func(s *Screen) { s.open(visit{page: "log"}) })
+	}
+	if s.pc == nil {
+		s.canLight(&all, add, each)
 	}
 	add("screen", "Add another computer", "Its address and its password are needed", "show the screen of a computer that is not known here yet, so that the owner can see it and work there: this adds it to the list first; it must run already; never to start, repair or install one", func(s *Screen) { s.addFar(Far{}) })
 	for _, f := range s.conf.Screens {
@@ -151,7 +155,9 @@ func (s *Screen) can() (all []act) {
 func inWords(all []act) map[string]string {
 	m, names, twice := map[string]string{}, map[string][]string{}, []string{}
 	for _, a := range all {
-		if a.of == "" {
+		if a.fill != nil {
+			m[a.of] = a.why
+		} else if a.of == "" {
 			m[a.do] = a.why
 		} else if m[a.of] = a.why; !strings.HasPrefix(a.of, "show ") {
 			_, n, _ := strings.Cut(a.do, " ")
@@ -214,10 +220,15 @@ func match(all []act, do string) (act, bool) {
 	if i < 0 {
 		i = slices.IndexFunc(all, func(a act) bool { return strings.EqualFold(a.do, do) })
 	}
-	if i < 0 {
-		return act{}, false
+	if i >= 0 {
+		return all[i], true
 	}
-	return all[i], true
+	for _, a := range all {
+		if n := len(a.do) + 1; a.fill != nil && len(do) > n && strings.EqualFold(do[:n], a.do+" ") {
+			return a.fill(do[n:])
+		}
+	}
+	return act{}, false
 }
 
 // find is what a name means now. Something can have gone since it was said.

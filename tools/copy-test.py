@@ -67,7 +67,7 @@ if obeys:
         while time.time() < end and "works and listens" not in p[1]: p = c.home("-on", "Kitchen", "work"); time.sleep(3)
         ok("ai  works and listens" in p[1] and "kept on its disk" in p[1], f"its AI is awake {time.time() - t:.0f} s after the phone has gone:", p[1]); shot("mind")
     if mind:                                       # the phone may ask it as well
-        look("here", 30); got = do("ask What computer is this? How much memory is there?", "ITS-AI"); ok(got[1:3] == ["true", "true"] and len(got) > 6, "the phone asks its AI:", *got)
+        look("here", 30); got = do("ask What computer is this? How much memory is there?", "ITS-AI"); ok(got[1:3] == ["true", "true"] and int(got[3]) > 1 and int(got[4]) > 2 and len(got) > 9, "the phone asks its AI, and sees how it reads and then each word:", *got)
     p = c.home("find"); ok("Kitchen laptop" in p[1] and "new here" not in p[1], "and knows it now:", p[1])
 else:
     p = c.home("find"); ok(p[1] == "", "nobody else finds it", *p)

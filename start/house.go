@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -251,23 +252,26 @@ func (a *Agent) ask(ctx context.Context, question string, h *House, o Own, can m
 	if err != nil {
 		return "", err
 	}
-	return a.say(ctx, map[string]any{"max_tokens": 4000}, role, "The state of the house:\n"+string(state)+"\n\nThe question: "+question)
+	return a.say(ctx, map[string]any{"max_tokens": 4000}, nil, role, "The state of the house:\n"+string(state)+"\n\nThe question: "+question)
 }
 
 // Away from home nobody answers at all, and then the own model should not wait long
 var models = &http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: (&net.Dialer{Timeout: 4 * time.Second}).DialContext}}
 
-// say sends one text and returns the answer.
-func (a *Agent) say(ctx context.Context, more map[string]any, role, text string) (string, error) {
+// say sends one text and returns the answer. tell hears it as it comes, if there is one.
+func (a *Agent) say(ctx context.Context, more map[string]any, tell tells, role, text string) (string, error) {
 	more["temperature"] = 0.2
 	more["messages"] = []map[string]string{{"role": "system", "content": role}, {"role": "user", "content": text}}
-	s, err := a.talk(ctx, more)
+	s, err := a.talk(ctx, more, tell)
 	t := []rune(s)
 	return string(t[:min(len(t), 1500)]), err // no screen here has room for more
 }
 
-func (a *Agent) talk(ctx context.Context, more map[string]any) (string, error) {
+func (a *Agent) talk(ctx context.Context, more map[string]any, tell tells) (string, error) {
 	more["model"] = a.Model
+	if tell != nil {
+		more["stream"], more["return_progress"] = true, true
+	}
 	body, err := json.Marshal(more)
 	if err != nil {
 		return "", err
@@ -282,11 +286,12 @@ func (a *Agent) talk(ctx context.Context, more map[string]any) (string, error) {
 		return "", err
 	}
 	defer got.Body.Close()
-	return answerIn(got.StatusCode, io.LimitReader(got.Body, 1<<20))
+	return answerIn(got.StatusCode, io.LimitReader(got.Body, 1<<20), tell)
 }
 
-// answerIn takes the text out of what such a model sends back
-func answerIn(code int, body io.Reader) (string, error) {
+// answerIn takes the text out of what such a model sends back. It may come in one piece although
+// somebody wanted to hear it word by word: a computer with an older BytesOS does that.
+func answerIn(code int, body io.Reader, tell tells) (string, error) {
 	var out struct {
 		Choices []struct {
 			Message struct {
@@ -296,6 +301,13 @@ func answerIn(code int, body io.Reader) (string, error) {
 	}
 	if code != http.StatusOK {
 		return "", fmt.Errorf("it answers with %d", code)
+	}
+	if tell != nil {
+		b := bufio.NewReader(body)
+		if first, err := b.Peek(1); err == nil && first[0] != '{' {
+			return wordByWord(b, tell)
+		}
+		body = b
 	}
 	if err := json.NewDecoder(body).Decode(&out); err != nil {
 		return "", err

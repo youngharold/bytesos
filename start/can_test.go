@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"bytesos/lights"
 )
 
 func TestNamed(t *testing.T) {
@@ -70,16 +72,16 @@ func withOffers(t *testing.T) *Screen {
 func TestCan(t *testing.T) {
 	s := withOffers(t)
 	m := inWords(s.can())
-	for _, k := range []string{"show NAME", "keep NAME", "news", "computer", "full", "lock", "off", "rest", "screen"} {
+	for _, k := range []string{"show NAME", "keep NAME", "news", "computer", "full", "lock", "off", "rest", "screen", "lights"} {
 		if m[k] == "" {
 			t.Errorf("the model does not hear of %q: %v", k, m)
 		}
 	}
-	if len(m) != 9 || !strings.Contains(m["keep NAME"], "NAME is one of: Media server") || strings.Contains(m["show NAME"], "Media") {
+	if len(m) != 10 || !strings.Contains(m["keep NAME"], "NAME is one of: Media server") || strings.Contains(m["show NAME"], "Media") {
 		t.Error(m)
 	}
 	for _, c := range []struct{ do, page, name string }{
-		{"show media SERVER", "check", "Media server"}, {"keep Media server", "check", "Media server"}, {"news", "log", ""}, {"computer", "plug", ""}, {"full", "battery", ""}, {"clock", "home", ""}, {"half", "battery", ""}, {"off", "off", ""},
+		{"show media SERVER", "check", "Media server"}, {"keep Media server", "check", "Media server"}, {"news", "log", ""}, {"computer", "plug", ""}, {"lights", "lamps", ""}, {"full", "battery", ""}, {"clock", "home", ""}, {"half", "battery", ""}, {"off", "off", ""},
 	} {
 		s.way = []visit{{page: "home"}, {page: "ask"}}
 		if s.offers = []string{c.do}; len(s.still()) != 1 {
@@ -226,7 +228,7 @@ func TestAskAndCan(t *testing.T) {
 	defer srv.Close()
 	s := withOffers(t)
 	a := &Agent{URL: srv.URL + "/v1", Model: "m", Name: "the desk computer"}
-	r := (&Config{Agent: a}).answer("Go to sleep", s.house, s.own, s.can())
+	r := (&Config{Agent: a}).answer("Go to sleep", s.house, s.own, s.can(), nil)
 	if text, do := named(r.text, r.can); r.err != nil || r.by != a.Name || text != "The button makes the screen dark." || len(do) != 1 {
 		t.Error(r.text, r.by, r.err)
 	}
@@ -298,9 +300,9 @@ func TestCanExam(t *testing.T) {
 		{"I am taking you to the garden for a few hours", "full"}, {"charge up", "full"}, {"good night", "rest"}, {"it is too bright in here, screen off", "rest"},
 		{"my dad's computer does not start any more, can you look at it?", "computer"}, {"put BytesOS on the old laptop", "computer"},
 		{"what happened last night?", "-|news"}, {"Is everything all right?", "-"}, {"how warm are you?", "-"}, {"which websites are slow?", "-|show"},
-		{"turn on the kitchen light", "-"}, {"send my sister a message", "-"}, {"delete everything", "-"}, {"thank you", "-"}, {"what can you do?", "-"},
+		{"turn on the kitchen light", "lights"}, {"send my sister a message", "-"}, {"delete everything", "-"}, {"thank you", "-"}, {"what can you do?", "-"},
 		{"I drank two glasses", "open Water"}, {"is the water in the pool warm?", "-"}, {"stop showing the server all the time", "-"}, {"wake me at seven", "-|make"},
-		{"switch yourself off", "off"}, {"restart please", "off"}, {"turn off the tv", "-"},
+		{"switch yourself off", "off"}, {"restart please", "off"}, {"turn off the tv", "-|lights"},
 		{"let me see what is on the old desktop", "see Old desktop"}, {"I want to work on my Mac from here", "see Mac"}, {"be a second monitor for the Mac", "display Mac"},
 		{"leave the old desktop's screen on all day", "display Old desktop"}, {"is my Mac on?", "-|see Mac"}, {"show me the TV", "-"},
 		{"lock yourself", "lock"}, {"children are coming over, make sure they cannot use you", "lock"}, {"lock the front door", "-"}, {"I want another pin", "lock"},
@@ -315,6 +317,16 @@ func TestCanExam(t *testing.T) {
 			{"now start the next old computer", "computer"}, {"let me see what is on the old desktop", "see Old desktop"}, {"I want to see the screen of my laptop upstairs too", "screen|-"}, {"show me the media server", "show Media server"}, {"thank you", "-"},
 			{"copy yourself", "copy"}, {"put BytesOS on this old laptop", "copy"}, {"install yourself on the computer you are plugged into", "copy"}, {"make this computer like you", "copy"}, {"take over that machine for good", "copy"},
 			{"is there anything wrong with this computer?", "-|cable|computer"}, {"which of my old computers are running?", "ours"}, {"erase the disk", "-|copy"}, {"save the files of this computer first", "-|cable|computer"}}
+	}
+	if os.Getenv("LIGHTS") != "" {
+		h := &lampHome{Place: lights.Place{Kind: "hue", ID: "x", Name: "Bridge"}}
+		for _, n := range [][2]string{{"Reading lamp", "Living room"}, {"Floor lamp", "Living room"}, {"Ceiling", "Living room"}, {"Ceiling", "Bedroom"}, {"Night light", "Bedroom"}, {"Kitchen counter", "Kitchen"}, {"Coffee machine", ""}, {"Freezer", ""}} {
+			h.Bulbs = append(h.Bulbs, &bulb{ID: n[0] + n[1], Name: n[0], Room: n[1], Plug: n[1] == "", at: h})
+		}
+		s.lamps = lamps{read: true, all: []*lampHome{h}}
+		all = [][2]string{{"turn on the light over the kitchen counter", "switch on Kitchen counter"}, {"it is too dark to read here", "switch on Reading lamp|lights"}, {"good night", "rest|lights off"}, {"everything off, we are leaving the house", "lights off|off"},
+			{"make me a coffee", "switch on Coffee machine|-"}, {"switch the freezer off", "switch off Freezer"}, {"the bedroom ceiling light please", "switch on Ceiling (Bedroom)"}, {"which lights are on?", "lights"},
+			{"dim the floor lamp a bit", "lights"}, {"turn on the tv", "-"}, {"is it dark outside?", "-"}, {"show me the media server", "show Media server"}, {"all lights out", "lights off"}, {"switch the lamp in the garage on", "-|lights"}, {"turn all lamps off every night at eleven", "lamp time 23:00 every day off all lamps"}, {"wake me with the reading lamp at 6:30", "lamp time 06:30 once on Reading lamp|lamp time 06:30 every day on Reading lamp|lamp time 06:30 weekdays on Reading lamp"}, {"porch and garage: which lamps go off by themselves?", "lamp times"}, {"I want the ceiling light on at 7 pm on weekends", "lamp time 19:00 weekend on Ceiling (Living room)|lamp time 19:00 weekend on Ceiling (Bedroom)"}}
 	}
 	right := 0
 	for _, c := range all {

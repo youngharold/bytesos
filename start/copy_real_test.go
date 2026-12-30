@@ -124,8 +124,21 @@ func TestRealCopy(t *testing.T) {
 			if s.put(rest); s.asking.IsZero() {
 				t.Fatal(s.answer)
 			}
-			next(mostWaiting + time.Minute)
-			fmt.Println("ITS-AI", s.fleet.seen[s.ours()[0].Name].is.AI, !s.badly, time.Since(from).Round(time.Second), s.answer)
+			// How often it says how far it is with reading, when the first word comes, and how often there are more
+			reads, words, first, was := 0, 0, time.Duration(0), ""
+			for !s.asking.IsZero() {
+				next(mostWaiting + time.Minute)
+				switch said, read := s.soFar(); {
+				case said != "" && said != was:
+					if words++; words == 1 {
+						first = time.Since(from)
+					}
+					was = said
+				case said == "" && read > 0:
+					reads++
+				}
+			}
+			fmt.Println("ITS-AI", s.fleet.seen[s.ours()[0].Name].is.AI, !s.badly, reads, words, first.Round(time.Second), time.Since(from).Round(time.Second), s.answer)
 			s.back() // it looks for its computers only on their pages
 		case "give": // one of the ready programs, over the network of the house
 			if s.shelf == nil {

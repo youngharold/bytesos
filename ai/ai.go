@@ -71,5 +71,6 @@ const (
 // So the list is read only once, and that is worth 110 MB
 func Run(cores int) []string {
 	return []string{Program, "-m", "/job/" + Model, "--host", "/talk/door.sock", "-c", "8192", "--parallel", "2",
+		"-b", "64", // it says after each portion how much it has read, and that costs 1 % of its speed
 		"-t", fmt.Sprint(max(1, cores)), "--cache-ram", "0", "--no-warmup", "--slot-save-path", "/job"}
 }

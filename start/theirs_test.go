@@ -203,13 +203,13 @@ func TestLeaveTheirs(t *testing.T) {
 			t.Error(name, ": the late answer stands there: ", s.answer)
 		}
 		s.back()
-		if p := newWords(s, c); s.at().page == "home" && !strings.Contains(p, "has answered") {
+		if p := newWords(s, c); s.at().page == "home" && !strings.Contains(p, "answered") {
 			t.Error(name, p)
 		}
 	}
 	// And the row on the first page says nothing about the answer of a computer
 	s.way, s.whom, s.asked, s.answer = s.way[:1], n, "x", "an answer"
-	if p := newWords(s, c); strings.Contains(p, "has answered") {
+	if p := newWords(s, c); strings.Contains(p, "answered") {
 		t.Error(p)
 	}
 }

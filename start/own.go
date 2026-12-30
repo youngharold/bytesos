@@ -151,11 +151,11 @@ func (h *House) short() string {
 	return s
 }
 
-func (m *OwnModel) ask(ctx context.Context, question string, h *House, o Own) (string, error) {
+func (m *OwnModel) ask(ctx context.Context, question string, h *House, o Own, tell tells) (string, error) {
 	if err := m.wake(ctx); err != nil {
 		return "", err
 	}
-	return m.say(ctx, map[string]any{"max_tokens": 90, "chat_template_kwargs": map[string]bool{"enable_thinking": false}}, ownRole, facts(h, o)+"\nThe question: "+question)
+	return m.say(ctx, map[string]any{"max_tokens": 90, "chat_template_kwargs": map[string]bool{"enable_thinking": false}}, tell, ownRole, facts(h, o)+"\nThe question: "+question)
 }
 
 // facts are the few that matter most, for a model that is asked about them.
@@ -182,7 +182,7 @@ var questions = []string{"Is everything all right?", "What happened lately?", "W
 
 // answer asks the stronger model at home first. When that cannot be reached,
 // the small one on this device answers. Only the first one hears what the device can do.
-func (c *Config) answer(question string, h *House, o Own, can []act) reply {
+func (c *Config) answer(question string, h *House, o Own, can []act, tell tells) reply {
 	text, by, err := "", "", errors.New("there is no model")
 	try := func(name string, ask func(context.Context, string, *House, Own) (string, error)) bool {
 		ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -199,7 +199,9 @@ func (c *Config) answer(question string, h *House, o Own, can []act) reply {
 		return reply{text, by, nil, can}
 	}
 	if c.Own != nil {
-		try(c.Own.Name, c.Own.ask)
+		try(c.Own.Name, func(ctx context.Context, q string, h *House, o Own) (string, error) {
+			return c.Own.ask(ctx, q, h, o, tell)
+		})
 	}
 	return reply{text, by, err, nil}
 }

@@ -63,7 +63,11 @@ func (s *Screen) typeKey(name string) {
 		s.signs = !s.signs
 		return
 	case "Done":
-		s.farTyped()
+		if s.writesFar() {
+			s.farTyped()
+		} else {
+			s.lampTyped()
+		}
 		return
 	case "Ask", "Enter":
 		s.askTyped()
@@ -88,6 +92,10 @@ func (s *Screen) askTyped() {
 		s.farTyped()
 		return
 	}
+	if s.writesPlain() {
+		s.lampTyped()
+		return
+	}
 	if s.typedWords(q) {
 		return
 	}
@@ -110,6 +118,12 @@ func (s *Screen) words(c *canvas) {
 		}
 	case "field":
 		title, hint, enter = s.fieldName(v.check), "Type it here", "Enter"
+	case "lamp":
+		if title, hint, enter = "Its address", "Like 192.168.1.30", "Done"; v.check == "password" {
+			title, hint = "Its password", s.lamps.say
+		} else if v.check == "code" {
+			title, hint = "Its Matter code", "11 digits. Share the lamp once more in the app it is in now."
+		}
 	case "far":
 		for _, l := range farLines {
 			if l.id == v.check {
@@ -132,7 +146,7 @@ func (s *Screen) words(c *canvas) {
 	high := min(200, (c.h-below-y-2*line-70)/5)
 	top := c.h - below - 5*high
 	typed := s.typed
-	if s.writesFar() && s.at().check == "password" && typed != "" { // only the last one can be read
+	if s.writesPlain() && s.at().check == "password" && typed != "" { // only the last one can be read
 		r := []rune(typed)
 		if typed = dots(typed); s.readable {
 			typed = typed[1:] + string(r[len(r)-1:])
@@ -152,7 +166,7 @@ func (s *Screen) words(c *canvas) {
 		c.text("title", margin, y+(i+1)*line, k, l)
 	}
 	one := (c.w - 2*below) / 10
-	for i, row := range keyRows(s.big, s.signs && s.writesFar(), enter) {
+	for i, row := range keyRows(s.big, s.signs && s.writesPlain(), enter) {
 		x := (c.w - 10*one) / 2
 		for _, k := range row {
 			r := rect{x, top + i*high, k.wide * one, high}

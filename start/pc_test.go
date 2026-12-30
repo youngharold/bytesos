@@ -380,7 +380,27 @@ func TestStartOnComputer(t *testing.T) {
 	if o.Do != "ask" || !strings.Contains(string(o.Body), "How old is it?") || !strings.Contains(string(o.Body), "3.8 GB") {
 		t.Errorf("ask: %s %s", o.Do, o.Body)
 	}
-	put("/answer?status=200", []byte(`{"choices":[{"message":{"content":"It is from 2008."}}]}`))
+	from, words := io.Pipe() // word by word, and the first ones are there before the last
+	r, _ := http.NewRequest("PUT", "http://x/answer?status=200", from)
+	came := make(chan error, 1)
+	go func() {
+		a, err := h.Do(r)
+		if err == nil {
+			a.Body.Close()
+		}
+		came <- err
+	}()
+	io.WriteString(words, piece("It is"))
+	select {
+	case err := <-came:
+		t.Error("it ended after the first word: ", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	io.WriteString(words, piece(" from 2008.")+atEnd)
+	words.Close()
+	if err := <-came; err != nil {
+		t.Error(err)
+	}
 	time.Sleep(200 * time.Millisecond)
 	put("/keys", []byte("\r")) // too early, nobody has read the answer yet
 	time.Sleep(1100 * time.Millisecond)

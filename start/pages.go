@@ -67,6 +67,7 @@ type Screen struct {
 	draft    *draft      // another computer that somebody is adding, see far.go
 	around   []view.Near // those that say that they are here
 	nears    chan []view.Near
+	lamps    lamps
 	seeking  bool
 	sought   time.Time
 	typing   bool // one line of it
@@ -114,6 +115,7 @@ type Screen struct {
 	whom     string    // the own computer that this went to, or nothing, see theirs.go
 	thinks   *thinks   // what it thinks about
 	asking   time.Time // since when, zero when it is not
+	soon     soon      // what has come of the answer
 	answer   string
 	offers   []string // what the model has named of all that this device can do, see can.go
 	badly    bool     // the answer is an error
@@ -235,6 +237,18 @@ func (s *Screen) draw(c *canvas) {
 		s.viewList(c, v)
 	case "far":
 		s.farPage(c)
+	case "lights":
+		s.lightList(c, v)
+	case "lamps":
+		s.lampHomes(c, v)
+	case "pair":
+		s.pairPage(c)
+	case "times":
+		s.timeList(c)
+	case "time":
+		s.timePage(c)
+	case "timelamp":
+		s.timeLamp(c)
 	case "ask":
 		s.ask(c)
 	case "words":
@@ -407,7 +421,7 @@ func (s *Screen) rows(c *canvas, x, y, w, h int) {
 		}
 	}
 	if s.pc == nil {
-		all = append(all, row{visit{page: "views"}, func(r rect) { s.viewsRow(c, r) }})
+		all = append(all, row{visit{page: "lights"}, func(r rect) { s.lightsRow(c, r) }}, row{visit{page: "views"}, func(r rect) { s.viewsRow(c, r) }})
 	}
 	if s.shelf != nil {
 		all = append(all, row{visit{page: "programs"}, func(r rect) { s.programsRow(c, r) }})
@@ -510,7 +524,9 @@ func (s *Screen) askRow(c *canvas, r rect) {
 	case !s.asking.IsZero():
 		say = "thinking…"
 	case s.answer != "" && !s.badly:
-		say = "has answered"
+		if say = "has answered"; r.w < 800 {
+			say = "answered"
+		}
 	}
 	c.right("body", r.x+r.w-40, mid-20, grey, c.cut("body", say, r.w-320))
 	all := questions
@@ -893,9 +909,16 @@ func (s *Screen) ask(c *canvas) {
 	}
 	switch {
 	case !s.asking.IsZero():
+		said, read := s.soFar()
+		if said != "" {
+			s.says(c, y, said, len(can) > 0)
+			return
+		}
 		say := "Thinking"
 		if s.far {
 			say = "Waiting for " + s.conf.Outside.Name
+		} else if read > 0 && read < 100 {
+			say = fmt.Sprintf("Reading, %d %%", read)
 		}
 		c.text("title", margin, y, accent, fmt.Sprintf("%s… %d s", say, int(s.now.Sub(s.asking).Seconds())))
 		if s.whom != "" && s.now.Sub(s.asking) > 30*time.Second {
@@ -916,14 +939,7 @@ func (s *Screen) ask(c *canvas) {
 		}
 		s.paper(c, y-20, all)
 	default:
-		style, step := "title", 112
-		if len(can) > 0 {
-			style, step = "body", 86
-		}
-		for _, l := range c.lines(style, s.answer, c.w-2*margin, max(1, min(7, (c.h-220-y)/step))) {
-			c.text(style, margin, y, white, l)
-			y += step
-		}
+		s.says(c, y, s.answer, len(can) > 0)
 	}
 	if s.answer == "" && s.asking.IsZero() && len(can) == 0 {
 		say := "Not asked yet" // the letter was not sent
@@ -942,6 +958,23 @@ func (s *Screen) ask(c *canvas) {
 		s.again()
 	})
 	c.text("title", margin, r.y+116, accent, "Ask something else")
+}
+
+// says is an answer, or its beginning
+func (s *Screen) says(c *canvas, y int, text string, small bool) {
+	style, step, end := "title", 112, c.h-220
+	if c.w < c.h && s.conf.Outside != nil {
+		end = c.h - 390 // the button for the stronger one stands above the other, see stronger
+	}
+	room := max(1, (end-y)/step)
+	if small || len(c.lines(style, text, c.w-2*margin, room+1)) > room {
+		style, step = "body", 86
+		room = max(1, (end-y)/step)
+	}
+	for _, l := range c.lines(style, text, c.w-2*margin, room) {
+		c.text(style, margin, y, white, l)
+		y += step
+	}
 }
 
 func (s *Screen) put(q string) {

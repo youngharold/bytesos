@@ -59,13 +59,13 @@ func (s *Screen) askTheirs(m *mine, q string) {
 	for _, r := range seen.is.Rows {
 		about.WriteString(r[0] + ": " + r[1] + "\n")
 	}
-	w, later, name, label := s.door, s.later(), m.Name, m.Label
+	w, later, name, label, tell := s.door, s.later(), m.Name, m.Label, s.listens(tellEvery)
 	ctx, end := context.WithTimeout(context.Background(), mostWaiting)
 	its := &thinks{end}
 	s.thinks = its
 	go func() {
 		defer end()
-		text, err := w.askAt(ctx, name, seen.at, "This computer:\n"+about.String()+"\nThe question: "+q)
+		text, err := w.askAt(ctx, name, seen.at, "This computer:\n"+about.String()+"\nThe question: "+q, tell)
 		if err != nil {
 			log.Print("computers: its AI: ", err)
 		}
@@ -112,13 +112,13 @@ func onlyWords(text string) string {
 	return string(r[:min(len(r), 1500)])
 }
 
-func (w *Way) askAt(ctx context.Context, name, at, text string) (string, error) {
+func (w *Way) askAt(ctx context.Context, name, at, text string, tell tells) (string, error) {
 	c, err := w.to(func() string { return at }, door.Known(name))
 	if err != nil {
 		return "", err
 	}
 	defer c.CloseIdleConnections()
-	body, err := json.Marshal(map[string]any{"model": "ai", "temperature": 0.2, "max_tokens": 160, "chat_template_kwargs": map[string]bool{"enable_thinking": false},
+	body, err := json.Marshal(map[string]any{"model": "ai", "temperature": 0.2, "max_tokens": 160, "chat_template_kwargs": map[string]bool{"enable_thinking": false}, "stream": true,
 		"messages": []map[string]string{{"role": "system", "content": theirRole}, {"role": "user", "content": text}}})
 	if err != nil {
 		return "", err
@@ -139,5 +139,5 @@ func (w *Way) askAt(ctx context.Context, name, at, text string) (string, error) 
 	if res.StatusCode == http.StatusServiceUnavailable {
 		return "", errWakesAI
 	}
-	return answerIn(res.StatusCode, io.LimitReader(res.Body, 256<<10))
+	return answerIn(res.StatusCode, io.LimitReader(res.Body, 512<<10), tell)
 }

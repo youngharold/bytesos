@@ -363,6 +363,45 @@ func TestHouseCards(t *testing.T) {
 	}
 }
 
+// An address that somebody else has, or that never comes, is not waited for again and again
+func TestCardWithoutAddress(t *testing.T) {
+	root := t.TempDir()
+	some, _ := net.Interfaces()
+	list := ""
+	for _, i := range some {
+		as, _ := i.Addrs()
+		for _, a := range as {
+			if n, ok := a.(*net.IPNet); ok && n.IP.To4() == nil {
+				list += fmt.Sprintf("%x 02 40 20 88 %s\n", []byte(n.IP), i.Name)
+			}
+		}
+	}
+	if list == "" {
+		t.Skip("no IPv6 here")
+	}
+	os.MkdirAll(filepath.Join(root, "proc/net"), 0o755)
+	name := filepath.Join(root, "proc/net/if_inet6")
+	os.WriteFile(name, []byte(list), 0o644)
+	defer inVain.Clear()
+	inVain.Clear()
+	began := time.Now()
+	if all := houseCards(root, ""); len(all) > 0 || time.Since(began) > time.Second {
+		t.Error("refused: ", all, time.Since(began))
+	}
+	os.WriteFile(name, []byte(strings.ReplaceAll(list, " 88 ", " c0 ")), 0o644)
+	if len(houseCards(root, "")) > 0 {
+		t.Error("it is still being tried out")
+	}
+	began = time.Now()
+	if all := houseCards(root, ""); len(all) > 0 || time.Since(began) > time.Second {
+		t.Error("it waits each time: ", time.Since(began))
+	}
+	os.WriteFile(name, []byte(strings.ReplaceAll(list, " 88 ", " 80 ")), 0o644)
+	if len(houseCards(root, "")) != len(houseCards(t.TempDir(), "")) {
+		t.Error("a good one is not taken")
+	}
+}
+
 // A computer that obeys this device goes over to the home of the house, and only once
 func TestGiveHome(t *testing.T) {
 	c, _ := newCanvas(1440, 2560, topLeft)

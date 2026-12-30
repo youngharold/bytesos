@@ -299,9 +299,14 @@ func (s *Screen) farTyped() {
 // writesFar says whether one of these lines is being written
 func (s *Screen) writesFar() bool { return s.at().page == "words" && s.at().group == "far" }
 
+// writesPlain says the same for every line that is no question: an address, a name or a password
+func (s *Screen) writesPlain() bool {
+	return s.writesFar() || s.at().page == "words" && s.at().group == "lamp"
+}
+
 // notMixed keeps a password out of the line for questions
 func (s *Screen) notMixed() {
-	if s.typing && !s.writesFar() {
+	if s.typing && !s.writesPlain() {
 		s.typing, s.typed = false, ""
 	}
 	if s.draft != nil && !slices.ContainsFunc(s.way, func(v visit) bool { return v.page == "far" }) {

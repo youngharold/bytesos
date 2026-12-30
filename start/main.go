@@ -252,6 +252,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		s.tendWindow()
 		s.tendNear()
 		s.tendOurs()
+		s.tendLights()
 		s.now = time.Now()
 		from := time.Now()
 		s.draw(c)
@@ -291,6 +292,11 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		usual := time.Minute                                            // between two rounds of the regular work
 		if !s.resting {
 			usual = often
+		}
+		if s.looksAt("lights") {
+			usual = askLamps
+		} else if s.lamps.tries() {
+			usual = min(usual, triesEach)
 		}
 		if s.plug.Card != "" || s.helper.Card != "" || s.plug.Off && !s.resting || time.Since(s.switching) < 8*time.Second {
 			usual = 2 * time.Second
@@ -392,9 +398,9 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 				if s.trouble != "" { // old news would be taken for the state of now
 					h = nil
 				}
-				go func(h *House, o Own, can []act) {
-					answers <- conf.answer(q, h, o, can)
-				}(h, s.own, s.can())
+				go func(h *House, o Own, can []act, tell tells) {
+					answers <- conf.answer(q, h, o, can, tell)
+				}(h, s.own, s.can(), s.listens(tellEvery))
 			case t := <-s.outgoing:
 				go func() { answers <- conf.send(t) }()
 			default:
@@ -489,7 +495,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		case a := <-answers:
 			s.asking = time.Time{}
 			text, do := named(a.text, a.can)
-			s.answer, s.badly, s.by, s.offers = plain.Replace(text), a.err != nil, a.by, do
+			s.answer, s.badly, s.by, s.offers = onlyWords(text), a.err != nil, a.by, do
 			if s.badly && s.far {
 				s.answer = a.err.Error()
 			} else if s.badly {
@@ -517,6 +523,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 				s.window.lost(worked)
 				s.lockNow()
 			}
+			s.tendTimes(worked)
 			s.own = readOwn(root)
 			if q := s.door.asks(); q != nil && q != s.told {
 				last, s.resting, s.told = time.Now(), false, q
@@ -588,10 +595,11 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 }
 
 // alarm rings at this time. When that has passed already it rings at once, so that it has the same
-// chance as everything else that is waiting.
+// chance as everything else that is waiting. It never waits longer than a minute: a clock that was years
+// ahead and has been put right would let it wait for that time.
 func alarm(at time.Time) <-chan time.Time {
 	if d := time.Until(at); d > 0 {
-		return time.After(d)
+		return time.After(min(d, time.Minute))
 	}
 	now := make(chan time.Time, 1)
 	now <- at

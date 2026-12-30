@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -24,12 +23,41 @@ const (
 
 var everybody = &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
 
-// Find asks everybody on the network, with multicast DNS (RFC 6762 and 6763), and listens for a
-// moment. It asks from an ordinary port. Then the answers come to this place only, and nothing here
-// has to stay open.
+// Service is what a device offers to its network
+type Service struct {
+	Kind string // like _rfb._tcp
+	Name string // of this one
+	At   netip.AddrPort
+}
+
+const screens = "_rfb._tcp"
+
+// Find looks for the computers that offer their screens
 func Find(ctx context.Context, wait time.Duration) []Near { return find(ctx, wait, everybody) }
 
 func find(ctx context.Context, wait time.Duration, to *net.UDPAddr) (all []Near) {
+	return nears(browse(ctx, wait, to, []string{screens}))
+}
+
+func nears(found []Service) (all []Near) {
+	for _, s := range found {
+		n := Near{s.Name, s.At.Addr().String()}
+		if s.At.Port() != 5900 {
+			n.Address = s.At.String()
+		}
+		all = append(all, n)
+	}
+	return
+}
+
+// Browse asks everybody on the network, with multicast DNS (RFC 6762 and 6763), and listens for a
+// moment. It asks from an ordinary port. Then the answers come to this place only, and nothing here
+// has to stay open.
+func Browse(ctx context.Context, wait time.Duration, kinds ...string) []Service {
+	return browse(ctx, wait, everybody, kinds)
+}
+
+func browse(ctx context.Context, wait time.Duration, to *net.UDPAddr, kinds []string) (all []Service) {
 	ctx, end := context.WithTimeout(ctx, wait)
 	defer end()
 	type reply struct {
@@ -50,7 +78,7 @@ func find(ctx context.Context, wait time.Duration, to *net.UDPAddr) (all []Near)
 		}()
 		go func() { // the first question can get lost
 			for range 3 {
-				c.WriteToUDP(question(), to)
+				c.WriteToUDP(question(kinds), to)
 				select {
 				case <-ctx.Done():
 					return
@@ -79,12 +107,12 @@ func find(ctx context.Context, wait time.Duration, to *net.UDPAddr) (all []Near)
 			if !r.net.Contains(r.from) || slices.ContainsFunc(homes, func(p netip.Prefix) bool { return p.Addr() == r.from }) && !r.from.IsLoopback() {
 				continue // from outside, or this device itself
 			}
-			for _, n := range read(r.b, r.from, r.net) {
+			for _, n := range read(r.b, r.from, r.net, kinds) {
 				all = join(all, n)
 			}
 		case <-ctx.Done():
-			slices.SortFunc(all, func(a, b Near) int {
-				return strings.Compare(strings.ToLower(a.Name)+a.Address, strings.ToLower(b.Name)+b.Address)
+			slices.SortFunc(all, func(a, b Service) int {
+				return strings.Compare(strings.ToLower(a.Name)+a.At.String()+a.Kind, strings.ToLower(b.Name)+b.At.String()+b.Kind)
 			})
 			return
 		}
@@ -93,8 +121,14 @@ func find(ctx context.Context, wait time.Duration, to *net.UDPAddr) (all []Near)
 
 // join takes one more into the list. Two of the same name can be one computer, with a cable and a
 // radio. Or one of them only says so and waits for a password. So both are there, with their addresses.
-func join(all []Near, n Near) []Near {
-	if len(all) >= mostNear || slices.ContainsFunc(all, func(o Near) bool { return o.Address == n.Address }) {
+func join(all []Service, n Service) []Service {
+	of := 0
+	for _, o := range all {
+		if o.Kind == n.Kind {
+			of++
+		}
+	}
+	if of >= mostNear || slices.ContainsFunc(all, func(o Service) bool { return o.Kind == n.Kind && o.At == n.At }) {
 		return all
 	}
 	return append(all, n)
@@ -117,18 +151,19 @@ func places() (all []netip.Prefix) {
 	return
 }
 
-const service = "_rfb._tcp.local"
-
-func question() []byte {
-	b := []byte{0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}
-	for l := range strings.SplitSeq(service, ".") {
-		b = append(append(b, byte(len(l))), l...)
+func question(kinds []string) []byte {
+	b := []byte{0, 0, 0, 0, 0, byte(len(kinds)), 0, 0, 0, 0, 0, 0}
+	for _, k := range kinds {
+		for l := range strings.SplitSeq(k+".local", ".") {
+			b = append(append(b, byte(len(l))), l...)
+		}
+		b = append(b, 0, 0, 12, 0x80, 1) // a pointer, please to me alone
 	}
-	return append(b, 0, 0, 12, 0x80, 1) // a pointer, please to me alone
+	return b
 }
 
-// read takes the computers out of an answer. Everything in it was written by somebody else.
-func read(b []byte, from netip.Addr, home netip.Prefix) (all []Near) {
+// read takes the services out of an answer. Everything in it was written by somebody else.
+func read(b []byte, from netip.Addr, home netip.Prefix, kinds []string) (all []Service) {
 	if len(b) < 12 || b[2]&0x80 == 0 {
 		return
 	}
@@ -144,7 +179,8 @@ func read(b []byte, from netip.Addr, home netip.Prefix) (all []Near) {
 		port int
 		name string
 	}
-	var names []string
+	type called struct{ kind, name string }
+	var names []called
 	ports, addresses := map[string]host{}, map[string]netip.Addr{}
 	for range min(count(6)+count(8)+count(10), 200) {
 		var l []string
@@ -158,9 +194,9 @@ func read(b []byte, from netip.Addr, home netip.Prefix) (all []Near) {
 		}
 		name, body := key(l), b[at:at+size]
 		switch {
-		case kind == 12 && alive && name == service:
-			if l, end := label(b, at); end >= 0 && len(l) > 1 && key(l[1:]) == service {
-				names = append(names, l[0])
+		case kind == 12 && alive && slices.Contains(kinds, strings.TrimSuffix(name, ".local")):
+			if l, end := label(b, at); end >= 0 && len(l) > 1 && key(l[1:]) == name {
+				names = append(names, called{strings.TrimSuffix(name, ".local"), l[0]})
 			}
 		case kind == 33 && size > 6:
 			if l, end := label(b, at+6); end >= 0 {
@@ -172,20 +208,19 @@ func read(b []byte, from netip.Addr, home netip.Prefix) (all []Near) {
 		at += size
 	}
 	for _, n := range names {
-		h, known := ports[key([]string{n, "_rfb", "_tcp", "local"})]
+		h, known := ports[key([]string{n.name, n.kind, "local"})]
 		if !known || h.port == 0 {
-			h.port = 5900
+			if h.port = 80; n.kind == screens {
+				h.port = 5900
+			}
 		}
 		address := from // one can answer for another that sleeps, but only in this network
 		if a, ok := addresses[h.name]; ok && home.Contains(a) && a != home.Addr() {
 			address = a
 		}
-		near := Near{Name: readable(n), Address: address.String()}
+		near := Service{Kind: n.kind, Name: readable(n.name), At: netip.AddrPortFrom(address, uint16(h.port))}
 		if near.Name == "" {
-			near.Name = near.Address
-		}
-		if h.port != 5900 {
-			near.Address += ":" + strconv.Itoa(h.port)
+			near.Name = address.String()
 		}
 		all = append(all, near)
 	}

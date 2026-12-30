@@ -197,7 +197,7 @@ func (s *Screen) press(t *testing.T, c *canvas, say string) {
 	t.Helper()
 	s.draw(c)
 	for _, p := range s.places {
-		if p.say == say || p.say == "" && say == "row" && p.rect.y > 235 {
+		if p.say == say || say == "row" && p.rect.y > 235 {
 			p.do(s)
 			s.now = time.Now()
 			s.draw(c)
