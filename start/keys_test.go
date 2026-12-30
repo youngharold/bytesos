@@ -182,6 +182,9 @@ func TestKeysHeard(t *testing.T) {
 		says("on its own keyboard at once")
 		s.follower.port.Add(1)
 		heard("Esc 1 1 0")
+		if s.keys.own != "Esc" || s.keys.took != "" {
+			t.Error("one key that was thrown away has counted")
+		}
 		heard("Esc 5 4 0")
 		says("It takes my keys")
 		if s.keys.own != "" {
