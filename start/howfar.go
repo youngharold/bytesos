@@ -734,7 +734,7 @@ func (s *Screen) howFarPage(c *canvas, y *int, say func(rgb, string)) (asks bool
 		if h.next.Number < h.now.Number {
 			write(grey, "If BytesOS is on its screen, all is well there.")
 		} else {
-			write(grey, "If BytesOS is on its screen, all is well there. If the screen is dark or stands still:")
+			write(grey, "If BytesOS is on its screen, all is well there. If the screen is dark, stands still or shows its old system:")
 		}
 		s.farNext(write, again)
 	case h.stage == farMenu && quiet < farQuiet:

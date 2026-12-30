@@ -203,9 +203,31 @@ func TestKeysHeard(t *testing.T) {
 		os.Remove(pid)
 		s.howFar.stage = 0
 
+		// Somebody taps while it is on, and uses its reset button. What stands still there hears nobody, and
+		// that says nothing about its BIOS
+		for _, deaf := range []bool{false, true} {
+			s.keys = keying{}
+			heard("Esc 0 0 0")
+			s.press(t, c, "ASUS")
+			done("keys start Esc 30")
+			heard("Esc 3 0 2")
+			heard("Esc 5 0 4")
+			not("does not hear")
+			heard("Esc 1 0 0") // it begins to talk to us anew
+			not("does not hear")
+			if deaf {
+				heard("Esc 3 0 3")
+				says("does not hear my keyboard")
+				continue
+			}
+			heard("Esc 2 2 0")
+			if says("It takes my keys", "Enter"); s.keys.took != "Esc" {
+				t.Error("not kept in mind: ", s.keys.took)
+			}
+		}
 		// Its old system still runs and takes keys. Then it starts anew, and its BIOS is deaf
 		s.keys = keying{}
-		s.readCable(root)
+		heard("F12 0 0 0")
 		s.press(t, c, "Dell")
 		done("keys start F12 30")
 		heard("F12 4 4 0")

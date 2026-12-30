@@ -21,6 +21,7 @@ type keying struct {
 	running    bool      // it was on when somebody tapped: then its old system takes the keys
 	dark       int       // so often in a row nobody was there
 	gone       int       // and so often nothing was on the cable
+	tries      int       // how often the key was pressed when we last looked
 	choose     bool      // somebody wants to see the makers again
 }
 
@@ -110,7 +111,13 @@ func (s *Screen) mindKeys() {
 		if k.dark >= 2 { // switched off and on: it begins anew. A system that starts is quicker
 			k.deaf, k.took, k.running = false, "", false
 		}
-		if s.plug.Taken == 0 && s.plug.Waits >= 3 {
+		// With its reset button nobody sees it go. But it begins to talk to us anew. Only then can
+		// anybody say whether its BIOS hears us: what runs there now is something else
+		if k.running && s.plug.Tries < k.tries {
+			k.running = false
+		}
+		k.tries = s.plug.Tries
+		if s.plug.Taken == 0 && s.plug.Waits >= 3 && !k.running {
 			k.deaf, k.own, k.took = true, k.key, ""
 		}
 		if s.plug.Taken >= 2 && !k.deaf && !k.running {

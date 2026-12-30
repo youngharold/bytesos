@@ -81,7 +81,7 @@ So the page shows how much is loaded, and when nothing goes on any more it says 
 | the same, and nothing is on the cable any more | the cable is out, or the computer is off |
 | all of it, but it says nothing for three minutes | look at its own screen, or [switch it off and on](#when-it-stands-still) |
 
-"Once more" begins anew and presses the same start key again, if the computer takes our keys. Tap it before the computer is switched on.
+"Once more" begins anew and presses the same start key again, if the computer takes our keys. Tap it before the computer is switched on. Only then does the phone judge whether its BIOS takes keys: what still stands there from the last time hears nobody.
 
 `tools/howfar-test.sh` proves it with the real start programs: virtual computers with an old BIOS, a new one, Secure Boot, a 32-bit processor, one that is switched on twice, one whose cable is pulled out, and a Linux that only looks. It has not been tried with a real computer yet.
 

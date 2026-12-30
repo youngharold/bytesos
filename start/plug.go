@@ -30,7 +30,8 @@ type Plug struct {
 	Power bool   // something is on the cable
 	Why   string // why it did not work
 	Key   string // that opens its start menu, when we press it or have pressed it
-	Taken int    // so often the computer has taken it
+	Tries int    // so often we have pressed it since the computer began to talk to us
+	Taken int    // so often it has taken it
 	Waits int    // for so many seconds it has taken nothing
 	Dark  bool   // nobody has taken the phone since the key is pressed, or not any more
 
@@ -79,9 +80,8 @@ func readPlug(root string) (p Plug) {
 	}
 	p.Heard = p.Card != "" && any("sys/class/udc/*/state", "configured")
 	if b, err := os.ReadFile(filepath.Join(root, "tmp/keys-heard")); err == nil && p.Card != "" && !p.Alone {
-		n := 0
-		got, _ := fmt.Sscan(string(b), &p.Key, &n, &p.Taken, &p.Waits)
-		p.Dark = got == 4 && n == 0 && p.Waits == 0
+		got, _ := fmt.Sscan(string(b), &p.Key, &p.Tries, &p.Taken, &p.Waits)
+		p.Dark = got == 4 && p.Tries == 0 && p.Waits == 0
 	}
 	_, err = os.Stat(filepath.Join(root, "tmp/keys.pid"))
 	p.Pressing = err == nil && p.Card != ""
