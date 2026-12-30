@@ -12,14 +12,15 @@ mkdir -p "$to" "$r"/{proc,sys,dev,run}
 # computer's own screen needs its own drive once more, see plug/drive_linux.go.
 depmod -b "$pc/usr" "$k" 2>/dev/null || depmod -b "$pc" "$k"
 python3 - "$from" "$to" "$w/files" <<'PY'
-import glob, os, re, shutil, subprocess, sys
+import fnmatch, glob, os, re, shutil, subprocess, sys
 src, dst = sys.argv[1:3]
 want = re.compile(r"""^kernel/(
   drivers/(ata|nvme/host|virtio|usb/host|usb/common|usb/core|hid/usbhid|acpi|thermal/intel)/ |
   drivers/scsi/(sd_mod|virtio_scsi|mpt3sas/|megaraid/|aacraid/|hpsa|vmw_pvscsi|isci/|mvsas/|aic7xxx/aic79xx) | drivers/message/fusion/mpt(sas|spi)\. |
-  drivers/(block/virtio_blk|block/loop|cpufreq/acpi-cpufreq|net/virtio_net|net/vmxnet3/vmxnet3|pci/controller/vmd)\. |
+  drivers/(block/virtio_blk|block/loop|cpufreq/(acpi-cpufreq|powernow-k8)|net/virtio_net|net/vmxnet3/vmxnet3|pci/controller/vmd)\. |
   drivers/hid/(hid(-generic|-multitouch|-rmi|-apple|-magicmouse|-alps|-asus|-elan|-elo|-ntrig|-lenovo|-logitech|-microsoft|-cherry|-chicony|
-    -holtek-kbd|-holtek-mouse|-a4tech|-belkin|-cypress|-ezkey|-kensington|-keytouch|-kye|-monterey|-petalynx|-primax|-samsung|-semitek|-sunplus|-topseed|-corsair|-roccat[a-z0-9-]*|-elecom|-saitek|-ortek|-penmount|-accutouch)?\.) |
+    -holtek-kbd|-holtek-mouse|-a4tech|-belkin|-cypress|-ezkey|-kensington|-keytouch|-kye|-monterey|-petalynx|-primax|-samsung|-semitek|-sunplus|-topseed|-corsair|-roccat[a-z0-9-]*|-elecom|-saitek|-ortek|-penmount|-accutouch|
+    -aureal|-gyration|-nti|-speedlink|-sony)?\.) |
   drivers/hid/i2c-hid/i2c-hid(-acpi)?\. | drivers/hid/wacom\. |
   # What is rare, but would keep such a computer from its disk, its network or its card reader
   drivers/scsi/(sym53c8xx_2/|aic7xxx/aic7xxx\.|am53c974|esp_scsi|dc395x|BusLogic|initio|a100u2w|advansys|atp870u|wd719x|dmx3191d|ips|ipr|hptiop|stex|mvumi|megaraid|arcmsr/|3w-(xxxx|9xxx|sas)|esas2r/|myr[bs]|smartpqi/) |
@@ -36,7 +37,7 @@ want = re.compile(r"""^kernel/(
   drivers/powercap/intel_rapl_(common|msr)\. |
   drivers/net/usb/(cdc_ncm|cdc_ether|rndis_host|usbnet|r8152|ax88179_178a|asix|smsc[79]5xx)\. |
   drivers/net/wireless/(ath/(ath5k|ath9k)/|ralink/rt2x00/rt2[45]00(pci|usb)\.|realtek/rtl818x/) | crypto/(ccm|ctr|cmac|gcm|crc32c_generic)\. |
-  drivers/net/phy/(realtek|broadcom|bcm|marvell|smsc|micrel|intel) |
+  drivers/net/phy/(realtek|broadcom|bcm|marvell|smsc|micrel|intel|et1011c|ax88796b|davicom|icplus) |
   drivers/net/ethernet/(intel/(e100|e1000|e1000e|igb|igc)/?|realtek/(r8169|8139)|broadcom/(tg3|b44|bnx2)\.|atheros/|marvell/sk|nvidia/|sis/|via/|jme\.|dec/tulip/|3com/3c59x|amd/pcnet32|aquantia/) |
   drivers/platform/x86/(dell/dell-wmi-sysman/|hp/hp-bioscfg/|lenovo/think-lmi|think-lmi|firmware_attributes|wmi) |
   fs/(erofs/|efivarfs/|exfat/|fat/v?fat\.|nls/nls_(cp437|iso8859-1)\.))""", re.X)
@@ -49,16 +50,41 @@ radio = os.path.isdir(files)
 deps = {}
 for l in open(f"{src}/modules.dep"):
     f, _, d = l.partition(":"); deps[f] = d.split()
+name = lambda f: os.path.basename(f).split(".ko")[0].replace("-", "_")
+# Some drivers need others first, and depmod does not say so in that list. The one for the most common network
+# chips of all, from Realtek, gives up when the driver for the second half of its chip is not there yet. Others
+# ask for such a half by name while they look at their chip, and a program would have to bring it. There is none
+# here. So all of these halves come first, whenever a driver is loaded that may ask for one
+file, alias, soft = {name(f): f for f in deps}, [l.split()[1:3] for l in open(f"{src}/modules.alias") if len(l.split()) == 3], {}
+for l in open(f"{src}/modules.softdep"):
+    p = l.split()
+    if p[:1] != ["softdep"]: continue
+    now = False
+    for x in p[2:]:
+        if x.endswith(":") and x in ("pre:", "post:"): now = x == "pre:"; continue
+        if not now: continue
+        its = [x.replace("-", "_")] if x.replace("-", "_") in file else [m.replace("-", "_") for a, m in alias if fnmatch.fnmatchcase(x, a) or a == "crypto-" + x]
+        its = [m for m in its if m in file and not file[m].startswith("kernel/arch/")]    # those are the same thing for some processors only
+        if its: soft.setdefault(name(p[1]), []).append(file[its[0]])
 todo, take = [f for f in deps if want.match(f) or radio and chips.match(f)], set()
 while todo:
     f = todo.pop()
-    if f not in take: take.add(f); todo += deps[f]
+    if f not in take: take.add(f); todo += deps[f] + soft.get(name(f), [])
+half = {m.replace("-", "_") for a, m in alias if a.startswith("mdio:")}
+halves = sorted(f for f in take if name(f) in half)
+def order(f, on=()):    # everything that is loaded for this one, in this order
+    out = []
+    for m in [*reversed(deps[f]), f]:
+        asks = m not in halves and "/net/phy/" not in m and any(name(d) == "libphy" for d in deps[m])
+        for s in soft.get(name(m), []) + (halves if asks else []):
+            if s not in on: out += order(s, (*on, m))
+        out.append(m)
+    return list(dict.fromkeys(out))
 for f in take:
     os.makedirs(os.path.dirname(f"{dst}/{f}"), exist_ok=True); shutil.copy(f"{src}/{f}", f"{dst}/{f}")
-name = lambda f: os.path.basename(f).split(".ko")[0].replace("-", "_")
 names = {name(f) for f in take}
 with open(f"{dst}/modules.dep", "w") as o:
-    for f in sorted(take): print(f + ":", *deps[f], file=o)
+    for f in sorted(take): print(f + ":", *reversed(order(f)[:-1]), file=o)
 with open(f"{dst}/modules.alias", "w") as o:
     for l in open(f"{src}/modules.alias"):
         p = l.split()

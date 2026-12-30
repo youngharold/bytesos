@@ -20,4 +20,5 @@ docker run --rm --network none --cpus "${CPUS:-2}" -v "$PWD:/w" "$img" bash /w/t
 # The tests that need Linux, and the drive that was just made
 (cd plug && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go" test -c -o ../build/plug/plug.test .)
 docker run --rm --network none --cpus "${CPUS:-2}" -e PLUG_IMAGE=/w/out/plug.img -v "$PWD:/w:ro" -w /w/plug "$img" /w/build/plug/plug.test
+GO="$go" tools/drivers-test.sh
 ls -l out/plug.img

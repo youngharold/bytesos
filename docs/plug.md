@@ -552,7 +552,9 @@ Each one becomes the first real entry of its model in the book.
 | an old workstation | Opteron, 1 GB | two old SCSI cards, LSI 53C895A and AM53C974 | NE2000 | USB 1.1 |
 | a small one without a network card | Core 2 Duo, 1 GB | an SD card and IDE | a USB network adapter | USB 1.1 |
 
-The drive carries 464 drivers: for disks, RAID and SCSI cards, card readers, network cards, USB network adapters, keyboards, touchpads and touch screens. They need 18 MB together with the rest of the system.
+The drive carries 481 drivers: for disks, RAID and SCSI cards, card readers, network cards, USB network adapters, keyboards, touchpads and touch screens. They need 18 MB together with the rest of the system.
+
+Some of them need another one first, and a computer with a large system has a program that brings it when the kernel asks. BytesOS has none, so the drive says it in its own list: the driver for the network chips of Realtek, which very many boards have, gives up when the one for the second half of the chip is not there yet. Until December 30 the drive did not do that. No virtual computer has such a chip, so none of our rehearsals showed it. Since then every new drive has to pass `tools/drivers-test.sh`: a virtual computer loads all drivers, each in the order in which BytesOS does it, and all of them have to work. The network socket of a real computer with such a chip has not been tried yet.
 
 **What has no driver yet stands on the page.** Under "Not used yet" the computer names each part that BytesOS would use and cannot: a Wi-Fi chip, a network card, a disk controller, a card reader, a USB controller or something on USB. It says who made it and its number, for example "Wi-Fi by Broadcom (14e4:4315)", and adds when its driver is there and does not run: for a Wi-Fi chip that mostly means that it needs a file of its maker. With that number anybody can look up what it needs, and the next version can bring it. Sound, cameras, graphics chips and Bluetooth are not on the list, because BytesOS has no use for them on such a computer so far.
 
