@@ -33,7 +33,7 @@ func hearBoxes(ctx context.Context, cards []net.Interface, enough func(advice) b
 			all[i] = ^uint32(0)
 		}
 		all[134/32] &^= 1 << (134 % 32)
-		syscall.SetsockoptInt(int(f), syscall.SOL_SOCKET, syscall.SO_RCVBUFFORCE, 2<<20) // so that shouting does not hide the good answer
+		syscall.SetsockoptInt(int(f), syscall.SOL_SOCKET, syscall.SO_RCVBUFFORCE, 2<<20)           // so that shouting does not hide the good answer
 		err = errors.Join(syscall.SetsockoptInt(int(f), syscall.IPPROTO_IPV6, onlyTheseHops, 255), // boxes answer only to one on their own cable
 			syscall.SetsockoptInt(int(f), syscall.IPPROTO_IPV6, tellsHops, 1),
 			syscall.SetsockoptICMPv6Filter(int(f), syscall.IPPROTO_ICMPV6, whichKinds, &syscall.ICMPv6Filter{Data: all}))
