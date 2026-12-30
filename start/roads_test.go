@@ -96,7 +96,7 @@ func TestRoadsFind(t *testing.T) {
 	var asked int
 	var taken []road
 	var given []time.Duration
-	var own []netip.Addr
+	var own []netip.Prefix
 	is := netip.MustParseAddr
 	made := func(says ...advice) *roads {
 		asked, taken, given, own, hears = 0, nil, nil, nil, says
@@ -116,12 +116,12 @@ func TestRoadsFind(t *testing.T) {
 				return errors.New("nobody")
 			},
 			take: func(r road, lasts time.Duration) error {
-				if taken, given = append(taken, r), append(given, lasts); lasts > 0 && !slices.Contains(own, r.me) {
-					own = append(own, r.me)
+				if taken, given = append(taken, r), append(given, lasts); lasts > 0 && !slices.Contains(own, netip.PrefixFrom(r.me, 128)) {
+					own = append(own, netip.PrefixFrom(r.me, 128))
 				}
 				return nil
 			},
-			has: func(string) []netip.Addr { return own }}
+			has: func(string) []netip.Prefix { return own }}
 	}
 	read := func(from string, more ...[]byte) advice {
 		a, ok := readAdvice(said(more...), is(from), 255)
@@ -232,9 +232,15 @@ func TestRoadsFind(t *testing.T) {
 	if r.find(all, lamp); len(taken) != 2 || !in(taken[0].me, "fd11::/64") || taken[1].box != is("fe80::1") || !in(taken[1].me, "fd99::/64") {
 		t.Errorf("%+v", taken)
 	}
+	// Nor when this program has begun anew since, and does not know its old address
+	r = made(good())
+	own = []netip.Prefix{netip.MustParsePrefix("fd11::77/128")}
+	if r.find(all, lamp); len(taken) != 1 {
+		t.Error(asked, taken)
+	}
 	// Really on our own cable
 	r = made(good())
-	own = []netip.Addr{is("fd11::77")}
+	own = []netip.Prefix{netip.MustParsePrefix("fd11::77/64")}
 	if r.find(all, lamp); asked != 0 {
 		t.Error("this lamp is on our own cable")
 	}

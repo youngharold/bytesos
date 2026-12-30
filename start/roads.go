@@ -33,7 +33,7 @@ type roads struct {
 	me    [8]byte                    // the second half of our address
 	hear  func(ctx context.Context, cards []net.Interface, enough func(from advice) bool) error
 	take  func(r road, lasts time.Duration) error // lasts: of our own address. 0: it is there already
-	has   func(card string) []netip.Addr          // its addresses that reach further than the cable
+	has   func(card string) []netip.Prefix        // its addresses that reach further than the cable. Those that we took ourselves are of 128 bits
 }
 
 // road is the way to one small network
@@ -130,7 +130,7 @@ func (r *roads) need(to []netip.Prefix) (now []netip.Prefix) {
 
 // still: a Wi-Fi that begins anew forgets the address and the way
 func (r *roads) still(k road) bool {
-	return time.Until(k.ends) > 0 && time.Since(k.since) < k.lasts && slices.Contains(r.has(k.card.Name), k.me)
+	return time.Until(k.ends) > 0 && time.Since(k.since) < k.lasts && slices.Contains(r.has(k.card.Name), netip.PrefixFrom(k.me, 128))
 }
 
 // find looks for the way to this lamp, if it needs one that we do not have
@@ -151,9 +151,8 @@ func (r *roads) find(ctx context.Context, lamp []netip.Addr) {
 	}
 	for _, c := range cards { // on our own cable. An address that we took ourselves says nothing: anybody could have offered it
 		for _, a := range r.has(c.Name) {
-			if b := a.As16(); [8]byte(b[8:]) != r.me {
-				p, _ := a.Prefix(64)
-				to = slices.DeleteFunc(to, func(o netip.Prefix) bool { return o == p })
+			if a.Bits() < 128 {
+				to = slices.DeleteFunc(to, a.Overlaps)
 			}
 		}
 	}
@@ -163,7 +162,8 @@ func (r *roads) find(ctx context.Context, lamp []netip.Addr) {
 	if r.me == [8]byte{} {
 		rand.Read(r.me[:])
 	}
-	// Of everything that is said only this is kept, so that nobody can fill it, or push the right thing out
+	// Of everything that is said only this is kept, so that nobody can fill it. An address that the box itself offers
+	// goes before all others. When it offers none, a false one can win, and the lamp does not answer until the next time
 	type offer struct {
 		card  string
 		house bool // in a network that nobody outside can reach
@@ -277,15 +277,19 @@ func makeRoom[T any](all map[netip.Prefix]T, when func(T) time.Time) {
 func newRoads(root, cable string) *roads {
 	return &roads{turn: make(chan bool, 1), cards: func() []net.Interface { return houseCards(root, cable) }, known: map[netip.Prefix]road{}, vain: map[netip.Prefix]time.Time{},
 		hear: hearBoxes, take: func(r road, lasts time.Duration) error { return takeRoad(root, r, lasts) },
-		has: func(card string) (all []netip.Addr) {
-			for a, is := range tryouts(root, card) {
-				var b [16]byte
-				if n, err := hex.Decode(b[:], []byte(a[:min(len(a), 32)])); err != nil || n != 16 || is&(onTrial|isRefused) != 0 {
+		has: func(card string) (all []netip.Prefix) {
+			c, err := net.InterfaceByName(card)
+			if err != nil {
+				return
+			}
+			tried := tryouts(root, card)
+			as, _ := c.Addrs()
+			for _, a := range as {
+				p, err := netip.ParsePrefix(a.String())
+				if err != nil || !p.Addr().Is6() || !isOfHouse(p) && !isOfWorld(p) || tried[hex.EncodeToString(p.Addr().AsSlice())]&(onTrial|isRefused) != 0 {
 					continue
 				}
-				if at := netip.AddrFrom16(b); isOfHouse(netip.PrefixFrom(at, 64)) || isOfWorld(netip.PrefixFrom(at, 64)) {
-					all = append(all, at)
-				}
+				all = append(all, p)
 			}
 			return
 		}}
