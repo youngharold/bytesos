@@ -6,6 +6,7 @@ require (
 	bytesos/ai v0.0.0
 	bytesos/cable v0.0.0
 	bytesos/door v0.0.0
+	bytesos/energy v0.0.0
 	bytesos/lights v0.0.0
 	bytesos/matter v0.0.0
 	bytesos/outside v0.0.0
@@ -21,6 +22,7 @@ replace (
 	bytesos/ai => ../ai
 	bytesos/cable => ../cable
 	bytesos/door => ../door
+	bytesos/energy => ../energy
 	bytesos/lights => ../lights
 	bytesos/matter => ../matter
 	bytesos/outside => ../outside

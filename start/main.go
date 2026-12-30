@@ -213,7 +213,8 @@ type news struct {
 type reply struct {
 	text, by string
 	err      error
-	can      []act // what the model could name, when it was told
+	can      []act  // what the model could name, when it was told
+	spent    string // what the own model has taken for it, in words
 }
 
 func newScreen(root string, conf Config) *Screen {
@@ -524,7 +525,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		case a := <-answers:
 			s.asking = time.Time{}
 			text, do := named(a.text, a.can)
-			s.answer, s.badly, s.by, s.offers = onlyWords(text), a.err != nil, a.by, do
+			s.answer, s.badly, s.by, s.offers, s.spent = onlyWords(text), a.err != nil, a.by, do, a.spent
 			if s.badly && s.far {
 				s.answer = a.err.Error()
 			} else if s.badly {

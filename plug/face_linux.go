@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"bytesos/energy"
 	"bytesos/programs/keep"
 	"cmp"
 	"context"
@@ -36,6 +37,10 @@ type face struct {
 	wished   atomic.Pointer[keep.Wish] // a program that somebody wants
 	opening  atomic.Pointer[string]    // the one that was just made
 	asked    atomic.Pointer[asked]     // a question for the stronger AI that was typed on the start screen
+	spent    atomic.Pointer[string]    // what the last answer has taken, in words
+
+	before *energy.Spent // for the look at the wishes before this question. Only the one question at a time has it
+	wishes bool          // there was such a look
 
 	mu      sync.Mutex
 	page    string
@@ -514,6 +519,9 @@ func (f *face) once() error {
 		f.mu.Lock()
 		l := f.look
 		f.mu.Unlock()
+		if n := f.spent.Load(); n != nil {
+			l.Spent = *n
+		}
 		if p := f.programs.Load(); p != nil && l.Done {
 			l.Makes, l.Programs = l.Doing == "", p.Names()
 		}
@@ -601,6 +609,8 @@ func (f *face) orders(ctx context.Context, h *http.Client, deeds *keep.Queue) {
 			go func() {
 				var status int
 				var answer io.ReadCloser
+				f.spent.Store(nil)
+				meter := energy.Begin("/")
 				if shop := f.shop.Load(); o.Do == "ask" {
 					status, answer = shop.answers(ctx, o.Body)
 				} else {
@@ -609,11 +619,37 @@ func (f *face) orders(ctx context.Context, h *http.Client, deeds *keep.Queue) {
 				if o.Do == "recall" {
 					note("does the AI know the list of wishes already? %v", status == http.StatusOK)
 				}
-				done := sync.OnceFunc(func() { busy.Store(false) }) // once: after that it can be busy with the next question
+				done := sync.OnceFunc(func() { // once: after that it can be busy with the next question
+					f.spends(o.Do, meter.End())
+					busy.Store(false)
+				})
 				pour(ctx, h, fmt.Sprintf("/answer?status=%d", status), &ends{answer, done})
 				answer.Close()
 				done()
 			}()
+		}
+	}
+}
+
+// spends keeps what the model has taken. Before most answers it has already looked whether the question
+// is a wish, and that is part of the same work
+func (f *face) spends(on string, s *energy.Spent) {
+	if on != "ask" {
+		if f.before, f.wishes = nil, on == "wish"; f.wishes {
+			f.before = s
+		}
+		return
+	}
+	if f.wishes {
+		s = s.And(f.before)
+	}
+	f.before, f.wishes = nil, false
+	if say := s.Say(); say != "" {
+		f.spent.Store(&say)
+		note("%.0f joules for an answer after %.0f s, the whole computer: %v", s.Joules, s.Seconds, s.Battery)
+		select {
+		case f.news <- struct{}{}:
+		default:
 		}
 	}
 }

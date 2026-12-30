@@ -241,6 +241,7 @@ type screenful struct {
 	Doing string      `json:"doing"`
 	Works []string    `json:"works"`
 	Asks  bool        `json:"asks"`
+	Spent string      `json:"spent"` // what the last answer has taken
 	Own   bool        `json:"own"`
 	Safe  bool        `json:"safe"`
 	Clock bool        `json:"clock"`

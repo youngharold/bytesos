@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"bytesos/energy"
 )
 
 // OwnModel is the small language model on this device. It needs up to a
@@ -196,12 +198,21 @@ func (c *Config) answer(question string, h *House, o Own, can []act, tell tells)
 	if c.Agent != nil && try(c.Agent.Name, func(ctx context.Context, q string, h *House, o Own) (string, error) {
 		return c.Agent.ask(ctx, q, h, o, inWords(can))
 	}) {
-		return reply{text, by, nil, can}
+		return reply{text: text, by: by, can: can}
 	}
+	spent := ""
 	if c.Own != nil {
-		try(c.Own.Name, func(ctx context.Context, q string, h *House, o Own) (string, error) {
+		var meter *energy.Meter
+		if o.root != "" {
+			meter = energy.Begin(o.root)
+		}
+		ok := try(c.Own.Name, func(ctx context.Context, q string, h *House, o Own) (string, error) {
 			return c.Own.ask(ctx, q, h, o, tell)
 		})
+		if s := meter.End(); ok && s != nil {
+			spent = s.Say()
+			log.Printf("%s: %.0f joules for an answer after %.0f s, the whole device: %v", c.Own.Name, s.Joules, s.Seconds, s.Battery)
+		}
 	}
-	return reply{text, by, err, nil}
+	return reply{text: text, by: by, err: err, spent: spent}
 }

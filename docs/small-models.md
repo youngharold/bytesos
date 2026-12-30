@@ -90,6 +90,6 @@ Found in December 2026, read about and not tried here yet. The numbers are those
 
 ## Next
 1. Teach the 0.8B model its job, and see in the exam whether it helped.
-2. The number that matters: energy for one finished answer, on the phone and on a stronger machine, for the same question.
+2. The number that matters: energy for one finished answer, on the phone and on a stronger machine, for the same question. The device can [count it itself](energy.md) now.
 3. A better inner loop for these processors, and guessing ahead.
 4. The four big cores, with their heat under control.

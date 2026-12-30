@@ -40,6 +40,7 @@ type Look struct {
 	Doing string      `json:"doing"`
 	Works []string    `json:"works"`
 	Asks  bool        `json:"asks"`  // a model runs here
+	Spent string      `json:"spent"` // what its last answer has taken, in words
 	Own   bool        `json:"own"`   // it has a home
 	Safe  bool        `json:"safe"`  // all disks are locked
 	Clock bool        `json:"clock"` // it is right

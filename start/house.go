@@ -83,6 +83,7 @@ type Own struct {
 	MemAll   int
 	Up       time.Duration
 	Linux    string
+	root     string
 }
 
 func readInt(file string) (int, bool) {
@@ -131,7 +132,7 @@ func (o Own) shown() int {
 }
 
 func readOwn(root string) Own {
-	o := Own{Battery: -1, MilliW: -1, Heat: -1, MHz: -1, MemUsed: -1}
+	o := Own{Battery: -1, MilliW: -1, Heat: -1, MHz: -1, MemUsed: -1, root: root}
 	power := filepath.Join(root, "sys/class/power_supply")
 	if n, ok := readInt(filepath.Join(power, "battery/capacity")); ok {
 		o.Battery = n

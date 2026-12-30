@@ -137,6 +137,8 @@ type Screen struct {
 	making  *making // the one that an AI writes right now
 	giving  giving  // the one that goes to the computer on the cable
 
+	spent string // what the last answer of the own model has taken, in words
+
 	pc *pc // on an ordinary computer, see pc.go
 
 	air *overAir // new programs from home, see overair.go
@@ -1000,7 +1002,16 @@ func (s *Screen) ask(c *canvas) {
 		}
 		s.paper(c, y-20, all)
 	default:
-		s.says(c, y, s.answer, len(can) > 0)
+		y = s.says(c, y, s.answer, len(can) > 0)
+		took := s.took(its)
+		say := c.lines("small", took, c.w-2*margin, 2)
+		if y-10+(len(say)-1)*58 > c.h-240 { // the words of the answer come first
+			short, _, more := strings.Cut(took, ",")
+			say = c.lines("small", short+pick(more, ".", ""), c.w-2*margin, 1)
+		}
+		for i, l := range say {
+			c.text("small", margin, y-10+i*58, grey, l)
+		}
 	}
 	if s.answer == "" && s.asking.IsZero() && len(can) == 0 {
 		say := "Not asked yet" // the letter was not sent
@@ -1027,7 +1038,7 @@ func (s *Screen) askFoot(c *canvas) {
 }
 
 // says is an answer, or its beginning
-func (s *Screen) says(c *canvas, y int, text string, small bool) {
+func (s *Screen) says(c *canvas, y int, text string, small bool) int {
 	style, step, end := "title", 112, c.h-220
 	if c.w < c.h && s.conf.Outside != nil {
 		end = c.h - 390 // the button for the stronger one stands above the other, see stronger
@@ -1041,6 +1052,18 @@ func (s *Screen) says(c *canvas, y int, text string, small bool) {
 		c.text(style, margin, y, white, l)
 		y += step
 	}
+	return y
+}
+
+// took is what the model on this device has used up for the answer that stands there
+func (s *Screen) took(its *mine) string {
+	switch {
+	case s.answer == "" || s.badly || its != nil:
+		return ""
+	case s.pc != nil:
+		return s.pc.look.Spent
+	}
+	return s.spent
 }
 
 func (s *Screen) put(q string) {

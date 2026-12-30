@@ -48,7 +48,7 @@ The table below has all steps, also those far away.
 | 13 | A computer for every day in place of its old system, looked after by the agent | the long-term aim |
 
 ## Open questions
-- How do we measure useful AI work per watt so that a phone and a computer can be compared? First idea: energy for one finished task, from the question to the answer, including the machine that runs the model.
+- How do we measure useful AI work per watt so that a phone and a computer can be compared? First idea: energy for one finished task, from the question to the answer, including the machine that runs the model. A device [says it for its own model](energy.md) now, and the first comparison with a real meter comes next.
 - How much memory does a browser leave on a phone with 3 GB?
 - Which model is good enough for simple commands and small enough for the phone itself? The first measurements are in [small models](small-models.md).
 - What does an agent need to look after a whole machine, and what must it never be allowed to do?

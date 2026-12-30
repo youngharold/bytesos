@@ -917,7 +917,7 @@ func newHardware(touched func(touch)) *hardware {
 		h.signs.find(3 * time.Second)
 		h.signs.say(cable.SignRuns)
 	}
-	for _, m := range []string{"sd_mod", "efivarfs", "coretemp", "k10temp", "acpi_cpufreq"} {
+	for _, m := range []string{"sd_mod", "efivarfs", "coretemp", "k10temp", "intel_rapl_msr", "acpi_cpufreq"} {
 		h.load(m)
 	}
 	h.scan()

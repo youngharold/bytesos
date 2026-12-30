@@ -33,6 +33,7 @@ want = re.compile(r"""^kernel/(
   drivers/(watchdog/(iTCO_wdt|sp5100_tco|wdat_wdt)|mfd/lpc_ich|i2c/busses/i2c-i801)\. |
   drivers/(hwmon/(coretemp|k10temp|drivetemp)|mmc/core/|mmc/host/sdhci(-pci|-acpi)?\.|mmc/host/cqhci) |
   drivers/usb/storage/(usb-storage|uas)\. |
+  drivers/powercap/intel_rapl_(common|msr)\. |
   drivers/net/usb/(cdc_ncm|cdc_ether|rndis_host|usbnet|r8152|ax88179_178a|asix|smsc[79]5xx)\. |
   drivers/net/wireless/(ath/(ath5k|ath9k)/|ralink/rt2x00/rt2[45]00(pci|usb)\.|realtek/rtl818x/) | crypto/(ccm|ctr|cmac|gcm|crc32c_generic)\. |
   drivers/net/phy/(realtek|broadcom|bcm|marvell|smsc|micrel|intel) |
