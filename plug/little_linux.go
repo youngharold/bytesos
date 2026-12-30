@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -152,13 +153,16 @@ func (h *hardware) makeHere(f *face, x *far, w *way) error {
 }
 
 // receive tries a program that was sent, and puts it into the list
-func (h *hardware) receive(ctx context.Context, f *face, l keep.Program) (string, error) {
+func (h *hardware) receive(ctx context.Context, f *face, l keep.Program, most int) (string, error) {
 	if !h.trying.TryLock() {
 		return "", errTrying
 	}
 	defer h.trying.Unlock()
 	if name, ok := h.programs.Same(l.Text); ok { // sent once more, the answer was lost
 		return name, nil
+	}
+	if n := len(h.programs.Names()); n >= most {
+		return "", fmt.Errorf("there are %d programs already. Take one away first", n)
 	}
 	ctx, end := context.WithTimeout(ctx, mostTrying)
 	defer end()

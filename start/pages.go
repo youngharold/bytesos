@@ -84,6 +84,8 @@ type Screen struct {
 	computer  *Computer    // the one that was started from here
 	door      *Way         // from home to it, nil without a key of home
 	knocked   time.Time    // at its door, for the code
+	copy      copying      // BytesOS goes from here onto that computer
+	fleet     fleet        // the computers that got it from here
 	gone      time.Time    // since when it does not answer, while the door may be open
 	reading   *Wish        // the question of home that is on the screen
 	readAt    time.Time    // since when
@@ -109,6 +111,8 @@ type Screen struct {
 	calm  time.Time // until then a press was meant for the page before it
 
 	asked    string
+	whom     string    // the own computer that this went to, or nothing, see theirs.go
+	thinks   *thinks   // what it thinks about
 	asking   time.Time // since when, zero when it is not
 	answer   string
 	offers   []string // what the model has named of all that this device can do, see can.go
@@ -158,7 +162,14 @@ func (s *Screen) release(x, y int) {
 
 func (s *Screen) at() *visit { return &s.way[len(s.way)-1] }
 
-func (s *Screen) open(v visit) { s.way = append(s.way, v) }
+func (s *Screen) open(v visit) {
+	s.way = append(s.way, v)
+	s.leaveTheirs()
+	if v.page == "ask" && s.whom != v.check && s.asking.IsZero() { // what another one has said does not belong here
+		s.again()
+		s.whom = v.check
+	}
+}
 
 func (s *Screen) back() {
 	if len(s.way) > 1 {
@@ -166,6 +177,7 @@ func (s *Screen) back() {
 			s.drop()
 		}
 		s.way = s.way[:len(s.way)-1]
+		s.leaveTheirs()
 	}
 }
 
@@ -209,6 +221,12 @@ func (s *Screen) draw(c *canvas) {
 		s.battery(c)
 	case "plug":
 		s.plugPage(c)
+	case "copy":
+		s.copyPage(c)
+	case "ours":
+		s.ourList(c, v)
+	case "our":
+		s.ourPage(c, v)
 	case "log":
 		s.log(c, v)
 	case "view":
@@ -231,6 +249,8 @@ func (s *Screen) draw(c *canvas) {
 		s.program(c)
 	case "about":
 		s.aboutProgram(c)
+	case "to":
+		s.toPage(c, v)
 	case "away":
 		s.awayProgram(c)
 	case "making":
@@ -486,6 +506,7 @@ func (s *Screen) askRow(c *canvas, r rect) {
 		say = ""
 	}
 	switch {
+	case s.whom != "": // that was about a computer, and its own AI
 	case !s.asking.IsZero():
 		say = "thinking…"
 	case s.answer != "" && !s.badly:
@@ -754,13 +775,19 @@ func (s *Screen) ask(c *canvas) {
 	if a := s.conf.asks(); a != nil {
 		all = a.Questions
 	}
-	say := s.conf.who()
+	title, say := "Ask", ""
+	its := s.theirs()
+	if its != nil {
+		all, title, say = theirQuestions, "Ask "+its.Label, "its own small AI"
+	} else {
+		say = s.conf.who()
+	}
 	if s.asked != "" && s.asking.IsZero() && !s.badly && s.by != "" {
 		say = "answered by " + s.by
 	} else if s.asked != "" && s.far {
 		say = "asked " + s.conf.Outside.Name
 	}
-	y := s.head(c, "Ask", say, grey) + 40
+	y := s.head(c, title, say, grey) + 40
 	field := rect{margin - 40, y, c.w - 2*margin + 80, 210}
 	if s.asked == "" {
 		if s.pressed != nil && *s.pressed == field {
@@ -801,7 +828,9 @@ func (s *Screen) ask(c *canvas) {
 		if s.pc != nil {
 			note = "The small model on this computer reads it. When this computer can do what you want, it offers that, and you decide. Otherwise it answers, and it can be wrong."
 		}
-		if s.conf.Agent == nil && s.conf.Own == nil {
+		if its != nil {
+			note = "Your question goes there with what stands on that computer's own page, and nothing about your home. A small AI can be wrong."
+		} else if s.conf.Agent == nil && s.conf.Own == nil {
 			note = "There is no model at home. Before anything leaves your home, you see it here first."
 		}
 		say := c.lines("small", note, c.w-2*margin, 2)
@@ -869,6 +898,9 @@ func (s *Screen) ask(c *canvas) {
 			say = "Waiting for " + s.conf.Outside.Name
 		}
 		c.text("title", margin, y, accent, fmt.Sprintf("%s… %d s", say, int(s.now.Sub(s.asking).Seconds())))
+		if s.whom != "" && s.now.Sub(s.asking) > 30*time.Second {
+			c.text("body", margin, y+100, grey, c.cut("body", "An old computer needs a while. Going back ends it.", c.w-2*margin))
+		}
 		return
 	case s.badly:
 		for _, l := range c.lines("title", s.answer, c.w-2*margin, 3) {
@@ -902,7 +934,9 @@ func (s *Screen) ask(c *canvas) {
 		}
 		c.text("title", margin, y, grey, say)
 	}
-	s.stronger(c)
+	if its == nil {
+		s.stronger(c)
+	}
 	r := rect{margin - 40, c.h - 220, 900, 170}
 	s.touchable(c, r, func(s *Screen) {
 		s.again()
@@ -914,6 +948,13 @@ func (s *Screen) put(q string) {
 	if !s.asking.IsZero() {
 		return
 	}
+	if v := s.at(); v.page == "ask" && v.check != "" {
+		if m := s.our(v.check); m != nil {
+			s.askTheirs(m, q)
+		}
+		return
+	}
+	s.whom = ""
 	if s.conf.Agent == nil && s.conf.Own == nil {
 		s.asked, s.answer, s.badly, s.far, s.typed, s.offers = q, "", false, false, "", nil
 		s.write()

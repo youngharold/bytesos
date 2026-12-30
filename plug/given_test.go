@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -43,7 +45,7 @@ func TestGiven(t *testing.T) {
 	}
 	var got []keep.Program
 	var fails error
-	d.receive = func(_ context.Context, l keep.Program) (string, error) {
+	d.receive = func(_ context.Context, l keep.Program, _ int) (string, error) {
 		if got = append(got, l); fails != nil {
 			return "", fails
 		}
@@ -84,7 +86,7 @@ func TestGiven(t *testing.T) {
 // A sender that stops in the middle keeps nobody else waiting
 func TestGivenHalf(t *testing.T) {
 	var got int
-	d := &doorway{receive: func(ctx context.Context, l keep.Program) (string, error) { got++; return l.Name, ctx.Err() }}
+	d := &doorway{receive: func(ctx context.Context, l keep.Program, _ int) (string, error) { got++; return l.Name, ctx.Err() }}
 	srv := httptest.NewServer(http.HandlerFunc(d.given))
 	defer srv.Close()
 	half, err := net.Dial("tcp", srv.Listener.Addr().String())
@@ -100,4 +102,23 @@ func TestGivenHalf(t *testing.T) {
 		t.Fatal(res, err, got)
 	}
 	res.Body.Close()
+}
+
+// The phone cannot fill the list. Home and whoever sits here can always add one
+func TestGivenRoom(t *testing.T) {
+	_, f, _ := ed25519.GenerateKey(rand.Reader)
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	var most []int
+	d := &doorway{friend: door.Public(f), receive: func(_ context.Context, l keep.Program, n int) (string, error) {
+		most = append(most, n)
+		return l.Name, nil
+	}}
+	for _, k := range []ed25519.PrivateKey{f, other} {
+		r := httptest.NewRequest("PUT", "/program", strings.NewReader(`{"name":"x","text":"def show(s): return []"}`))
+		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{{PublicKey: door.Public(k)}}}
+		d.given(httptest.NewRecorder(), r)
+	}
+	if len(most) != 2 || most[0] != keep.Most-10 || most[1] != keep.Most {
+		t.Error(most)
+	}
 }

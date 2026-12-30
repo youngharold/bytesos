@@ -531,3 +531,53 @@ func TestReady(t *testing.T) {
 		t.Fatalf("%+v, %d", r, len(p.Names()))
 	}
 }
+
+// They lie on the disk together, in a room that has an end. Whatever is taken in has to fit there
+// also later, when each remembers as much as it may.
+func TestRoom(t *testing.T) {
+	p, _ := testLittles(t)
+	add := func(text string) error {
+		_, err := p.Add(context.Background(), Program{Name: "Full", Text: text}, "", time.Now())
+		return err
+	}
+	for i := range Most { // signs that Go would write with six bytes each
+		if err := add(strings.Repeat("<", programs.MostText)); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	all, _ := p.Join("", nil)
+	for i := range all {
+		all[i].State = json.RawMessage(`"` + strings.Repeat("<", programs.MostState-2) + `"`)
+	}
+	if b, err := Written(all); err != nil || len(b) > Room {
+		t.Fatal(len(b), err)
+	}
+	p, _ = testLittles(t)
+	n := 0
+	for ; n < Most; n++ { // these cannot be written shorter
+		if err := add(strings.Repeat("\x01", programs.MostText)); err != nil {
+			if !errors.Is(err, errRoom) {
+				t.Error(err)
+			}
+			break
+		}
+	}
+	if n < 5 || n == Most || len(p.Names()) != n {
+		t.Error(n, len(p.Names()))
+	}
+	if _, err := p.Add(context.Background(), Program{Name: "Small", Text: "x"}, "", time.Now()); err != nil {
+		t.Error("a small one fits behind them: ", err)
+	}
+	if _, err := p.Add(context.Background(), Program{Text: strings.Repeat("\x01", programs.MostText)}, "Small", time.Now()); !errors.Is(err, errRoom) {
+		t.Error("it may grow: ", err)
+	}
+	q, _ := testLittles(t)
+	was := len(p.Names())
+	for range 9 {
+		q.Add(context.Background(), Program{Name: "Other", Text: strings.Repeat("\x02", programs.MostText)}, "", time.Now())
+	}
+	more, _ := q.Join("", nil)
+	if _, err := p.Join("a disk", more); err == nil || len(p.Names()) != was {
+		t.Error("together they are too many: ", err, len(p.Names()))
+	}
+}

@@ -24,9 +24,9 @@ The table below has all steps, also those far away.
 | 2 | Touch and a landscape [start screen](../start/README.md) on that phone, which turns with it | runs, from the phone's own storage |
 | 3 | Widgets: the watcher, a server, the clock | all three work on a real phone. The server's part has not been on a real server yet |
 | 4 | Off the cable: battery sign, power button, a screen that sleeps, a lock | all of it works on a real phone, the [lock](lock.md) keeps children and guests out. The button has only had pretended presses so far |
-| 5 | Node and hub: a second device joins | planned |
+| 5 | Node and hub: a second device joins | first piece: a phone [sees the computers](plug.md#copy-yourself) that got BytesOS from it, asks the small AI on one of them, switches one off and calls it awake. Works with virtual computers |
 | 6 | An agent on a local model at home, that the phone can ask and that needs a yes | asking works, and [the first things to do](../start/README.md) after a press: write a program, open one, show or keep a page, charge or rest, start a computer. Lights and switches come next |
-| 7 | BytesOS on an old computer: it starts from the phone, is set up from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | virtual computers start and can be worked on from home, a real old one comes next |
+| 7 | BytesOS on an old computer: it starts from the phone, gets BytesOS from the phone alone or from home, takes over by itself, and the phone is unplugged, see [the plug](plug.md) | virtual computers do all of it, a real old one comes next |
 | 7a | [An old computer that works for you](work.md): home sends a program, it runs there locked in, first of all a small AI model | works with virtual computers: one with a processor of 2008 answers questions with a model of 0.8 billion parameters |
 | 7b | An agent that knows the BIOS of old computers, and [an open book](../computers/README.md) of what it learned | first piece: [when a computer starts by itself](plug.md#an-agent-that-knows-the-bios), with pretended settings |
 | 7c | Finding faults in a computer and repairing it after a yes, [your machine, your rules](plug.md#your-machine-your-rules) | on virtual computers it finds what is wrong with a Windows, saves the files and [repairs three things](plug.md#three-repairs) |
@@ -43,7 +43,7 @@ The table below has all steps, also those far away.
 | 8 | [A server's screen](https://github.com/youngharold/second-shift/blob/main/docs/server.md), and [an extra display for another computer](display.md) | both work on a real phone. The server's screen with a Mac, a Linux and a copy of the files of an Unraid server, the [display](display.md) with virtual computers |
 | 9 | A second phone model, brought by somebody else | planned |
 | 10 | Smart home | planned |
-| 11 | **"Copy yourself"**: plug the phone into another machine, say it, go away. An hour later BytesOS runs there, drivers included, only where its owner wants it | what everything leads to |
+| 11 | **"Copy yourself"**: plug the phone into another machine, say it, go away. An hour later BytesOS runs there, drivers included, only where its owner wants it | first piece: [the phone puts BytesOS on a computer alone](plug.md#copy-yourself), gives it the Wi-Fi, and that goes on without anybody. So far with virtual computers. The computer says which of its parts have no driver yet, and getting those comes next |
 | 12 | Programs that one agent wrote are shared with all, and each kernel checks them itself. The first ones are [small and for one person](programs.md) | first piece: [ten that are ready](programs.md#ten-that-are-ready) come with every device, and yours can be added in the repository |
 | 13 | A computer for every day in place of its old system, looked after by the agent | the long-term aim |
 

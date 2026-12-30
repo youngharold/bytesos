@@ -147,13 +147,36 @@ func main() {
 		}
 		return startNext(kernel, system, place, guest)
 	}
-	d = &doorway{root: "/", next: next, writing: h.busy, hears: h.hears, tag: h.tag, call: h.call, news: fresh, onDisk: h.onDisk, made: func(o Own, here bool) {
+	d = &doorway{root: "/", next: next, writing: h.busy, hears: h.hears, tag: h.tag, call: h.call, news: fresh, onDisk: h.onDisk, made: func(o Own, here, hand bool) {
 		h.made.Store(&o.Key)
 		h.home.Store(&o.Key)
-		if here { // whoever sits here has the say at once, and nobody from afar has had a door in this start
+		h.byPhone.Store(!here && phoneThere())
+		// Whoever sits here has the say at once, and nobody from afar has had a door in this
+		// start. The phone on the cable is the same, as long as it has let nobody else in
+		if here || hand && h.led.Load() && h.guestNow() == nil && !d.isIn() { // on a stick stands whose it is
 			h.key.Store(&o.Key)
 		}
 	}}
+	d.disks = func() []Disk {
+		if all := h.disks.Load(); all != nil {
+			return withEnds("/sys", *all)
+		}
+		return nil
+	}
+	d.bring = func() (*workshop, string) {
+		is := func(p *atomic.Pointer[string]) string {
+			if s := p.Load(); s != nil {
+				return *s
+			}
+			return ""
+		}
+		shop := f.shop.Load()
+		ok, never := mayBring(h.byPhone.Load(), shop != nil, h.noShop.Load(), is(&h.made), is(&h.key), is(&h.shelved))
+		if !ok {
+			return nil, never
+		}
+		return shop, ""
+	}
 	d.windows = func(ctx context.Context) (string, error) {
 		all, err := h.inside(ctx)
 		return wordsOf(all), err
@@ -177,7 +200,7 @@ func main() {
 		note("the programs of the system before: %v", err)
 	}
 	d.programs = h.programs
-	d.receive = func(ctx context.Context, l keep.Program) (string, error) { return h.receive(ctx, f, l) }
+	d.receive = func(ctx context.Context, l keep.Program, most int) (string, error) { return h.receive(ctx, f, l, most) }
 	last := h.programs.Save
 	leavingPrograms.Store(&last)
 	f.programs.Store(h.programs)
@@ -242,9 +265,11 @@ func main() {
 			if shop, err = newWorkshop(fresh); err != nil {
 				note("no programs can run here: %v", err)
 				shop = nil
+				h.noShop.Store(true)
 				return false
 			}
 			shop.say = note
+			h.noShop.Store(false)
 			f.shop.Store(shop)
 		}
 		return true
@@ -262,6 +287,8 @@ func main() {
 			r.Brain, r.Wakes = "It does not run: "+why, false
 		}
 	}
+	// whoever asks hears it, too: an AI wakes up long after the first look
+	post := func(r Report) { b := forPhone(r); now.Store(&b) }
 	var speed float64
 	go func() {
 		// Not before the first report: an old computer may take a while to collect
@@ -287,6 +314,9 @@ func main() {
 			speed = memorySpeed(r.MemoryMB)
 		}
 		r.ReadGBs = speed
+		for i, p := range r.Missing {
+			r.Missing[i].File = len(h.x.drivers(p.alias)) > 0
+		}
 		if h.cores, h.memoryMB = r.Cores, r.MemoryMB; aiMB > 0 && !works() {
 			aiMB = 0
 		}
@@ -314,6 +344,7 @@ func main() {
 		r.Place, r.Stick, r.Led, r.Cabled = placeNow(), h.guestNow() != nil, h.led.Load(), startedOver(overCable)
 		var own Own
 		var two error
+		turn := h.whose.at()
 		if r.Own, own, two = ownHome("/sys", "/dev"); two != nil {
 			h.home.Store(new(string)) // whoever had a door loses it
 			lasting.Store(nil)
@@ -373,16 +404,37 @@ func main() {
 		// Started from a stick it may be somebody else's until now, and the next one would get that home
 		r.Gives = r.Own != "" && !h.led.Load() && two == nil && len(wired("/sys", false)) > 0
 		r.Room = (r.Own == "" || h.led.Load()) && !r.Made && two == nil && len(fitting(r.Disks, func(n string) bool { return built("/sys", n) })) > 0
+		if r.Room {
+			for i := range r.Disks {
+				r.Disks[i].Fits = len(fitting(r.Disks[i:i+1], func(n string) bool { return built("/sys", n) })) > 0
+			}
+		}
+		// The phone has done its work here and is gone: nobody has to come back for the first start
+		var goes <-chan time.Time
+		gone := func() bool {
+			return r.Made && h.byPhone.Load() && !phoneThere() && h.guestNow() == nil && !r.Cabled && !h.busy() && h.still() && d.quiet() && lasting.Load().quiet() && f.idle(time.Minute)
+		}
+		r.ByPhone, r.Goes = h.byPhone.Load(), gone()
+		if r.Goes {
+			goes = time.After(goesAfter)
+		} else if r.Made && r.ByPhone {
+			goes = time.After(goesLook)
+		}
+		awake(&r)
 		b := forPhone(r)
 		if now.Swap(&b) == nil {
 			close(ready)
 		}
+		disks := slices.Clone(r.Disks)
+		h.disks.Store(&disks)
 		tell(append(b, '\n'))
 		reported.Store(true)
 		// While a system is being written, the disk may say already whose it is, and we do
 		// not know it yet. We look again when that is done
 		if r.Own != "" && h.doing() == "" {
 			h.home.Store(&own.Key)
+			whose := own.owners()
+			h.whose.read(own, turn)
 			// Its jobs are there also when it has no home yet: the AI may have come with
 			// the stick
 			mine := h.belongs(own)
@@ -402,7 +454,9 @@ func main() {
 			}
 			l, err := own.lasting(d)
 			if err == nil {
-				l.over = func() bool { return *h.home.Load() != own.Key || l.old && h.led.Load() }
+				l.over = func() bool {
+					return *h.home.Load() != own.Key || !h.whose.is(whose) || l.old && h.led.Load()
+				}
 			}
 			if err == nil && !mine {
 				// The door of the old home closes and the new one opens, but only to say
@@ -419,7 +473,7 @@ func main() {
 					l.work = shop
 				}
 				l.air, l.join = air, func(n network, proved bool, _ string) (bool, error) { return h.join(air, n, proved, h.belongs) }
-				l.news, l.rest, l.receive = fresh, h.rest, d.receive
+				l.news, l.rest, l.receive, l.obey = fresh, h.rest, d.receive, h.obey
 				l.seen = func() { // home was here
 					select {
 					case reached <- true:
@@ -430,6 +484,7 @@ func main() {
 			}
 		}
 		awake(&r)
+		post(r)
 		show(r, true, met.Load(), code(), h.doing())
 	wait:
 		for {
@@ -438,7 +493,23 @@ func main() {
 				if !h.busy() {
 					leave(syscall.LINUX_REBOOT_CMD_RESTART)
 				}
+			case <-goes:
+				switch {
+				case !r.Goes && !gone():
+					goes = time.After(goesLook)
+					continue
+				case r.Goes && gone():
+					note("BytesOS is on the disk and the phone is gone, so it starts from there")
+					leave(syscall.LINUX_REBOOT_CMD_RESTART)
+				case r.Goes && !f.idle(goesAfter): // somebody wants it to stay
+					h.byPhone.Store(false)
+				}
+				break wait
 			case k := <-keys.c:
+				if r.Goes {
+					h.byPhone.Store(false)
+					break wait
+				}
 				if h.busy() {
 					continue
 				}
@@ -467,6 +538,7 @@ func main() {
 				}
 			case <-first:
 				awake(&r)
+				post(r)
 				show(r, true, met.Load(), code(), h.doing())
 			case <-h.changed:
 				h.settle(3 * time.Second)
@@ -724,6 +796,12 @@ func readKeys(f *os.File, out func([]byte)) {
 	}
 }
 
+// goesAfter is how long somebody has to say that this computer shall stay as it is
+const (
+	goesAfter = 15 * time.Second
+	goesLook  = 3 * time.Second // is the phone still there?
+)
+
 // hardware loads the drivers for what is there and locks every disk that shows up
 type hardware struct {
 	touched   func(touch) // what to do when a finger is on the screen
@@ -740,6 +818,9 @@ type hardware struct {
 	did       atomic.Pointer[string]        // the last one that was
 	key       atomic.Pointer[string]        // of the installation that was there when this computer started
 	home      atomic.Pointer[string]        // of the one that is there now
+	whose     whose                         // the home and the phone of that one
+	byPhone   atomic.Bool                   // the phone on the cable has put BytesOS on its disk
+	noShop    atomic.Bool                   // no program can run in this start
 	led       atomic.Bool                   // the phone or a stick started this computer
 	ahead     atomic.Pointer[time.Duration] // the clock on the wall, see clock.go
 	noted     atomic.Pointer[time.Duration] // and what is written down about it
@@ -748,6 +829,7 @@ type hardware struct {
 	broken    atomic.Pointer[[]string]      // parts without their first sector, see mend.go
 	ill       atomic.Pointer[[]ailing]      // and each Windows that should check its disk
 	made      atomic.Pointer[string]        // of the one that was made since this computer started
+	disks     atomic.Pointer[[]Disk]        // as the last report has them
 	shelved   atomic.Pointer[string]        // of the one whose disk can keep jobs
 	job       sync.Mutex                    // one disk at a time gets BytesOS, and none while its files are being saved
 	saving    atomic.Bool                   // that is what happens now

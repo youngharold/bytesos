@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -155,6 +156,12 @@ func plugged() bool {
 	if guestOf(text("/proc/cmdline")) != nil || startedOver(carried) || startedOver(overCable) {
 		return true // a stick is as good as the phone, and so is the network cable
 	}
+	return phoneThere()
+}
+
+// phoneThere says that the phone is on the USB cable now. The command line does not know that: it
+// tells what this computer has started from.
+func phoneThere() bool {
 	return slices.ContainsFunc(cards("/sys"), func(c Card) bool { return c.Kind == "plug" }) ||
 		len(onlyDrives("/sys", "1d6b:0104", "BytesOS")) > 0 // for a picky BIOS it is only a drive at first
 }
@@ -370,10 +377,20 @@ func (h *hardware) remember(change func(Own) Own) error { return h.rememberOf(h.
 
 func (h *hardware) rememberOf(who func(Own) bool, change func(Own) Own) error {
 	_, _, err := h.ownDisk(who, func(d disk, _, at int64, own Own) error {
-		if now := change(own); now != own {
-			return putOwn(d, at, now)
+		return own.change(d, at, change(own))
+	})
+	return err
+}
+
+// obey hands this computer over, see owner.go. The doors of the ones before close within a second
+func (h *hardware) obey(ctx context.Context, asker, home, phone string) error {
+	defer h.again() // whatever came of it, the disk knows it best
+	_, _, err := h.ownDisk(h.belongs, func(d disk, _, at int64, own Own) error {
+		now, err := own.handOver(ctx, d, at, asker, home, phone)
+		if err == nil {
+			h.whose.set(now)
 		}
-		return nil
+		return err
 	})
 	return err
 }

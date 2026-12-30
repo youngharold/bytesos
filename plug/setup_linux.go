@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"runtime/debug"
 	"time"
 
@@ -103,9 +102,7 @@ func (h *hardware) installHere(f *face, d *doorway) error {
 			break
 		}
 	}
-	for i, disk := range fits {
-		fits[i].End = endOf(filepath.Join("/sys/block", disk.Name, "device"))
-	}
+	fits = withEnds("/sys", fits)
 	to := fits[0]
 	if len(fits) > 1 {
 		n, ok := chosen(f.ask(whichDisk(fits), patience, nil), len(fits))
@@ -276,5 +273,5 @@ func (d *doorway) settleHere(image []byte, disk, id, name string, home ed25519.P
 	if home != nil {
 		own.Home = door.Name(home)
 	}
-	return d.putOn(disk, id, image, own, is, true)
+	return d.putOn(disk, id, image, own, is, true, false)
 }

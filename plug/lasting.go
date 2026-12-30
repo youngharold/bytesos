@@ -30,8 +30,19 @@ func (o Own) lasting(d *doorway) (*doorway, error) {
 	if err1 != nil || err2 != nil || len(seed) != ed25519.SeedSize || len(home) != ed25519.PublicKeySize {
 		return nil, errors.New("the disk does not say who this is")
 	}
-	return &doorway{root: d.root, next: d.next, writing: d.writing, hears: d.hears, tag: d.tag, call: d.call, windows: d.windows, files: d.files, key: ed25519.NewKeyFromSeed(seed), phone: home, stays: true}, nil
+	var friend ed25519.PublicKey
+	if b, err := base64.RawURLEncoding.DecodeString(o.Phone); err == nil && len(b) == ed25519.PublicKeySize && o.Phone != o.Home {
+		friend = b
+	}
+	return &doorway{friend: friend, root: d.root, next: d.next, writing: d.writing, hears: d.hears, tag: d.tag, call: d.call, windows: d.windows, files: d.files, key: ed25519.NewKeyFromSeed(seed), phone: home, stays: true}, nil
 }
+
+// friends is all that the phone may do that put BytesOS on this disk, when the computer obeys
+// another home: see how it is, ask its AI, bring it a small program, and switch it off. Whoever holds the phone can do that
+// at the computer, too. Everything else is for home.
+var friends = map[string]bool{"GET /hello": true, "GET /report": true, "PUT /off": true, "POST /ask": true, "PUT /program": true}
+
+func (d *doorway) isFriend(k ed25519.PublicKey) bool { return d.friend != nil && d.friend.Equal(k) }
 
 // mark names an installation without giving away its key
 func (o Own) mark() string {
@@ -48,7 +59,7 @@ func (d *doorway) answer(question string) string {
 		if who == nil || d.sent[string(who)] || d.phone != nil && !d.phone.Equal(who) {
 			return ""
 		}
-	} else if question != door.Question(d.phone) {
+	} else if question != door.Question(d.phone) && (d.friend == nil || question != door.Question(d.friend)) {
 		return ""
 	}
 	return door.Name(door.Public(d.key))

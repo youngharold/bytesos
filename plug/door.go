@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -38,9 +39,9 @@ import (
 // yes to that, and start another BytesOS in the memory.
 // The disks stay locked.
 type doorway struct {
-	over func() bool            // says that this door is closed for good
-	old  bool                   // of a home that this computer had when it started
-	made func(o Own, here bool) // hears of an installation
+	over func() bool                  // says that this door is closed for good
+	old  bool                         // of a home that this computer had when it started
+	made func(o Own, here, hand bool) // hears of an installation, see putOn
 	key  ed25519.PrivateKey
 	root string
 	// next starts another system
@@ -50,10 +51,11 @@ type doorway struct {
 	hears   func(said string, stays bool)
 	tag     func(home string) tag
 	call    func(name string) error
-	rest    func(anyway bool) (listen []string, err error) // switches this computer off
-	writing func() bool                                    // a disk is being written, so no other system may start now
-	seen    func()                                         // home was here
-	news    func()                                         // there is a code, or it has done its work
+	rest    func(anyway bool) (listen []string, err error)             // switches this computer off
+	obey    func(ctx context.Context, asker, home, phone string) error // from now on, see owner.go
+	writing func() bool                                                // a disk is being written, so no other system may start now
+	seen    func()                                                     // home was here
+	news    func()                                                     // there is a code, or it has done its work
 	// windows says how the Windows on its disk is
 	windows func(ctx context.Context) (string, error)
 	// files copies what people have on its disks, once somebody there has said yes
@@ -69,21 +71,24 @@ type doorway struct {
 	mu     sync.Mutex
 	phone  ed25519.PublicKey
 	busy   sync.Mutex
-	stays  bool            // an installed computer: its key is on its disk and belongs to nobody else
-	waits  bool            // for a yes at the keyboard, see invite.go
-	sent   map[string]bool // away, by the person there
-	secret string          // at the window, for the numbers of invite.go
-	showed int             // how many of them somebody has seen
+	disks  func() []Disk                      // of this computer, as it reports them
+	bring  func() (s *workshop, never string) // for the phone's AI, see hand.go
+	friend ed25519.PublicKey                  // the phone that put BytesOS there, see friends in lasting.go
+	stays  bool                               // an installed computer: its key is on its disk and belongs to nobody else
+	waits  bool                               // for a yes at the keyboard, see invite.go
+	sent   map[string]bool                    // away, by the person there
+	secret string                             // at the window, for the numbers of invite.go
+	showed int                                // how many of them somebody has seen
 	// for the code, see door.Code
 	own, other, shown string
 	in                bool // the person has said yes to the code
 	said              bool // the same at the window, and now the other door opens
 	runs              int
-	air               *air                                                               // the computer's own Wi-Fi
-	far               *far                                                               // and its stronger AI
-	programs          *keep.Programs                                                     // and what an AI has written for somebody here
-	receive           func(ctx context.Context, l keep.Program) (name string, err error) // tries it and keeps it
-	join              func(n network, proved bool, home string) (trial bool, err error)  // see hardware.join
+	air               *air                                                                         // the computer's own Wi-Fi
+	far               *far                                                                         // and its stronger AI
+	programs          *keep.Programs                                                               // and what an AI has written for somebody here
+	receive           func(ctx context.Context, l keep.Program, most int) (name string, err error) // tries it and keeps it, when there are fewer than that
+	join              func(n network, proved bool, home string) (trial bool, err error)            // see hardware.join
 }
 
 // lets in everybody as long as there was no first one, and then only that one.
@@ -91,7 +96,7 @@ type doorway struct {
 func (d *doorway) lets(k ed25519.PublicKey) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return (d.phone == nil || d.phone.Equal(k)) && !d.sent[string(k)]
+	return (d.phone == nil || d.phone.Equal(k) || d.isFriend(k)) && !d.sent[string(k)]
 }
 
 // mine is the key of this door, nil as long as it has none
@@ -174,6 +179,18 @@ func (d *doorway) agreed() {
 	}
 }
 
+// quiet says that nothing big is coming in through this door
+func (d *doorway) quiet() bool {
+	if d == nil {
+		return true
+	}
+	if !d.busy.TryLock() {
+		return false
+	}
+	d.busy.Unlock()
+	return true
+}
+
 func (d *doorway) isIn() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -225,6 +242,21 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 	})
 	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "BytesOS\n") })
 	mux.HandleFunc("GET /report", func(w http.ResponseWriter, r *http.Request) { w.Write(report()) })
+	mux.HandleFunc("GET /disks", func(w http.ResponseWriter, r *http.Request) {
+		if d.disks == nil || r.Header.Get(door.Hand) == "" {
+			http.Error(w, "only for the person at the phone", http.StatusForbidden)
+			return
+		}
+		type asked struct { // with the end of its number, so that nobody takes one for the other
+			Disk
+			End string `json:"end,omitempty"`
+		}
+		all := []asked{}
+		for _, x := range d.disks() {
+			all = append(all, asked{x, x.End})
+		}
+		json.NewEncoder(w).Encode(all)
+	})
 	mux.HandleFunc("GET /log", func(w http.ResponseWriter, r *http.Request) { w.Write(nameless(log())) })
 	mux.HandleFunc("GET /machine", func(w http.ResponseWriter, r *http.Request) {
 		if err := all(w); err != nil {
@@ -311,6 +343,7 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 			return
 		}
 		defer d.busy.Unlock()
+		defer debug.FreeOSMemory() // the image is not needed any more, and an AI may come next
 		name, err := d.settle(r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -346,7 +379,11 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 		listen, err := d.rest(r.URL.Query().Get("anyway") == "yes")
 		if err != nil {
 			d.busy.Unlock() // otherwise it is the last thing that this door does
-			http.Error(w, err.Error(), http.StatusConflict)
+			how := http.StatusConflict
+			if errors.Is(err, errOnlyButton) {
+				how = http.StatusPreconditionRequired
+			}
+			http.Error(w, err.Error(), how)
 			return
 		}
 		io.WriteString(w, strings.Join(listen, "\n"))
@@ -366,20 +403,38 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 	if d.receive != nil {
 		mux.HandleFunc("PUT /program", d.given)
 	}
+	if d.obey != nil && d.stays {
+		mux.HandleFunc("PUT /owner", d.handOverTo)
+	}
 	if d.work != nil {
 		d.work.handle(mux, &d.busy)
+	} else if d.bring != nil {
+		d.hand(mux)
 	}
 	if d.air != nil {
 		d.air.handle(mux, d.join)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !d.first(door.Other(r.TLS)) {
+		who := door.Other(r.TLS)
+		friend := d.isFriend(who)
+		if !friend && !d.first(who) {
 			http.Error(w, "another phone was here first", http.StatusForbidden)
+			return
+		}
+		if friend && !friends[r.Method+" "+r.URL.Path] {
+			http.Error(w, "only its home may do that", http.StatusForbidden)
+			return
+		}
+		if d.stays && d.over != nil && d.over() { // somebody else has it since a moment ago
+			http.Error(w, "this computer obeys another home now", http.StatusForbidden)
 			return
 		}
 		if d.stays {
 			w.Header().Set("Stays", "yes") // it will have this name after a restart too
-			if d.seen != nil {
+			if !friend {
+				w.Header().Set(door.Obeys, "yes")
+			}
+			if d.seen != nil && !friend { // a new system has to prove that home reaches it
 				d.seen()
 			}
 		}
@@ -388,8 +443,11 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 				notYet(w)
 				return
 			}
-			d.agreed()
-			if s := r.Header.Get(door.Clock); s != "" && d.hears != nil {
+			// The phone itself is not its home: what somebody wants there says nothing about the code
+			if !friend && r.Header.Get(door.Hand) == "" {
+				d.agreed()
+			}
+			if s := r.Header.Get(door.Clock); s != "" && d.hears != nil && !friend {
 				d.hears(s, d.stays)
 			}
 		}
@@ -479,12 +537,14 @@ func (d *doorway) take(r *http.Request) error {
 	return d.next(kernel, system, place)
 }
 
+var errOnlyButton = errors.New("no network card of it can listen while it is off, so only its button could start it again. To switch it off all the same, say: off anyway")
+
 var errMoved = errors.New("this computer has got a new home. It has to start again first")
 
 // settle installs BytesOS on one disk of this computer. The phone lets this
 // through only after a person has said yes to this very disk. The answer is the
 // name of the new device: it has a key of its own, and obeys the home that the
-// phone names.
+// phone names. The phone itself may see it later.
 func (d *doorway) settle(r *http.Request) (string, error) {
 	if d.onDisk == nil {
 		return "", errors.New("only through the phone, after a yes")
@@ -515,15 +575,18 @@ func (d *doorway) settle(r *http.Request) (string, error) {
 		return "", err
 	}
 	own, is := Own{Key: base64.RawURLEncoding.EncodeToString(key.Seed()), Home: home}, tag{}
+	if p := d.whom(); p != home && r.Header.Get(door.Hand) != "" { // home has let nobody else in
+		own.Phone = p
+	}
 	if d.tag != nil { // before the disk is erased
 		is = d.tag(home)
 	}
-	return door.Name(pub), d.putOn(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), image, own, is, false)
+	return door.Name(pub), d.putOn(r.URL.Query().Get("disk"), r.URL.Query().Get("id"), image, own, is, false, r.Header.Get(door.Hand) != "")
 }
 
 // putOn takes the image of any BytesOS drive, also that of a stick. here says that
-// somebody at this computer's own keyboard wants it.
-func (d *doorway) putOn(name, id string, image []byte, own Own, is tag, here bool) error {
+// somebody at this computer's own keyboard wants it, and hand that they have the phone in it.
+func (d *doorway) putOn(name, id string, image []byte, own Own, is tag, here, hand bool) error {
 	if err := forDisk(image); err != nil {
 		return fmt.Errorf("%w. Nothing was changed", err)
 	}
@@ -561,7 +624,7 @@ func (d *doorway) putOn(name, id string, image []byte, own Own, is tag, here boo
 			d.programs.Belong(own.Key, false)
 		}
 		if err == nil && d.made != nil {
-			d.made(own, here)
+			d.made(own, here, hand)
 		}
 		return err
 	})

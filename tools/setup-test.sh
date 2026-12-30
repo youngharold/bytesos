@@ -19,6 +19,11 @@
 #                                               The kernel does not know that about the last one
 #   tools/setup-test.sh new list [fixed]        the computer has forgotten its Windows. "fixed": it finds
 #                                               something to start on that disk all the same
+#   tools/setup-test.sh old|new|secure copy [alone|air|wrong|mind MODEL.gguf]   the phone puts BytesOS on it with nobody's
+#                                               help, goes, and sees it again in the house. "alone": it obeys
+#                                               that phone. "air": it has no cable and gets the phone's Wi-Fi.
+#                                               "wrong": with a wrong key. "mind": its small AI goes along,
+#                                               also to a computer that has BytesOS already. MEMORY=1500: a small one
 # "small" has so little memory that there is only the page of text. Pictures of its
 # screen go to $SHOTS
 set -eu
@@ -29,6 +34,14 @@ bare) test=invite ;;
 strong) test=strong ;;
 make) test=make ;;
 given) test=given ;;
+copy) test=copy; case "${3:-}" in
+    alone) more=(-e ALONE=yes) ;; # it obeys the phone, which hands it over to home at the end
+    mind) f=$(mktemp -d "$PWD/build/mind.XXXXXX"); trap 'rm -rf "${f:?}"' EXIT; more=(-v "$f:/mind:ro")
+        for p in "${PROGRAMS:-out}"/llama-pc-v[23] "$4"; do cp -c "$p" "$f/" 2>/dev/null || cp "$p" "$f/"; done; (cd "$f" && shasum -a 256 -- * >sums) ;;
+    air | wrong) more=(-e "AIR=$([ $3 = air ] && echo right || echo wrong)"); mkdir -p build/wifi
+        (cd wifi && GOTOOLCHAIN=local GOPROXY=off GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "${GOROOT:+$GOROOT/bin/}go" build -tags router -trimpath -ldflags "-s -w" -o ../build/wifi/try ./try) ;;
+    esac
+    (cd start && GOTOOLCHAIN=local GOPROXY=off GOOS=linux GOARCH="${ARCH:-arm64}" CGO_ENABLED=0 "${GOROOT:+$GOROOT/bin/}go" test -c -o ../build/plug/cable.test .) ;;
 touch) test=touch ;;
 windows) test=check; [ -s build/windows/ill.img ] || tools/windows-test.sh ill ;;
 list) test=list; more=(-e "FIXED=${3:-}"); [ -s build/windows/ill.img ] || tools/windows-test.sh ill ;;
@@ -41,4 +54,4 @@ ai) test=brain; f=$(mktemp -d "$PWD/build/ai.XXXXXX"); trap 'rm -rf "${f:?}"' EX
 *) test=setup ;;
 esac
 docker run --rm -i --network none --cpus "${CPUS:-3}" --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0 \
-    -v "$PWD:/w:ro" -v "$shots:/shots" ${more[@]+"${more[@]}"} "${PLUG_BUILDER:-bytesos-plug:1}" python3 - "${1:-old}" <"tools/$test-test.py"
+    -e MEMORY -v "$PWD:/w:ro" -v "$shots:/shots" ${more[@]+"${more[@]}"} "${PLUG_BUILDER:-bytesos-plug:1}" python3 - "${1:-old}" <"tools/$test-test.py"

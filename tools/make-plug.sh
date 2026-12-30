@@ -20,7 +20,13 @@ want = re.compile(r"""^kernel/(
   drivers/(block/virtio_blk|cpufreq/acpi-cpufreq|net/virtio_net|net/vmxnet3/vmxnet3|pci/controller/vmd)\. |
   drivers/hid/(hid(-generic|-multitouch|-rmi|-apple|-magicmouse|-alps|-asus|-elan|-elo|-ntrig|-lenovo|-logitech|-microsoft|-cherry|-chicony|
     -holtek-kbd|-holtek-mouse|-a4tech|-belkin|-cypress|-ezkey|-kensington|-keytouch|-kye|-monterey|-petalynx|-primax|-samsung|-semitek|-sunplus|-topseed|-corsair|-roccat[a-z0-9-]*|-elecom|-saitek|-ortek|-penmount|-accutouch)?\.) |
-  drivers/hid/i2c-hid/i2c-hid(-acpi)?\. |
+  drivers/hid/i2c-hid/i2c-hid(-acpi)?\. | drivers/hid/wacom\. |
+  # What is rare, but would keep such a computer from its disk, its network or its card reader
+  drivers/scsi/(sym53c8xx_2/|aic7xxx/aic7xxx\.|am53c974|esp_scsi|dc395x|BusLogic|initio|a100u2w|advansys|atp870u|wd719x|dmx3191d|ips|ipr|hptiop|stex|mvumi|megaraid|arcmsr/|3w-(xxxx|9xxx|sas)|esas2r/|myr[bs]|smartpqi/) |
+  drivers/block/mtip32xx/ | drivers/misc/(cardreader/|cb710/|tifm_(core|7xx1)\.) | drivers/mmc/host/(rtsx_(pci|usb)_sdmmc|alcor|cb710-mmc|tifm_sd|toshsd|ushc|via-sdmmc|vub300|wbsd)\. |
+  drivers/net/ethernet/(8390/(8390|ne2k-pci)\.|adaptec/|agere/|alteon/|amd/(amd8111e|xgbe/)|dlink/|emulex/|intel/ixgbe/|micrel/|microchip/|natsemi/|packetengines/|qlogic/(netxen/|qla3xxx)|rdc/|silan/|smsc/(epic100|smsc9420)|sun/(cassini|sungem|sunhme)|tehuti/|ti/|3com/typhoon) |
+  drivers/net/usb/(aqc111|catc|cdc_(eem|subset)|ch9200|dm9601|gl620a|int51x1|kaweth|lan78xx|mcs7830|net1080|pegasus|plusb|r8153_ecm|rtl8150|sr9[78]00)\. |
+  drivers/input/(mouse/(cyapatp|synaptics_usb)|touchscreen/surface3_spi|keyboard/gpio_keys|misc/soc_button_array)\. |
   drivers/input/(evdev|rmi4/rmi_smbus|keyboard/applespi|mouse/(psmouse|elan_i2c|bcm5974|appletouch)|touchscreen/(elants_i2c|goodix_ts|atmel_mxt_ts|usbtouchscreen))\. |
   drivers/(mfd/intel-lpss(-pci|-acpi)?|dma/idma64|pinctrl/intel/[a-z-]+|i2c/busses/i2c-(designware-pci|piix4|amd-mp2-(pci|plat))|spi/spi-pxa2xx-(platform|pci))\. |
   drivers/video/fbdev/vfb\. |

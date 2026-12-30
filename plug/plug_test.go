@@ -63,6 +63,29 @@ func TestIndex(t *testing.T) {
 	}
 }
 
+// Two equal disks can be told apart on a page that asks which one, and nowhere else
+func TestTwins(t *testing.T) {
+	root := t.TempDir()
+	for name, s := range map[string]string{
+		"sda/size": "488397168", "sda/ro": "1", "sda/device/model": "HGST HTS7250", "sda/device/serial": "RC2508AAK2LF\n",
+		"sdb/size": "488397168", "sdb/ro": "1", "sdb/device/model": "HGST HTS7250", "sdb/device/serial": "RC2508AA77QX\n",
+	} {
+		p := filepath.Join(root, "sys/block", name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, _ := disks(root)
+	if len(all) != 2 || all[0].End != "" || all[1].End != "" {
+		t.Fatalf("%+v", all)
+	}
+	named := withEnds(filepath.Join(root, "sys"), all)
+	if named[0].End != "K2LF" || named[1].End != "77QX" || all[0].End != "" {
+		t.Errorf("%+v %+v", named, all)
+	}
+}
+
 func TestLook(t *testing.T) {
 	root := t.TempDir()
 	put := func(name, s string) {

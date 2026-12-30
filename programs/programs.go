@@ -17,6 +17,9 @@ import (
 // MostText is how many bytes a program can have
 const MostText = 32 << 10
 
+// MostState is how many bytes it may remember
+const MostState = 64 << 10
+
 // Step is one call
 type Step struct {
 	Text  string          `json:"text"`

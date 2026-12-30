@@ -18,6 +18,8 @@ zoo = {
     "phenom": ("phenom", 3072, f"{fast} {ide} -vga vmware -device e1000-82545em,netdev=n", "e1000", 2),
     "server": ("core2duo", 1024, f"{fast} -device megasas,id=s -drive if=none,id=x,format=raw,file={{d}}/a -device scsi-hd,drive=x,bus=s.0 -device megasas-gen2,id=m -drive if=none,id=y,format=raw,file={{d}}/b -device scsi-hd,drive=y,bus=m.0 -vga cirrus -device igb,netdev=n", "igb", 2),
     "vmware": ("core2duo", 1024, f"{fast} -device pvscsi,id=s -drive if=none,id=x,format=raw,file={{d}}/a -device scsi-hd,drive=x,bus=s.0 -drive if=ide,index=0,format=raw,file={{d}}/b -vga vmware -device vmxnet3,netdev=n", "vmxnet3", 2),
+    "workstation": ("Opteron_G1", 1024, f"{uhci} -device lsi53c895a,id=s -drive if=none,id=x,format=raw,file={{d}}/a -device scsi-hd,drive=x,bus=s.0 -device dc390,id=m -drive if=none,id=y,format=raw,file={{d}}/b -device scsi-hd,drive=y,bus=m.0 -vga cirrus -device ne2k_pci,netdev=n", "ne2k-pci", 2),
+    "usbcard": ("core2duo", 1024, f"-machine pc,usb=on -device usb-storage,drive=plug,bootindex=1,removable=on -device sdhci-pci,id=c -drive if=none,id=x,format=raw,file={{d}}/a -device sd-card,drive=x -drive if=ide,index=0,format=raw,file={{d}}/b -vga std -device usb-net,netdev=n", "cdc_ether rndis_host cdc_subset", 2),
     "netbook": ("n270", 1024, f"{uhci} {ide} -vga std -device rtl8139,netdev=n", None, 0),
 }
 def screen(m, d, name):

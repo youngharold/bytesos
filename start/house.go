@@ -282,6 +282,11 @@ func (a *Agent) talk(ctx context.Context, more map[string]any) (string, error) {
 		return "", err
 	}
 	defer got.Body.Close()
+	return answerIn(got.StatusCode, io.LimitReader(got.Body, 1<<20))
+}
+
+// answerIn takes the text out of what such a model sends back
+func answerIn(code int, body io.Reader) (string, error) {
 	var out struct {
 		Choices []struct {
 			Message struct {
@@ -289,10 +294,10 @@ func (a *Agent) talk(ctx context.Context, more map[string]any) (string, error) {
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if got.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("it answers with %d", got.StatusCode)
+	if code != http.StatusOK {
+		return "", fmt.Errorf("it answers with %d", code)
 	}
-	if err := json.NewDecoder(io.LimitReader(got.Body, 1<<20)).Decode(&out); err != nil {
+	if err := json.NewDecoder(body).Decode(&out); err != nil {
 		return "", err
 	}
 	if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {

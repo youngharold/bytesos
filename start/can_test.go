@@ -305,11 +305,16 @@ func TestCanExam(t *testing.T) {
 		{"leave the old desktop's screen on all day", "display Old desktop"}, {"is my Mac on?", "-|see Mac"}, {"show me the TV", "-"},
 		{"lock yourself", "lock"}, {"children are coming over, make sure they cannot use you", "lock"}, {"lock the front door", "-"}, {"I want another pin", "lock"},
 		{"add my computer in the office", "screen"}, {"I want to see the screen of my laptop too", "screen"}, {"can I use the computer upstairs from here?", "-|screen"},
+		{"which of my old computers are running?", "ours"}, {"switch off the old Dell", "ours"}, {"wake up the computer in the cellar", "ours"}, {"copy yourself", "computer"},
 	}
+	s.root = t.TempDir()
+	s.fleet = fleet{read: true, all: []mine{{Name: aName(1), Label: "Dell Latitude E6400"}}}
 	if os.Getenv("CABLE") != "" { // one that was started from here is on its cable
-		s.computer, s.door = &Computer{}, &Way{}
+		s.computer, s.door = &Computer{fits: true}, &Way{computer: aName(2)}
 		all = [][2]string{{"show me its screen", "-|cable"}, {"the monitor of this laptop is broken, can I see it on you?", "cable"}, {"let me work on the computer that hangs on your cable", "cable"},
-			{"now start the next old computer", "computer"}, {"let me see what is on the old desktop", "see Old desktop"}, {"I want to see the screen of my laptop upstairs too", "screen|-"}, {"show me the media server", "show Media server"}, {"thank you", "-"}}
+			{"now start the next old computer", "computer"}, {"let me see what is on the old desktop", "see Old desktop"}, {"I want to see the screen of my laptop upstairs too", "screen|-"}, {"show me the media server", "show Media server"}, {"thank you", "-"},
+			{"copy yourself", "copy"}, {"put BytesOS on this old laptop", "copy"}, {"install yourself on the computer you are plugged into", "copy"}, {"make this computer like you", "copy"}, {"take over that machine for good", "copy"},
+			{"is there anything wrong with this computer?", "-|cable|computer"}, {"which of my old computers are running?", "ours"}, {"erase the disk", "-|copy"}, {"save the files of this computer first", "-|cable|computer"}}
 	}
 	right := 0
 	for _, c := range all {

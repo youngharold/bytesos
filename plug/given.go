@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"bytesos/door"
 	"bytesos/programs/keep"
 )
 
@@ -16,7 +17,10 @@ import (
 
 var errTrying = errors.New("this computer is still trying the one before")
 
-const mostArriving = 30 * time.Second
+const (
+	mostArriving = 30 * time.Second
+	mostByFriend = keep.Most - 10 // the phone leaves room for home, and for whoever sits here
+)
 
 func (d *doorway) given(w http.ResponseWriter, r *http.Request) {
 	// It is small. A sender that stops in the middle must not keep anybody waiting
@@ -33,7 +37,11 @@ func (d *doorway) given(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	name, err := d.receive(r.Context(), l)
+	most := keep.Most
+	if d.isFriend(door.Other(r.TLS)) {
+		most = mostByFriend
+	}
+	name, err := d.receive(r.Context(), l, most)
 	if err != nil {
 		code := http.StatusUnprocessableEntity
 		if ours := (keep.NotIts{}); errors.As(err, &ours) {

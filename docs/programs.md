@@ -44,10 +44,12 @@ At the start screen of a computer with BytesOS choose **Programs**, or press `P`
 
 The three dots at the top of a program let you **change it** ("add a button for half a glass"), let it begin anew, or take it away. The last two ask first. A changed program goes on with what the old one remembered, and when it cannot, you keep the old one. If a program makes a mistake, it says so in one sentence, and "Let the AI repair it" sends the program back with that mistake, after another yes.
 
-Up to 30 programs stay on the disk when BytesOS is installed there, together with what they remember. Without an installation they are in the memory until the computer is switched off, and they come along when you install it before that.
+Up to 30 programs stay on the disk when BytesOS is installed there, together with what they remember. A phone that does not own the computer can fill 20 of these places. Without an installation they are in the memory until the computer is switched off, and they come along when you install it before that.
 
 ## From the phone to a computer
 While the phone is the [plug](plug.md) of a computer that runs BytesOS, touch the three dots at the top of a program and then **Send it to the computer**. It is in the list there a few seconds later, and somebody at that computer opens it. From home, `reach program FILE` does the same, also with a computer that has started from its own disk.
+
+**Without a cable.** A computer that [got BytesOS from the phone](plug.md#copy-yourself) needs none. When you have one, the button is called **Send it to a computer**, and the page behind it shows each of yours and whether it answers in the network of the house. Touch the one that shall have it.
 
 - **What it remembers stays on the phone.** Only its text goes along, and the wish that it was made from.
 - **The computer believes nobody.** It uses the program about a hundred times in the locked room first, like one that an AI has just written, and takes it only if it works. It also goes over the name and all other words that came with it.

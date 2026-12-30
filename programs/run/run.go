@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	mostState = 64 << 10 // bytes that it may remember
+	mostState = programs.MostState
 	mostSteps = 3_000_000
 	mostLines = 200
 	mostSaid  = 400 // letters in one place of the page

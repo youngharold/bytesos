@@ -48,6 +48,7 @@ type face struct {
 	painted chan bool     // closed when there is a picture after all
 	kept    bool          // for its questions, also between two of them
 	last    time.Time     // when a key was pressed
+	here    time.Time     // when somebody has done anything
 	deaf    time.Time     // until then keys were meant for the start screen
 	taps    bool          // there is a touch screen
 	board   board         // which keys are on it under a question
@@ -262,7 +263,7 @@ func (f *face) typed(b []byte) {
 	f.mu.Lock()
 	h, fail := f.start, f.fail
 	alone := len(b) == 1 && now.Sub(f.last) > 700*time.Millisecond && now.After(f.deaf)
-	f.last = now
+	f.last, f.here = now, now
 	if f.line != nil {
 		if f.line.typed(b) {
 			f.write()
@@ -280,10 +281,18 @@ func (f *face) typed(b []byte) {
 	}
 }
 
+// idle says that nobody has done anything here for so long, and that nothing waits for an answer
+func (f *face) idle(long time.Duration) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.line == nil && !f.kept && time.Since(f.here) > long
+}
+
 // touch hands a finger on to the start screen, or presses the keys under a question, see
 // board.go. "here" says that there is a touch screen.
 func (f *face) touch(t touch) {
 	f.mu.Lock()
+	f.here = time.Now()
 	h, fail := f.start, f.fail
 	if t.Kind == "here" {
 		if f.taps, h = true, nil; f.line != nil && !f.line.taps {
@@ -590,7 +599,13 @@ func (f *face) orders(ctx context.Context, h *http.Client, deeds *keep.Queue) {
 				continue
 			}
 			go func() {
-				status, answer := f.shop.Load().ask(ctx, map[string]string{"ask": "/v1/chat/completions", "wish": "/completion", "recall": "/slots/0?action=restore"}[o.Do], o.Body)
+				var status int
+				var answer []byte
+				if shop := f.shop.Load(); o.Do == "ask" {
+					status, answer = shop.answers(ctx, o.Body)
+				} else {
+					status, answer = shop.ask(ctx, map[string]string{"wish": "/completion", "recall": "/slots/0?action=restore"}[o.Do], o.Body)
+				}
 				if o.Do == "recall" {
 					note("does the AI know the list of wishes already? %v", status == http.StatusOK)
 				}

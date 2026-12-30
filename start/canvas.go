@@ -79,9 +79,10 @@ type canvas struct {
 	base   int      // the point at 0, 0
 	sx, sy int      // the steps to the right and down
 	turn   int
-	tiles  []uint8 // which squares of the screen something was drawn on, line by line
-	dx, dy int     // everything moves by this much, so that nothing burns in
-	dim    float64 // 1 is full
+	tiles  []uint8      // which squares of the screen something was drawn on, line by line
+	dx, dy int          // everything moves by this much, so that nothing burns in
+	dim    float64      // 1 is full
+	heard  func(string) // for the tests: every line that is written
 }
 
 func newCanvas(nw, nh, turn int) (*canvas, error) {
@@ -297,6 +298,9 @@ func (c *canvas) width(style, s string) int {
 
 // text writes s with its left end at x and its foot at y. It returns the right end.
 func (c *canvas) text(style string, x, y int, k rgb, s string) int {
+	if c.heard != nil {
+		c.heard(s)
+	}
 	cr, cg, cb := c.shade(k)
 	at := (x + c.dx) * 64
 	for _, r := range s {

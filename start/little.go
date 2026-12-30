@@ -214,7 +214,7 @@ func (s *Screen) list(c *canvas, y int, rows []listed) {
 
 // aboutProgram is what somebody can do with a program besides using it
 func (s *Screen) aboutProgram(c *canvas) {
-	l, send := &s.little, s.gives() // home was let in there, so somebody has compared the codes
+	l, send := &s.little, s.mayGive() // home was let in there, so somebody has compared the codes
 	y := s.head(c, l.name, "", grey) + 40
 	if r := l.now; r != nil {
 		// It can have come from another device. Then the other words are not ours, so they stand in quotes,
@@ -227,7 +227,7 @@ func (s *Screen) aboutProgram(c *canvas) {
 		say += "\nMade from these words: " + quoted(r.Wish)
 		k, text := grey, c.lines("body", plain.Replace(say), c.w-2*margin, 5)
 		end := y + 76*len(text)
-		if g := s.giving; g.name == l.name && send && s.door.is(g.to) {
+		if g := s.giving; send && s.given(l.name) {
 			if g.bad {
 				k = paint["down"]
 			}
@@ -253,7 +253,11 @@ func (s *Screen) aboutProgram(c *canvas) {
 		{"Take it away", func(s *Screen) { s.open(visit{page: "away"}) }},
 	}
 	if send {
-		all = append(all[:1:1], append([]choice{{"Send it to the computer", func(s *Screen) { s.giveProgram(l.name) }}}, all[1:]...)...)
+		one := choice{"Send it to the computer", func(s *Screen) { s.giveProgram(l.name) }}
+		if len(s.ours()) > 0 { // so there can be several
+			one = choice{"Send it to a computer", func(s *Screen) { s.open(visit{page: "to", check: l.name}) }}
+		}
+		all = append(all[:1:1], append([]choice{one}, all[1:]...)...)
 	}
 	for i, a := range all {
 		r := rect{margin - 40, y, c.w - 2*margin + 80, 190}
@@ -269,6 +273,7 @@ func (s *Screen) aboutProgram(c *canvas) {
 			continue
 		}
 		s.touchable(c, r, a.do)
+		s.places[len(s.places)-1].say = a.say
 		c.text("title", margin, y+122, white, a.say)
 		c.right("title", c.w-margin, y+122, accent, "›")
 		y += 190

@@ -51,8 +51,9 @@ type Worker struct {
 	Ended    string    `json:"ended,omitempty"` // how, the last time
 	MemoryMB int       `json:"memory_mb"`       // now
 	Seconds  float64   `json:"processor_seconds"`
-	Says     string    `json:"says,omitempty"` // the end of what it has written
-	Kept     bool      `json:"kept,omitempty"` // it lies on the disk
+	Says     string    `json:"says,omitempty"`  // the end of what it has written
+	Kept     bool      `json:"kept,omitempty"`  // it lies on the disk
+	Doubt    string    `json:"doubt,omitempty"` // why that is not certain
 }
 
 var (
@@ -62,11 +63,13 @@ var (
 )
 
 const (
-	mostWorkers = 8
-	mostFiles   = 64
-	mostPart    = 64 << 30
-	mostSays    = 16 << 10
-	spareMB     = 160 // for the system itself
+	mostWorkers  = 8
+	mostFiles    = 64
+	mostPart     = 64 << 30
+	mostSays     = 16 << 10
+	mostQuestion = 64 << 10
+	mostAnswer   = 160 // pieces of words
+	spareMB      = 160 // for the system itself
 )
 
 // inside is all that the locked in side is told
@@ -80,7 +83,8 @@ type inside struct {
 }
 
 type workshop struct {
-	dir string // in the memory: parts/SUM and rooms/NAME/talk
+	asks sync.Mutex // one question of somebody in the house at a time
+	dir  string     // in the memory: parts/SUM and rooms/NAME/talk
 	// begin starts the program and gives back how to wait for it and how to end it
 	begin func(name string, j Job, in inside, says io.Writer) (wait func() error, end func(), err error)
 	used  func(name string) (memoryMB int, seconds float64)
@@ -452,7 +456,7 @@ func (s *workshop) list(says bool) (all []Worker) {
 		if says {
 			x.Says = w.says.String()
 		}
-		_, x.Kept = s.kept[name]
+		x.Doubt, x.Kept = s.kept[name]
 		all = append(all, x)
 	}
 	for name, why := range s.kept {
@@ -648,6 +652,29 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 			io.WriteString(w, "it has ended\n")
 		}
 	})
+	mux.HandleFunc("POST /ask", func(w http.ResponseWriter, r *http.Request) {
+		until := http.NewResponseController(w)
+		until.SetReadDeadline(time.Now().Add(mostArriving))
+		q, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mostQuestion))
+		if err != nil {
+			http.Error(w, "this question is too long, or did not arrive", http.StatusRequestEntityTooLarge)
+			return
+		}
+		until.SetReadDeadline(time.Time{}) // the answer can take longer, and ends when nobody waits for it
+		if q, err = onlyTexts(q); err != nil {
+			http.Error(w, "that is no question", http.StatusBadRequest)
+			return
+		}
+		if !s.asks.TryLock() { // an old computer needs a while for one, on whichever card it came
+			http.Error(w, "its AI has another question just now", http.StatusTooManyRequests)
+			return
+		}
+		defer s.asks.Unlock()
+		code, answer := s.answers(r.Context(), q)
+		w.Header().Set("Content-Type", http.DetectContentType(nil)) // whatever it is, it is only text
+		w.WriteHeader(code)
+		w.Write(answer)
+	})
 	mux.HandleFunc("/talk/{name}/", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		s.mu.Lock()
@@ -659,6 +686,30 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 		}
 		s.talk(filepath.Join(x.in.Dir, "talk", "door.sock"), "/talk/"+name).ServeHTTP(w, r)
 	})
+}
+
+// onlyTexts makes the question for the AI anew, from nothing but the words in it. Whoever may only ask
+// cannot set anything else of that program, or have it write without an end.
+func onlyTexts(q []byte) ([]byte, error) {
+	type said struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	var got struct {
+		Messages []said `json:"messages"`
+	}
+	if err := json.Unmarshal(q, &got); err != nil {
+		return nil, err
+	}
+	if n := len(got.Messages); n == 0 || n > 8 {
+		return nil, errors.New("so many texts")
+	}
+	for _, m := range got.Messages {
+		if m.Role != "system" && m.Role != "user" && m.Role != "assistant" {
+			return nil, errors.New("who says that?")
+		}
+	}
+	return json.Marshal(map[string]any{"model": "ai", "temperature": 0.2, "max_tokens": mostAnswer, "messages": got.Messages, "chat_template_kwargs": map[string]bool{"enable_thinking": false}})
 }
 
 // talk passes one question of home on to the program. The socket lies in a
@@ -683,6 +734,39 @@ const aiName = "ai"
 
 var notReady = []byte("it is not ready yet")
 
+const (
+	mostLoading  = 3 * time.Minute  // from an old disk into the memory
+	mostThinking = 10 * time.Minute // about one question, on the slowest computer
+)
+
+var askAgain = time.Second
+
+// answers is ask for a question of a person. Its program answers with 503 as long as it still loads the
+// model, and before that it does not listen yet. Nobody should have to ask twice because of that.
+func (s *workshop) answers(ctx context.Context, question []byte) (status int, answer []byte) {
+	for end := time.Now().Add(mostLoading); ; {
+		status, answer = s.ask(ctx, "/v1/chat/completions", question)
+		if status != http.StatusServiceUnavailable || !s.runs(aiName) || time.Now().After(end) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(askAgain):
+		}
+	}
+}
+
+func (s *workshop) runs(name string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.all[name]
+	return w != nil && w.w.Runs
+}
+
 // ask brings a question from the screen of this computer to the model that runs here
 func (s *workshop) ask(ctx context.Context, path string, question []byte) (status int, answer []byte) {
 	if s == nil {
@@ -694,7 +778,7 @@ func (s *workshop) ask(ctx context.Context, path string, question []byte) (statu
 	if w == nil {
 		return http.StatusServiceUnavailable, notReady
 	}
-	ctx, stop := context.WithTimeout(ctx, 5*time.Minute)
+	ctx, stop := context.WithTimeout(ctx, mostThinking)
 	defer stop()
 	r, err := http.NewRequestWithContext(ctx, "POST", "http://worker"+path, bytes.NewReader(question))
 	if err != nil {

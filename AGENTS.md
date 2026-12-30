@@ -23,7 +23,7 @@ BytesOS is an open source operating system in which an AI agent looks after the 
 | Asking a model at home | works, it can only answer | [start](start/README.md) |
 | A model on the phone | Qwen3.5 0.8B, 4 word pieces a second, answers when the one at home cannot be reached. Untaught, so do not trust it with decisions | [docs/small-models.md](docs/small-models.md) |
 | Programs for one person | you say what you need, a model at home or of a company writes it, the device tries it and shows it. On the phone, and with virtual computers so far | [docs/programs.md](docs/programs.md) |
-| The plug | phone is drive, keyboard and network card; virtual computers start, home can work on them after a yes | [docs/plug.md](docs/plug.md) |
+| The plug | phone is drive, keyboard and network card; virtual computers start, home can work on them after a yes, and the phone alone can [put BytesOS on them](docs/plug.md#copy-yourself) | [docs/plug.md](docs/plug.md) |
 
 ## How to work on it
 - Read [docs/goals.md](docs/goals.md) first: energy per useful job comes before everything else.

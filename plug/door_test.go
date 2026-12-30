@@ -231,6 +231,22 @@ func TestCodeGoes(t *testing.T) {
 		}
 	}
 	<-seen
+	// What a person does at the phone itself says nothing about its home
+	d.shown, d.in, d.disks = "482 113", false, func() []Disk { return []Disk{{Name: "sda", End: "K2LF"}} }
+	for _, hand := range []string{"yes", ""} {
+		r := httptest.NewRequest("GET", "/disks", nil)
+		r.Header.Set(door.Hand, hand)
+		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{{PublicKey: b}}}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if hand != "" && (d.isIn() || d.code() == "" || w.Code != 200 || !strings.Contains(w.Body.String(), `"end":"K2LF"`)) {
+			t.Error("the phone wants to know something for itself:", d.isIn(), d.code(), w)
+		}
+		if hand == "" && w.Code != 403 {
+			t.Error("home gets the numbers of the disks:", w)
+		}
+	}
+	<-seen
 	// Somebody asks for a code again, so a person has to see one again
 	if _, err := d.meet(d.phone, ""); err != nil {
 		t.Fatal(err)

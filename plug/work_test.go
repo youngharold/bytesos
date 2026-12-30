@@ -332,3 +332,141 @@ func TestAnotherInstallation(t *testing.T) {
 		t.Error("a file that nobody uses stays")
 	}
 }
+
+// A person with the phone asks the AI of this computer
+func TestAskOverTheDoor(t *testing.T) {
+	const one = `{"messages":[{"role":"user","content":"1"}]}`
+	s, h := shopOf(t, func(string, io.Writer) (func() error, func(), error) { return runs() })
+	if c, b := send(t, "POST", h.URL+"/ask", one); c != 503 || !strings.Contains(b, "not ready") {
+		t.Error("no AI: ", c, b)
+	}
+	if c, _ := send(t, "GET", h.URL+"/ask", ""); c != 405 {
+		t.Error("GET: ", c)
+	}
+	dir := filepath.Join(s.dir, "ai")
+	os.MkdirAll(filepath.Join(dir, "talk"), 0o700)
+	l, err := net.Listen("unix", filepath.Join(dir, "talk", "door.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	came, goes := make(chan string, 9), make(chan string)
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		came <- r.Method + " " + r.URL.Path + " " + string(b)
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Set-Cookie", "x=y")
+		select {
+		case a := <-goes:
+			io.WriteString(w, a)
+		case <-r.Context().Done():
+			came <- "it was left alone"
+		}
+	})}
+	go server.Serve(l)
+	defer server.Close()
+	s.mu.Lock()
+	s.all[aiName] = &work{in: inside{Dir: dir}}
+	s.mu.Unlock()
+	done := make(chan string)
+	go func() {
+		c, b := send(t, "POST", h.URL+"/ask", `{"messages":[{"role":"user","content":"1","name":"x"}],"max_tokens":99999,"grammar":"root ::= x*","id_slot":1}`)
+		done <- fmt.Sprint(c, " ", b)
+	}()
+	if got := <-came; got != `POST /v1/chat/completions {"chat_template_kwargs":{"enable_thinking":false},"max_tokens":160,"messages":[{"role":"user","content":"1"}],"model":"ai","temperature":0.2}` {
+		t.Error(got)
+	}
+	if c, b := send(t, "POST", h.URL+"/ask", one); c != 429 || !strings.Contains(b, "another question") {
+		t.Error("two at once: ", c, b)
+	}
+	if goes <- "<b>four</b>"; <-done != "200 <b>four</b>" {
+		t.Error("the answer does not come")
+	}
+	if c, _ := send(t, "POST", h.URL+"/ask", strings.Repeat("x", mostQuestion+1)); c != 413 || len(came) > 0 {
+		t.Error("too long: ", c, len(came))
+	}
+	for _, bad := range []string{"", "{}", `{"messages":[]}`, `{"messages":[{"role":"tool","content":"x"}]}`, `{"messages":[{"role":"user","content":{"x":1}}]}`, `{"prompt":"x"}`} {
+		if c, _ := send(t, "POST", h.URL+"/ask", bad); c != 400 || len(came) > 0 {
+			t.Error(bad, c)
+		}
+	}
+	other := http.NewServeMux() // the same computer on its other network card
+	s.handle(other, new(sync.Mutex))
+	second := httptest.NewServer(other)
+	defer second.Close()
+	ctx, leave := context.WithCancel(context.Background()) // whoever asks may go away
+	q, _ := http.NewRequestWithContext(ctx, "POST", h.URL+"/ask", strings.NewReader(one))
+	go http.DefaultClient.Do(q)
+	<-came
+	if c, _ := send(t, "POST", second.URL+"/ask", one); c != 429 {
+		t.Error("two at once, over two cards: ", c)
+	}
+	leave()
+	select {
+	case got := <-came:
+		if got != "it was left alone" {
+			t.Error(got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the AI thinks on for nobody")
+	}
+	go func() { goes <- "{}" }()
+	for i := 0; ; i++ {
+		if c, _ := send(t, "POST", h.URL+"/ask", one); c == 200 {
+			break
+		} else if c != 429 || i > 50 {
+			t.Fatal("the next question: ", c)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	r, _ := http.Post(h.URL+"/ask", "", strings.NewReader("{}"+strings.Repeat(" ", mostQuestion)))
+	if r.Header.Get("Set-Cookie") != "" || strings.Contains(r.Header.Get("Content-Type"), "html") {
+		t.Error(r.Header)
+	}
+}
+
+// The program of the AI answers with 503 until it has read the model from the disk
+func TestAskWhileItLoads(t *testing.T) {
+	defer func(d time.Duration) { askAgain = d }(askAgain)
+	askAgain = time.Millisecond
+	s, h := shopOf(t, func(string, io.Writer) (func() error, func(), error) { return runs() })
+	dir := filepath.Join(s.dir, "ai")
+	os.MkdirAll(filepath.Join(dir, "talk"), 0o700)
+	x := &work{in: inside{Dir: dir}}
+	x.w.Runs = true
+	s.mu.Lock()
+	s.all[aiName] = x
+	s.mu.Unlock()
+	var asked atomic.Int32
+	go func() {
+		time.Sleep(20 * time.Millisecond) // and before that it does not listen
+		l, err := net.Listen("unix", filepath.Join(dir, "talk", "door.sock"))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if b, _ := io.ReadAll(r.Body); !strings.Contains(string(b), "how much") {
+				t.Errorf("%s", b)
+			}
+			if asked.Add(1) < 4 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			io.WriteString(w, "4 GB")
+		}))
+	}()
+	const q = `{"messages":[{"role":"user","content":"how much"}]}`
+	if c, b := send(t, "POST", h.URL+"/ask", q); c != 200 || b != "4 GB" || asked.Load() != 4 {
+		t.Error(c, b, asked.Load())
+	}
+	asked.Store(-1 << 20) // now it never gets ready, and the program ends
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		s.mu.Lock()
+		x.w.Runs = false
+		s.mu.Unlock()
+	}()
+	if c, _ := send(t, "POST", h.URL+"/ask", q); c != 503 {
+		t.Error("it has ended: ", c)
+	}
+}

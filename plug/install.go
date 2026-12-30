@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"bytesos/programs/keep"
 )
 
 // Installing puts the same bytes on a disk from which the plug starts a
@@ -43,6 +45,8 @@ type disk interface {
 type Own struct {
 	Key  string `json:"key"`
 	Home string `json:"home"`
+	// The phone that put BytesOS there, when it is not the home itself. See friends in lasting.go
+	Phone string `json:"phone,omitempty"`
 	// Which system runs, see places.go
 	Use    int `json:"use,omitempty"`
 	Fine   int `json:"fine,omitempty"`
@@ -237,7 +241,7 @@ func (r record) forget(d disk) error {
 func (r record) put(d disk, v any) error {
 	_, turn, _ := r.latest(d)
 	turn++
-	j, err := json.Marshal(v)
+	j, err := keep.Written(v)
 	if err != nil {
 		return err
 	}

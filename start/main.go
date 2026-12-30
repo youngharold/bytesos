@@ -105,6 +105,7 @@ func main() {
 	if *computer {
 		log.Fatal(pcMain(*turned))
 	}
+	log.SetOutput(quietLog{os.Stderr, "/"})
 	conf, err := readConfig(*file)
 	if err != nil {
 		log.Fatal("configuration: ", err)
@@ -250,6 +251,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		s.tendEars()
 		s.tendWindow()
 		s.tendNear()
+		s.tendOurs()
 		s.now = time.Now()
 		from := time.Now()
 		s.draw(c)
@@ -279,7 +281,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		if touched.After(woken) && s.moves(now, rest) { // a timer stays on the screen for longer, when somebody looks at it
 			rest = max(rest, 30*time.Minute)
 		}
-		if s.plug.Card != "" || s.helper.Card != "" { // somebody is walking to a computer and back
+		if s.plug.Card != "" || s.helper.Card != "" || s.copy.done { // somebody is walking to a computer and back
 			rest = max(rest, 10*time.Minute)
 		}
 		if s.atKept() { // a display goes dark when nothing happens there
@@ -526,6 +528,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 			}
 			s.tend()
 			s.loose = s.plug.Off && (s.loose || !s.plug.Power)
+			s.tendCopy(s.plug.Card == "")
 			if s.plug.Card == "" {
 				s.computer = nil
 				os.Remove(onCable) // a late answer may have written it again

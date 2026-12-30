@@ -162,7 +162,7 @@ func TestPages(t *testing.T) {
 			s.computer = &Computer{Locked: true, Rows: [][2]string{
 				{"Computer", "Dell Latitude E6430, BIOS from 2013"}, {"Started by", "BIOS"}, {"Processor", "Intel Core i5-3320M, 2 cores"},
 				{"Memory", "7.7 GB, reads 17.3 GB in a second"}, {"Disks", "250 GB hard disk, HGST HTS7250, with Windows, start area or FAT, worn: 12 places were replaced"},
-				{"Network", "the plug, cable (e1000e), Wi-Fi chip 8086:0085"}, {"Battery", "81 %, holds 55 % of what it did when new"},
+				{"Network", "the plug, cable (e1000e), Wi-Fi, not used yet"}, {"Battery", "81 %, holds 55 % of what it did when new"},
 				{"AI on it", "room for a model of 5.0 GB, roughly 2.1 word pieces a second (estimated)"}}}
 			s.open(visit{page: "plug"})
 			s.door, s.learned = &Way{Code: "482 113", computer: "x"}, true

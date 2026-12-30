@@ -134,6 +134,20 @@ func (t telling) RoundTrip(r *http.Request) (*http.Response, error) {
 	return t.Transport.RoundTrip(r)
 }
 
+// Hand is the header that a phone puts on what the person who holds it wants to know or to do.
+// What comes from home through the phone never has it.
+const Hand = "Hand"
+
+// Obeys is in the answer of an installed computer when it obeys the one that asks, and does not
+// only let it do a few things
+const Obeys = "Obeys"
+
+// Good says whether that can be the name of a device
+func Good(name string) bool {
+	b, err := base64.RawURLEncoding.DecodeString(name)
+	return err == nil && len(b) == ed25519.PublicKeySize && len(name) == base64.RawURLEncoding.EncodedLen(ed25519.PublicKeySize)
+}
+
 // Transport is the way to that one device
 func Transport(dial func(ctx context.Context) (net.Conn, error)) *http.Transport {
 	return &http.Transport{

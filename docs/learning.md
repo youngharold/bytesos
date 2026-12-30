@@ -41,7 +41,7 @@ A capsule is one small file about one kind of machine: what it is, what was trie
 | maker, model, BIOS version and year | serial numbers, also not in a scrambled form |
 | the key that was pressed when it worked, and after how many seconds | names of people, computers or networks |
 | how it started: BIOS, UEFI, Secure Boot | addresses of any kind, the place, the time of day |
-| processor, kinds of disks, numbers of the network chips | what is on the disks |
+| processor, kinds of disks, numbers of the network chips and of parts that have no driver yet | what is on the disks |
 
 - **On the phone:** the capsule is written and used the next time. This is built, and it stays on the phone.
 - **Shared:** off until the owner switches it on. Before the first one goes out, the screen shows it word for word. This is not built.

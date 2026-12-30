@@ -29,9 +29,6 @@ func TestWayHome(t *testing.T) {
 		return k
 	}
 	home, thief := load("home"), load("thief")
-	if w, err := newWay(t.TempDir(), ""); w != nil || err != nil {
-		t.Error("a door without a home")
-	}
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "data/settings"), 0o755)
 	w, err := newWay(root, door.Name(door.Public(home)))
@@ -79,6 +76,9 @@ func TestWayHome(t *testing.T) {
 				b, _ := io.ReadAll(r.Body)
 				mu.Lock()
 				asked = append(asked, r.Method+" "+r.URL.String()+" "+string(b))
+				if r.Header.Get(door.Hand) != "" {
+					asked = append(asked, "HOME IS A PERSON AT THE PHONE")
+				}
 				if len(r.Header["X-Forwarded-For"]) > 0 {
 					asked = append(asked, "WHERE HOME IS")
 				}
@@ -163,6 +163,7 @@ func TestWayHome(t *testing.T) {
 		c := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: conf},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		r, _ := http.NewRequest(method, "https://"+here+what, strings.NewReader(body))
+		r.Header.Set(door.Hand, "yes") // it can say so, and nobody believes it
 		for i := 0; i+1 < len(header); i += 2 {
 			r.Header.Set(header[i], header[i+1])
 		}

@@ -63,6 +63,15 @@ func listenForCall(card string) error {
 	}
 }
 
+// still says that nothing is being written to a disk just now
+func (h *hardware) still() bool {
+	if !h.writing.TryLock() {
+		return false
+	}
+	h.writing.Unlock()
+	return true
+}
+
 // rest switches this computer off for its home, and says which of its cards listen then.
 // Without one only somebody at its button could start it again, so it has to be said twice.
 func (h *hardware) rest(anyway bool) (listen []string, err error) {
@@ -74,17 +83,10 @@ func (h *hardware) rest(anyway bool) (listen []string, err error) {
 		h.setting.Store(false)
 		return nil, busy
 	}
-	quiet := func() bool {
-		if !h.writing.TryLock() {
-			return false
-		}
-		h.writing.Unlock()
-		return !h.busy()
-	}
-	if !quiet() {
+	if !h.still() || h.busy() {
 		err = busy
 	} else if listen = listenOff(); len(listen) == 0 && !anyway {
-		err = errors.New("no network card of it can listen while it is off, so only its button could start it again. To switch it off all the same, say: off anyway")
+		err = errOnlyButton
 	}
 	if err != nil {
 		h.job.Unlock()
@@ -95,7 +97,7 @@ func (h *hardware) rest(anyway bool) (listen []string, err error) {
 	note("home switches this computer off")
 	go func() {
 		time.Sleep(time.Second) // so that home still gets the answer
-		for i := 0; i < 60 && !quiet(); i++ {
+		for i := 0; i < 60 && (!h.still() || h.busy()); i++ {
 			time.Sleep(time.Second)
 		}
 		leave(syscall.LINUX_REBOOT_CMD_POWER_OFF)

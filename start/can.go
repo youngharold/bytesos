@@ -83,7 +83,7 @@ func (s *Screen) can() (all []act) {
 		}
 		add("news", "Show what happened", "", "show the list of all that happened lately", func(s *Screen) { s.open(visit{page: "log"}) })
 	}
-	add("screen", "Add another computer", "Its address and its password are needed", "add a computer that is not known here yet, one that runs already, so that this device can show its screen and the owner can work there; never to start, repair or install one", func(s *Screen) { s.addFar(Far{}) })
+	add("screen", "Add another computer", "Its address and its password are needed", "show the screen of a computer that is not known here yet, so that the owner can see it and work there: this adds it to the list first; it must run already; never to start, repair or install one", func(s *Screen) { s.addFar(Far{}) })
 	for _, f := range s.conf.Screens {
 		v := visit{page: "view", check: f.Name}
 		each("see", f.Name, "See the screen of "+f.Name, "You can also work there", "show the screen of another computer on this device, to look at it or to work there with a finger", func(s *Screen) { s.open(v) })
@@ -111,7 +111,18 @@ func (s *Screen) can() (all []act) {
 		add("number", "Another number", "Or none any more", "change the number that opens this device, or take the lock away", number)
 	}
 	if s.plug.Ready {
-		add("computer", "Start a computer", "Plug me into an old one", "start a computer from this device over a cable, any one, also when it does not start by itself any more: to find out what is wrong, to repair its Windows, to save its files or to put BytesOS on it; not for seeing the screen of one that runs", func(s *Screen) { s.open(visit{page: "plug"}) })
+		add("computer", "Start a computer", "Plug me into an old one", "start a computer from this device over a cable, any one, also when it does not start by itself any more: to find out what is wrong, to repair its Windows, to save its files or to put BytesOS on it (copy yourself: this is where that begins); not for seeing the screen of one that runs", func(s *Screen) { s.open(visit{page: "plug"}) })
+	}
+	if s.copies() && !s.copy.done {
+		add("copy", "Put BytesOS on it", "The computer on my cable", "copy yourself: install BytesOS on the disk of the computer that hangs on the cable now, so that it starts and works alone afterwards; what is on that disk is lost, and a person has to say yes first", func(s *Screen) { s.beginCopy() })
+	}
+	if all := s.ours(); len(all) > 0 {
+		var names []string
+		for _, m := range all[:min(len(all), 6)] {
+			l := []rune(m.Label)
+			names = append(names, string(l[:min(len(l), 40)]))
+		}
+		add("ours", "Your computers", "Which ones are on", "see the computers in the house that run BytesOS from their own disk ("+strings.Join(names, ", ")+"): which of these are on, what is in them, switch one of them off, or wake one up that is off", func(s *Screen) { s.open(visit{page: "ours"}) })
 	}
 	if s.computer != nil && s.door != nil {
 		add("cable", "Show its screen", "The computer on my cable", "show the screen of the computer that was started from this device and hangs on its cable now, to look at it or to work there, also when its own screen is broken", func(s *Screen) { s.open(visit{page: "view", check: theCable}) })

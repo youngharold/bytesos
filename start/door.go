@@ -29,8 +29,9 @@ import (
 // computer because a person has compared a code on both screens. It lets through
 // what is on its list and writes down everything it lets through.
 type Way struct {
+	root   string
 	key    ed25519.PrivateKey
-	home   string // the name of home
+	home   string // the name of home. Without one the door never opens, and only this device itself goes in
 	record string // the file with what home did
 
 	one      sync.Mutex // one talk at a time
@@ -78,16 +79,13 @@ const (
 )
 
 func newWay(root, home string) (*Way, error) {
-	if home == "" {
-		return nil, nil // nobody at home has a key, so there is no door
-	}
 	k, err := door.Load(filepath.Join(root, "data/settings/door.key"))
 	if err != nil {
 		return nil, err
 	}
 	// Whoever sets up home reads it here, over the cable, and knows this device
 	name := []byte(door.Name(door.Public(k)) + "\n")
-	return &Way{key: k, home: home, record: filepath.Join(root, "data/learned/record.txt")},
+	return &Way{root: root, key: k, home: home, record: filepath.Join(root, "data/learned/record.txt")},
 		errors.Join(os.WriteFile(filepath.Join(root, "data/settings/door.name"), name, 0o644), os.MkdirAll(filepath.Join(root, "data/learned"), 0o755))
 }
 
@@ -142,11 +140,11 @@ func (w *Way) knock(at string) error {
 	}
 	w.at = at
 	enough, tired := w.Code != "", w.talks >= mostTalks
-	if !enough && !tired { // whoever tries for a code that fits does not get many chances
+	if !enough && !tired && w.home != "" { // whoever tries for a code that fits does not get many chances
 		w.talks++
 	}
 	w.mu.Unlock()
-	if enough {
+	if enough || w.home == "" { // the code is only for letting home in
 		return nil
 	}
 	if tired {
@@ -257,7 +255,16 @@ func (w *Wish) say(yes bool) {
 
 // note writes a line into the record. A full one is put away and never written
 // over: when there are too many of them, nothing more is done.
+// clean takes the key of this device's Wi-Fi out of what a computer has said
+func (w *Way) clean(said string) string {
+	if n, ok := wifiAt(w.root); ok && w.root != "" {
+		return n.without(said)
+	}
+	return said
+}
+
 func (w *Way) note(what string) error {
+	what = w.clean(what)
 	w.book.Lock()
 	defer w.book.Unlock()
 	if i, err := os.Stat(w.record); err == nil && i.Size() > fullRecord {
@@ -293,6 +300,9 @@ func (w *Way) open(listen, who string) error {
 	if w.stop != nil {
 		return nil
 	}
+	if w.home == "" {
+		return errors.New("this device knows no home")
+	}
 	if who == "" || who != w.computer || w.Code == "" {
 		return errors.New("that is another computer than a moment ago")
 	}
@@ -315,6 +325,7 @@ func (w *Way) open(listen, who string) error {
 	p := &httputil.ReverseProxy{Transport: c.Transport, FlushInterval: -1,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme, r.Out.URL.Host, r.Out.Host = "https", "plug", "plug"
+			r.Out.Header.Del(door.Hand)   // nobody holds this device for home
 			if r.In.URL.Path == "/wifi" { // the computer gives this only to an installation of the same home
 				r.Out.URL.RawQuery = url.Values{"home": {w.home}}.Encode()
 			}

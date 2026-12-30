@@ -41,6 +41,10 @@ const help = `reach  works on a computer that was started from the plug, through
   reach new                   get to know a computer that was started from a
                               stick of this home, see tools/make-stick.sh, or
                               has got BytesOS from it at its own screen
+  reach add KEY "Kitchen laptop"   get to know a computer that a phone of this
+                              home has put BytesOS on. KEY is what reach find
+                              shows for it, and the page "Your computers" of
+                              that phone
   reach name                  who home is: write this into the phone's
                               start.json as "door"
   reach start DRIVE.IMG       start an old computer over its network cable, without
@@ -82,6 +86,8 @@ const help = `reach  works on a computer that was started from the plug, through
                               Wi-Fi. Asks for the password, which stays here
   reach wifi                  has it joined?
   reach wifi-off              forget the Wi-Fi
+  reach phone-off             the phone that put BytesOS there may do nothing
+                              more with it
   reach wifi-file NAME FILE   a file with this Wi-Fi for a stick, see
                               tools/make-stick.sh
   reach install DISK PLUG.IMG put BytesOS on one of its disks, for example sda.
@@ -228,7 +234,13 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 			}
 			fmt.Fprintf(out, "%.10s  %-40s %s\n", o.name, o.label, o.at)
 		}
+		for _, o := range strangers(door.Public(key), known, 2*time.Second) {
+			fmt.Fprintf(out, "%.10s  %-40s %s\n", o.name, "new here, see reach add", o.at)
+		}
 		return nil
+	}
+	if do[0] == "add" && len(do) == 3 {
+		return addOne(out, key, known, computers, do[1], do[2], 3*time.Second)
 	}
 	var card net.HardwareAddr
 	if on != "" {
@@ -463,6 +475,12 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 			}
 		}
 		return joinWifi(every, do[1], password, text, letters{os.Stderr}, 4*time.Minute, 2*time.Second)
+	case do[0] == "phone-off" && len(do) == 1:
+		err := ask("PUT", "/owner?"+url.Values{"home": {door.Name(door.Public(key))}}.Encode(), nil, 0, io.Discard)
+		if err == nil {
+			fmt.Fprintln(out, "the phone may do nothing more with it")
+		}
+		return err
 	case do[0] == "wifi-off" && len(do) == 1:
 		return ask("DELETE", "/wifi", nil, 0, text)
 	case do[0] == "system" && len(do) == 3:

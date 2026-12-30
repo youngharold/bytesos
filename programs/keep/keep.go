@@ -35,9 +35,38 @@ type Program struct {
 
 const (
 	Most      = 30              // more of them nobody finds again
+	Room      = 4<<20 - 64<<10  // bytes for all of them together, as Written makes them
 	soonKept  = 5 * time.Second // after somebody has pressed something
 	laterKept = time.Minute     // when only the time has passed
 )
+
+// Written is how they lie on a disk. Without it Go writes six bytes for each < and > in a program.
+func Written(v any) ([]byte, error) {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+}
+
+var errRoom = errors.New("there is no room left to keep it. Take another one away first")
+
+// fit says whether there is room for all of them, also when each remembers as much as it may. They
+// are written together, so with one too many not a single one could be kept.
+func fit(all []Program) bool {
+	n := 0
+	for _, l := range all {
+		l.State = nil
+		b, err := Written(l)
+		if err != nil {
+			return false
+		}
+		n += len(b) + programs.MostState
+	}
+	return n <= Room
+}
 
 // runner does one step of a program, or checks one that is new
 type Runner interface {
@@ -311,7 +340,11 @@ func (p *Programs) Add(ctx context.Context, l Program, instead string, now time.
 		return "", errAway
 	} else if instead != "" {
 		l.Name = instead
-		p.all = slices.Insert(slices.Delete(p.all, i, i+1), 0, l)
+		next := slices.Insert(slices.Delete(slices.Clone(p.all), i, i+1), 0, l)
+		if !fit(next) {
+			return "", errRoom
+		}
+		p.all = next
 		p.later(0)
 		return l.Name, nil
 	}
@@ -319,7 +352,11 @@ func (p *Programs) Add(ctx context.Context, l Program, instead string, now time.
 		return "", fmt.Errorf("there are %d programs already. Take one away first", len(p.all))
 	}
 	p.number(&l)
-	p.all = slices.Insert(p.all, 0, l)
+	next := slices.Insert(slices.Clone(p.all), 0, l)
+	if !fit(next) {
+		return "", errRoom
+	}
+	p.all = next
 	p.later(0)
 	return l.Name, nil
 }
@@ -414,7 +451,7 @@ func (p *Programs) Join(of string, found []Program) ([]Program, error) {
 		p.number(&l)
 		p.all = append(p.all, l)
 	}
-	if n := len(p.all); n > Most {
+	if n := len(p.all); n > Most || !fit(p.all) {
 		p.all = was
 		return nil, fmt.Errorf("on its disk are more programs, and %d together are too many. Take some away here", n)
 	}

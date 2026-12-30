@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -280,6 +281,15 @@ func endOf(device string) string {
 		}
 	}
 	return ""
+}
+
+// withEnds are these disks with the last letters of their numbers, for a page that asks which one
+func withEnds(sys string, all []Disk) []Disk {
+	all = slices.Clone(all)
+	for i, d := range all {
+		all[i].End = endOf(filepath.Join(sys, "block", d.Name, "device"))
+	}
+	return all
 }
 
 // sentence ends with one mark, whatever it came with

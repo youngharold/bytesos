@@ -28,6 +28,8 @@ var (
 	errSentAway = errors.New("that computer does not let us in: somebody there has said no, or another one was faster")
 )
 
+const mostStrangers = 64
+
 // strangers are the computers that answer to this home and are not in the book
 func strangers(home ed25519.PublicKey, known []one, wait time.Duration) (all []one) {
 	u, err := net.ListenUDP("udp6", nil)
@@ -49,13 +51,56 @@ func strangers(home ed25519.PublicKey, known []one, wait time.Duration) (all []o
 				break
 			}
 			name, ok := strings.CutPrefix(string(b[:n]), "BytesOS ")
-			if ok && len(name) == 43 && !seen[name] && from.IP.IsLinkLocalUnicast() {
+			if ok && door.Good(name) && !seen[name] && len(all) < mostStrangers && from.IP.IsLinkLocalUnicast() {
 				seen[name] = true
 				all = append(all, one{name: name, at: net.JoinHostPort(from.IP.String()+"%"+from.Zone, fmt.Sprint(door.Port))})
 			}
 		}
 	}
 	return all
+}
+
+// addOne writes a computer into the book that a phone of this home has put BytesOS on. The person
+// has its key from the phone, so there is no code to compare.
+func addOne(out io.Writer, key ed25519.PrivateKey, known []one, computers, begins, label string, wait time.Duration) error {
+	if len(begins) < 10 {
+		return errors.New("say at least the first 10 letters of its key, as reach find shows them")
+	}
+	if label = strings.Join(strings.Fields(plain(label)), " "); label == "" {
+		return errors.New("what is it called?")
+	}
+	var some []one
+	for _, o := range strangers(door.Public(key), known, wait) {
+		if strings.HasPrefix(o.name, begins) {
+			some = append(some, o)
+		}
+	}
+	if len(some) != 1 {
+		return fmt.Errorf("%d new computers with this key answer, see reach find", len(some))
+	}
+	o := some[0]
+	conf, err := door.Config(key, door.Known(o.name))
+	if err != nil {
+		return err
+	}
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: conf}
+	c := door.Straight(func(ctx context.Context) (net.Conn, error) { return d.DialContext(ctx, "tcp", o.at) })
+	defer c.CloseIdleConnections()
+	c.Timeout = 30 * time.Second
+	r, err := c.Get("https://plug/hello")
+	if err != nil {
+		return err
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK || r.Header.Get("Stays") == "" {
+		return errors.New("BytesOS is not installed there")
+	}
+	o.label = label
+	if err := o.keep(computers); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s belongs to this home now. Try: reach -on %q report\n", label, label)
+	return nil
 }
 
 const mostSilence = 45 * time.Second // of a computer whose door is changing

@@ -83,7 +83,7 @@ func rows(r Report) (all [][2]string) {
 		case c.Kind == "Wi-Fi" && c.Name != "":
 			net = append(net, "Wi-Fi ("+c.Driver+")"+map[bool]string{true: ", joined"}[c.Joined])
 		case c.Kind == "Wi-Fi":
-			net = append(net, "Wi-Fi chip "+c.ID)
+			net = append(net, "Wi-Fi, not used yet")
 		default:
 			net = append(net, "cable ("+c.Driver+")")
 		}
@@ -92,6 +92,13 @@ func rows(r Report) (all [][2]string) {
 		net = []string{"nothing found"}
 	}
 	add("Network", "%s", strings.Join(net, ", "))
+	var no []string
+	for _, p := range r.Missing {
+		no = append(no, p.say())
+	}
+	if len(no) > 0 {
+		add("Not used yet", "%s", strings.Join(no, ", "))
+	}
 	if r.Battery != nil {
 		add("Battery", "%d %%, holds %d %% of what it did when new", r.Battery.Percent, r.Battery.Health)
 	}
@@ -137,8 +144,13 @@ func remarks(r Report, met bool, code, doing string) (all []remark) {
 	}
 	if r.Made && doing == "" {
 		off := "Take the stick or the phone off and restart with R."
-		if r.Cabled {
+		switch {
+		case r.Goes:
+			off = "The phone is gone, so I start from there in a moment. Any key stops that."
+		case r.Cabled:
 			off = "Restart with R, and it starts from there."
+		case r.ByPhone:
+			off = "Take the phone off, and I start from there by myself."
 		}
 		add(true, "BytesOS is on the disk %s. %s", r.Own, off)
 	}
@@ -153,7 +165,7 @@ func remarks(r Report, met bool, code, doing string) (all []remark) {
 	} else if r.Stick && !met && !r.In {
 		add(false, "It waits for its home on the network. There: reach new")
 	}
-	if met {
+	if met && !r.Goes {
 		add(false, "The phone on the cable shows the same.")
 		if code != "" {
 			add(true, "Its code must be %s.", code)

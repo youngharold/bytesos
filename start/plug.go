@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,10 +35,18 @@ type Plug struct {
 type Computer struct {
 	Rows   [][2]string `json:"rows"`
 	Locked bool        `json:"disks_locked"`
+	AI     bool        `json:"ai,omitempty"` // a small one works there
 
 	raw  []byte // the whole report, for the capsule
 	from string // where it can be asked for more
 	name string // of its capsule
+
+	label string // what a person calls it
+	fits  bool   // BytesOS can go on one of its disks now
+	radio bool   // it has a Wi-Fi card that it can use
+	cores int
+	mb    int  // of memory
+	led   bool // a drive has started it, and not its own disk
 }
 
 func readPlug(root string) (p Plug) {
@@ -173,12 +182,28 @@ func readComputer(r io.Reader) (*Computer, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Computer{raw: b}
+	c := &Computer{raw: b, led: true} // until it says something else
 	if err := json.Unmarshal(b, c); err != nil {
 		return nil, err
 	}
 	if len(c.Rows) == 0 || len(c.Rows) > 24 {
 		return nil, errors.New("that is no report")
+	}
+	var its struct {
+		Maker, Model string
+		Led          bool
+		Cores        int
+		MemoryMB     int `json:"memory_mb"`
+		Disks        []aDisk
+		Network      []struct{ Name, Kind string }
+	}
+	if json.Unmarshal(b, &its) == nil {
+		c.fits = slices.ContainsFunc(its.Disks, func(d aDisk) bool { return d.Fits })
+		c.label, c.led = calls(its.Maker, its.Model), its.Led
+		c.cores, c.mb = its.Cores, its.MemoryMB
+		for _, n := range its.Network {
+			c.radio = c.radio || n.Kind == "Wi-Fi" && n.Name != "" // one with a driver
+		}
 	}
 	for i := range c.Rows {
 		for k := range c.Rows[i] {
@@ -332,7 +357,7 @@ func (s *Screen) plugPage(c *canvas) {
 		y = s.head(c, "It runs BytesOS", say, k) + 100
 		for _, r := range s.computer.Rows {
 			t := c.lines("body", r[1], wide-430, 2)
-			if y+72*len(t) > c.h-pick(c.w < c.h, 920, 370) {
+			if y+72*len(t) > c.h-pick(c.w < c.h, 920, 370)-pick(s.copies(), pick(c.w < c.h, 180, 120), 0) {
 				break
 			}
 			c.text("body", margin, y, grey, c.cut("body", r[0], 400))
@@ -353,7 +378,12 @@ func (s *Screen) plugPage(c *canvas) {
 		if s.door.tired() {
 			note = "Too many tries for a code. Stop being the plug and begin again."
 		}
-		c.text("small", margin, c.h-pick(c.w < c.h, 890, 340), grey, c.cut("small", note, wide))
+		if s.copies() {
+			c.text("small", margin, c.h-pick(c.w < c.h, 1040, 340), grey, c.cut("small", note, pick(c.w < c.h, wide, 900)))
+			s.copyButton(c)
+		} else {
+			c.text("small", margin, c.h-pick(c.w < c.h, 890, 340), grey, c.cut("small", note, wide))
+		}
 		if who != "" {
 			r := rect{margin + 1848, c.h - 270, c.w - 2*margin - 1848, 150}
 			if c.w < c.h {
@@ -406,6 +436,9 @@ func (s *Screen) plugPage(c *canvas) {
 			write(paint["down"], s.plug.Why)
 		}
 		button("Be the plug", func(s *Screen) { s.setPlug("on") })
+		if len(s.ours()) > 0 {
+			s.second(c, "Your computers", func(s *Screen) { s.open(visit{page: "ours"}) })
+		}
 	case s.plug.Alone:
 		say := "nobody on the cable"
 		if s.plug.Heard {

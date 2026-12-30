@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // pretended is a computer with disks, as the kernel shows them
@@ -203,5 +204,20 @@ func TestSaves(t *testing.T) {
 	}
 	if _, err := h.saves(); err == nil {
 		t.Error("it saves from a disk that is being written")
+	}
+}
+
+func TestIdle(t *testing.T) {
+	f := new(face)
+	if !f.idle(time.Minute) {
+		t.Error("nobody was here")
+	}
+	f.here = time.Now()
+	if f.idle(time.Minute) {
+		t.Error("somebody was here just now")
+	}
+	f.here, f.kept = time.Time{}, true
+	if f.idle(time.Minute) {
+		t.Error("somebody has a question to answer")
 	}
 }

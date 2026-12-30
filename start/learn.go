@@ -22,10 +22,11 @@ type Capsule struct {
 	Start   string   `json:"start"`
 	CPU     string   `json:"cpu"`
 	Memory  int      `json:"memory_gb"`
-	Disks   []string `json:"disks"`           // only their kinds
-	Network []string `json:"network"`         // drivers and the numbers of the chips
-	Key     string   `json:"key,omitempty"`   // the one that was pressed when it worked
-	After   int      `json:"after,omitempty"` // seconds from the first press until it ran
+	Disks   []string `json:"disks"`             // only their kinds
+	Network []string `json:"network"`           // drivers and the numbers of the chips
+	Missing []string `json:"missing,omitempty"` // parts that nothing here can use yet, with the numbers of their kind
+	Key     string   `json:"key,omitempty"`     // the one that was pressed when it worked
+	After   int      `json:"after,omitempty"`   // seconds from the first press until it ran
 	Times   int      `json:"times"`
 }
 
@@ -34,11 +35,17 @@ type report struct {
 	Maker, Model, Year, BIOS, Start, CPU string
 	MemoryMB                             int `json:"memory_mb"`
 	Disks, Network                       []struct{ Kind, Driver, ID string }
+	Missing                              []struct {
+		Kind, Bus, ID string
+		Fixed         bool
+	}
 }
 
 var (
 	kinds  = map[string]bool{"SSD": true, "NVMe SSD": true, "hard disk": true, "memory card": true, "cable": true, "Wi-Fi": true}
 	starts = map[string]bool{"UEFI": true, "UEFI, Secure Boot": true, "BIOS": true}
+	parts  = map[string]bool{"Wi-Fi": true, "network card": true, "disk controller": true, "card reader": true, "USB controller": true, "network adapter": true, "keyboard or mouse": true, "part on USB": true}
+	buses  = map[string]bool{"pci": true, "usb": true}
 	chip   = regexp.MustCompile(`^[0-9a-f]{4}:[0-9a-f]{4}$`)
 	driver = regexp.MustCompile(`^[a-z0-9_-]{1,24}$`)
 	year   = regexp.MustCompile(`^(19|20)[0-9]{2}$`)
@@ -80,6 +87,11 @@ func newCapsule(b []byte, key string, after time.Duration) (*Capsule, error) {
 	for _, n := range r.Network[:min(len(r.Network), 8)] {
 		if kinds[n.Kind] {
 			c.Network = append(c.Network, strings.Join(strings.Fields(n.Kind+" "+only(driver.MatchString(n.Driver), n.Driver)+" "+only(chip.MatchString(n.ID), n.ID)), " "))
+		}
+	}
+	for _, m := range r.Missing[:min(len(r.Missing), 8)] {
+		if parts[m.Kind] && buses[m.Bus] && chip.MatchString(m.ID) && (m.Bus == "pci" || m.Fixed) { // and not what somebody has plugged in
+			c.Missing = append(c.Missing, m.Kind+" "+m.Bus+" "+m.ID)
 		}
 	}
 	if key != "" && after > 0 && after < 90*time.Second {

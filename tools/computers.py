@@ -52,8 +52,8 @@ class Computer:
         if getattr(self, "air", False):          # behind the pretended router, see wifi-home-test.py
             self.lan = f"air{self.kind[:4]}{self.n}"; card(self.lan)
             a += f"-netdev tap,id=w,ifname={self.lan},script=no,downscript=no -device virtio-net-pci,netdev=w,csum=off,gso=off,guest_csum=off,guest_tso4=off,guest_tso6=off,guest_ecn=off,guest_ufo=off".split()
-        a += f"-drive if=none,id=s,format=raw,file={getattr(self, 'sick', '')}{self.d}/sata -device ich9-ahci,id=ah -device ide-hd,drive=s,bus=ah.0,serial=S1,bootindex=2".split()
-        a += f"-drive if=none,id=v,format=raw,file={self.d}/nvme -device nvme,drive=v,serial=N1 -serial file:{self.log} -serial null".split()
+        a += f"-drive if=none,id=s,format=raw,file={getattr(self, 'sick', '')}{self.d}/sata -device ich9-ahci,id=ah -device ide-hd,drive=s,bus=ah.0,serial=TESTERS1,bootindex=2".split()
+        a += f"-drive if=none,id=v,format=raw,file={self.d}/nvme -device nvme,drive=v,serial=TESTERN1 -serial file:{self.log} -serial null".split()
         if getattr(self, "monitor", False): a += ["-monitor", f"unix:{self.d}/monitor,server,nowait"]  # to look at its screen
         a += getattr(self, "extra", [])
         self.q = subprocess.Popen(a, stdout=open(f"{self.log}.qemu", "w"), stderr=subprocess.STDOUT); self.at = time.time()

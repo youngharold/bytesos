@@ -80,6 +80,7 @@ Home can reach a computer that was started from the plug only through the phone,
 - **Every one has a key of its own.** Home has one, the phone has one, the computer makes a new one at every start. They know each other by these keys and by nothing else. There is no password that could be guessed or stolen.
 - **The code** is made of the computer's key, the phone's key, and one random number from each. The computer first commits itself to its number, then the phone says its own, and only then the computer shows what it had. So somebody in between cannot try until a code fits. They have one chance in a million, and after five talks that broke off the phone stops. If both screens show the same six digits, computer and phone are talking to each other.
 - **The computer listens on the cable only,** and to the first phone that knocks. The phone listens at home only while the door is open, and only to the one key of home in its settings.
+- **The phone itself may do the same without the code:** it hangs on the cable, says nothing secret, and [puts BytesOS on a disk](#copy-yourself) after a yes. The code is there for home, which is further away.
 - **What may go through is a short list:** read what the kernel knows about the machine, read its messages, start another BytesOS in its memory, put BytesOS on one disk, and give it a [small program](programs.md#from-the-phone-to-a-computer), which it tries in a locked room and which only somebody at its own screen can open. Everything else is refused. The computer also refuses what says which one of many it is, and what other programs have in their memory. Files on the disks are not on the list.
 - **A disk needs a yes of its own.** The phone shows which disk home means and what the computer itself says is on it. The yes counts once, for ten minutes, for this one disk.
 - **It is written down on the phone,** everything home does, before it is done. What cannot be written down is not done. Only the question whether the door is open leaves no line.
@@ -157,8 +158,38 @@ The phone is the loader, not a part of the computer. It stays plugged in until t
 2. **Install.** BytesOS goes onto the disk with its start area. Behind it is room for two newer versions, so that a bad update can go back.
 3. **Its own network.** The agent looks for a way online that belongs to the computer: a cable, or its own Wi-Fi chip with the driver and files it needs. The owner gives it the Wi-Fi from home, or through the phone while it is still plugged in. If there is no such way, the phone says so, and names what is missing.
 4. **Rehearsal.** The computer restarts from its own disk with the phone still plugged in, but silent: no drive, no network. It has to come up, get online, find the house and answer the agent, three times in a row, once of them after the power was cut.
-5. **Hand over.** Only then the phone says "you can unplug me". The computer is a device of the house of its own, with a key of its own, and the key of the plug is void.
+5. **Hand over.** Only then the phone says "you can unplug me". The computer is a device of the house of its own, with a key of its own.
 6. **Way back.** If the rehearsal fails, the phone takes over again by itself, and the agent goes on from there. The same plug also rescues a computer that does not start one day.
+
+### "Copy yourself"
+The phone does the first two steps with nobody's help: no second computer, no terminal, and no home that has to be let in.
+
+1. When the computer runs BytesOS from the phone, press **Put BytesOS on it** on the phone's page about it. You can also say "copy yourself" where you [say what you want](../start/README.md).
+2. The phone shows the disks that BytesOS can go on, what the computer says is on each, and which one is ill or belongs to a RAID. Choose one.
+3. It asks once more, with the disk's name, the last letters of its number and what will be lost: two disks of the same kind look the same otherwise. Those letters go only to a page that asks which disk, and stand in no report. The yes counts only after a second, and lies where no other page has anything. Before a byte is written, the phone looks at that disk again. If anything about it is different from what you have read, nothing happens.
+4. If the computer has a Wi-Fi card that BytesOS can use, the phone asks before that whether it shall join the phone's Wi-Fi. A laptop far from any network cable needs this. What it gets, and what that means, is in [its own Wi-Fi](#its-own-wi-fi).
+5. The phone sends its own drive. The computer writes it, reads every byte of it again, and says who it is from now on: it has a new key of its own. The phone writes all of it into its record.
+6. The phone's small AI goes along when the computer can use it: it needs a processor with SSE4.2, which Intel's have had since about 2009 and AMD's since about 2011, and about 2 GB of memory for the smallest model, of which 1.4 GB must be free. The phone looks at both before it asks, and says on the page with the question whether its AI goes along. The computer keeps the model on its disk, and starts it [locked in](work.md) each time. From then on you can ask the computer something at its own screen, also without any network. If the AI does not get there, BytesOS is on the computer all the same, and the phone says why.
+7. Then the phone stops being a drive, also while it is still on the cable. The computer sees that, waits 15 seconds, and starts again from its own disk. A key or a finger there stops this. **Nobody has to come back for it.**
+8. When the computer has started from its own disk and answers in the network of the house, the phone says so. That is the proof that it needs the phone no more.
+
+**Whom does it obey?** The home that stands in the phone's settings, with everything a home may do. A phone without a home is the home itself.
+
+**Give it to your home.** When you set up a home later, or a computer obeys the phone for another reason, press **Give it to my home** on the page of that computer. Its name, its Wi-Fi, its AI and its programs stay as they are, and the phone keeps the small right below. Home takes that away again with `reach -on NAME phone-off`, for example before you give the phone to somebody.
+
+**The phone keeps a small right.** Under **Your computers** it shows the ones that a person has put BytesOS on with it. When home does that through the phone, the phone gets nothing. There you see which are on and what is in them, ask the small AI on one of them, [send one a small program](programs.md#from-the-phone-to-a-computer), switch one off, and call one that is off. More it cannot do when they obey another home: no disk, no files, no clock, no log, and nothing that starts without somebody there. Whoever holds the phone could do as much at the computer itself. The phone asks for its computers only while somebody looks at that page. Only from then on, and only when there are such computers, its Wi-Fi also has an address of the kind that works inside the house and nowhere else.
+
+**Ask its AI.** On the page of such a computer, when a small AI runs there. Your question goes to that computer with what stands on its page, and nothing about your home goes along. It answers one question at a time. An old computer needs up to a minute or two for it.
+
+**Home gets to know it** with the key that the phone shows on the computer's page. It is no secret, but it says which one is meant:
+
+```sh
+out/reach find                          # says "new here" and the first ten letters of its key
+out/reach add KEY "Kitchen laptop"      # when they are the same as on the phone
+out/reach -on kitchen report            # from here on as always
+```
+
+`tools/setup-test.sh old|new copy` does all of it with a virtual computer that nobody touches, `tools/setup-test.sh old copy air` with one that has no cable, only a simulated radio, and `tools/setup-test.sh old copy mind MODEL.gguf` with the AI.
 
 ## Finding faults and repairing
 The same plug helps a computer that is broken and is meant to keep its own system. Nothing is installed then: the agent looks, explains, repairs after a yes, and leaves.
@@ -416,7 +447,9 @@ out/reach -on latitude wifi                      # has it joined, and if not, wh
 out/reach -on latitude wifi-off                  # leave it, and erase the key from the disk
 ```
 
-`reach` asks for the password and keeps it. The computer gets the key that is made from name and password, as every Wi-Fi device has it. This key lies on its disk and is not encrypted: who takes the disk out can use your Wi-Fi. It goes only to an installation that belongs to the same home, and the next installation on this disk erases it. A guest network that lets its devices see each other is a good place for such computers.
+A phone with BytesOS can do it alone: when it [puts BytesOS on a computer](#copy-yourself), it asks whether that shall join its own Wi-Fi.
+
+`reach` asks for the password and keeps it. The computer gets the key that is made from name and password, as every Wi-Fi device has it. The phone has only this key itself. This key lies on its disk and is not encrypted: who takes the disk out can use your Wi-Fi. It goes only to an installation that belongs to the same home, and the next installation on this disk erases it. A guest network that lets its devices see each other is a good place for such computers.
 
 **On the Wi-Fi the same rules count as on a cable.** Only its own home gets an answer. It has no address there before the network has proved that it knows the password as well, and it takes none from the router.
 
@@ -458,8 +491,14 @@ Each one becomes the first real entry of its model in the book.
 | an AMD desktop of 2008 | Phenom, 3 GB | IDE | Intel PRO/1000 | USB 2.0 |
 | a workstation | Core 2 Duo, 1 GB | two kinds of MegaRAID SAS | Intel 82576 | USB 2.0 |
 | a VMware machine | Core 2 Duo, 1 GB | PVSCSI and IDE | VMXNET3 | USB 2.0 |
+| an old workstation | Opteron, 1 GB | two old SCSI cards, LSI 53C895A and AM53C974 | NE2000 | USB 1.1 |
+| a small one without a network card | Core 2 Duo, 1 GB | an SD card and IDE | a USB network adapter | USB 1.1 |
 
-Most had started after half a minute there, the two with USB 1.1 of the Intel kind after almost two minutes. A netbook with a 32-bit processor cannot run this system. It says so on its screen, and nothing on it is changed. Virtual parts behave better than real ones, so this list promises nothing about a real computer. A pretended LSI SAS1068 was not a success: its driver is on the drive and finds it, but the disk behind it does not show up.
+The drive carries 464 drivers: for disks, RAID and SCSI cards, card readers, network cards, USB network adapters, keyboards, touchpads and touch screens. They need 18 MB together with the rest of the system.
+
+**What has no driver yet stands on the page.** Under "Not used yet" the computer names each part that BytesOS would use and cannot: a Wi-Fi chip, a network card, a disk controller, a card reader, a USB controller or something on USB. It says who made it and its number, for example "Wi-Fi by Broadcom (14e4:4315)", and adds when its driver is there and does not run: for a Wi-Fi chip that mostly means that it needs a file of its maker. With that number anybody can look up what it needs, and the next version can bring it. Sound, cameras, graphics chips and Bluetooth are not on the list, because BytesOS has no use for them on such a computer so far.
+
+Most had started after half a minute there, those with USB 1.1 of the Intel kind after about two minutes. A netbook with a 32-bit processor cannot run this system. It says so on its screen, and nothing on it is changed. Virtual parts behave better than real ones, so this list promises nothing about a real computer. A pretended LSI SAS1068 was not a success: its driver is on the drive and finds it, but the disk behind it does not show up.
 
 ## Steps
 Each one is finished when it has run and its result is written down.
@@ -478,6 +517,7 @@ Each one is finished when it has run and its result is written down.
 | 4b | Find a fault that we made on purpose, explain it, repair it, take the repair back | the virtual computer, with ten different faults | planned |
 | 5 | Install on the disk after a yes, in the virtual computer | power cut at any moment: it starts, or the plug can finish the job | works: 400 power cuts on a pretended disk, and three virtual computers whose power went in the middle of the work. The plug finished it, and they started from their own disk, also with Secure Boot on. Their other disk was as before |
 | 6 | Its own network, rehearsal and handover | three starts without the phone, one after a power cut | works with virtual computers: home finds it by its name, strangers hear nothing, a new system starts in its memory over the network, and it comes back after three power cuts. The rehearsal is not yet done by BytesOS itself |
+| 6a | [Copy yourself](#copy-yourself): the phone alone puts BytesOS on the computer and is a drive no more | nobody touches the computer. It starts from its own disk, answers in the house, goes off and comes back when the phone wants it. One without a cable gets the phone's Wi-Fi | works with virtual computers, a simulated radio and a pretended phone |
 | 6b | Two places for a system on the disk, updates over the network | power cut at any moment of an update: the old one or the new one starts | works with virtual computers: an update runs after half a minute, a broken one makes room for the one before after about a minute, and with a damaged place the first system stays |
 | 6c | It [works for its home](work.md): programs that home sends run there, locked in | a program that tries everything to get out | works with virtual computers: about 70 ways out are shut, and a program that eats all of the memory, has thousands of children or never rests leaves the others alone |
 | 6d | [Its own Wi-Fi](#its-own-wi-fi) | a computer without any cable: a wrong password, a restart, a new network that does not work | works with simulated radios |

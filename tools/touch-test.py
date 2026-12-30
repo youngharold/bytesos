@@ -79,8 +79,9 @@ want(differs(e.until(differs, "off-again")), "Switch off opens, also when Instal
 if bad and not e.ended(0.1): e.shot("last")
 if kind == "tall" and not bad:                   # now from its own disk
     c.on(""); end = time.time() + 200
+    corner = lambda p: b"".join(p[2][y * p[0] * 3:(y * p[0] + p[0] * 3 // 10) * 3] for y in range(200))  # the name and "Ready": the list beside them is another one now
     while not said(1) and time.time() < end: time.sleep(1)
-    time.sleep(5); wide = e.until(ready, "own", 60); want(said(1) == 1 and ready(wide) and sum(a != b for a, b in zip(wide[2][:wide[0] * 300], done[2])) < 3000, "it remembers that after a restart, without the stick")
+    time.sleep(5); wide = e.until(ready, "own", 60); want(said(1) == 1 and ready(wide) and sum(a != b for a, b in zip(corner(wide), corner(done))) < 3000, "it remembers that after a restart, without the stick")
     time.sleep(2); tap(0.75, 0.9); time.sleep(1.5); tap(0.5, (387 + 3 * 230) / (2560 * 800) * 1280); end = time.time() + 30
     while not said(3) and time.time() < end: time.sleep(0.5)
     want(said(3) == 1, "there it turns to the other side"); time.sleep(12); c.off(); c.on(""); end = time.time() + 200

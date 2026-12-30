@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ type Report struct {
 	ReadGBs  float64  `json:"memory_read_gb_s,omitempty"`
 	Disks    []Disk   `json:"disks"`
 	Network  []Card   `json:"network"`
+	Missing  []Part   `json:"missing,omitempty"` // see missing.go
 	Battery  *Battery `json:"battery,omitempty"`
 	HeatC    int      `json:"heat_c,omitempty"`
 	Settings string   `json:"bios_settings,omitempty"` // the driver through which they can be read
@@ -43,12 +45,14 @@ type Report struct {
 	Place    string   `json:"place,omitempty"`        // of the system that runs, see placeNow
 	Changed  string   `json:"changed_disk,omitempty"` // since this start
 	Works    []string `json:"-"`                      // the programs of home that run now
-	Asks     bool     `json:"-"`                      // its AI does
+	Asks     bool     `json:"ai,omitempty"`           // its AI does
 	Writing  bool     `json:"-"`                      // a job is being put on its own disk
 	In       bool     `json:"-"`                      // a person has let its home in
 	Stick    bool     `json:"-"`                      // it was started from a stick that says whose it is
 	Alone    bool     `json:"-"`                      // the installation has no home
 	Made     bool     `json:"-"`                      // it was made since this start
+	ByPhone  bool     `json:"-"`                      // and by the phone
+	Goes     bool     `json:"-"`                      // which is gone: the computer starts from there now
 	Air      bool     `json:"-"`                      // it could join a Wi-Fi
 	Open     bool     `json:"-"`                      // a home could be let in at the keyboard
 	Room     bool     `json:"-"`                      // it can go on a disk of this computer now
@@ -63,13 +67,13 @@ type Report struct {
 	Windows  bool   `json:"windows,omitempty"` // on a disk, and it can be read
 	Hidden   string `json:"hidden,omitempty"`  // how a disk may be there that nobody sees from here
 	Found    string `json:"-"`                 // what it says about itself
-	Led      bool   `json:"-"`                 // the phone or a stick started it, so the home it had stays outside
+	Led      bool   `json:"led,omitempty"`     // the phone or a stick started it, so the home it had stays outside
 }
 
 // ID says that a disk is still the same one, at the same start of this
 // computer. It says nothing about which disk in the world it is.
 type Disk struct {
-	End      string `json:"-"` // of its number, only for the page that asks which disk, see setup.go
+	End      string `json:"-"` // of its number, only for a page that asks which disk, see setup.go and GET /disks
 	ID       string `json:"id,omitempty"`
 	Name     string `json:"name"`
 	Model    string `json:"model"`
@@ -82,6 +86,7 @@ type Disk struct {
 	HeatC    int    `json:"heat_c,omitempty"`
 	Contents string `json:"contents,omitempty"`
 	Raid     bool   `json:"raid,omitempty"` // it belongs together with others, see raid.go
+	Fits     bool   `json:"fits,omitempty"` // BytesOS can go there now
 }
 
 type Card struct {
@@ -165,7 +170,7 @@ func look(root string) Report {
 	r.CPU, r.Cores, r.Threads = processor(text(root, "proc/cpuinfo"))
 	r.MemoryMB = memory(text(root, "proc/meminfo"))
 	r.Disks, r.Locked = disks(root)
-	r.Network = cards(sys)
+	r.Network, r.Missing = cards(sys), missing(sys)
 	r.Battery = battery(sys)
 	r.HeatC = heat(sys)
 	if d, _ := os.ReadDir(filepath.Join(sys, "class/firmware-attributes")); len(d) > 0 {
@@ -434,9 +439,11 @@ func cards(sys string) (list []Card) {
 		list = append(list, c)
 	}
 	// Most Wi-Fi chips need a file of their maker. Without it they are known by their number only
+	nets := netPlaces(sys)
 	pci, _ := filepath.Glob(filepath.Join(sys, "bus/pci/devices/*"))
 	for _, p := range pci {
-		if on, _ := os.ReadDir(filepath.Join(p, "net")); len(on) == 0 && strings.HasPrefix(text(p, "class"), "0x0280") {
+		real, _ := filepath.EvalSymlinks(p)
+		if !slices.ContainsFunc(nets, func(n string) bool { return strings.HasPrefix(n, real+"/") }) && strings.HasPrefix(text(p, "class"), "0x0280") {
 			list = append(list, Card{Kind: "Wi-Fi", ID: strings.TrimPrefix(text(p, "vendor"), "0x") + ":" + strings.TrimPrefix(text(p, "device"), "0x")})
 		}
 	}
