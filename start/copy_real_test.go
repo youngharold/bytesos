@@ -22,6 +22,8 @@ func TestRealCopy(t *testing.T) {
 	if card == "" || os.Getenv("DRIVE") == "" {
 		t.Skip("only with a computer")
 	}
+	defer func(old func(string, string, []string) int) { shout = old }(shout)
+	shout = realShout
 	s := &Screen{root: t.TempDir(), own: Own{Battery: -1}, now: time.Now(), way: []visit{{page: "home"}, {page: "plug"}}}
 	os.MkdirAll(s.root+"/data/settings", 0o755)
 	os.MkdirAll(s.root+"/data/plug", 0o755)

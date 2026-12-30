@@ -33,9 +33,11 @@ type Plug struct {
 
 // Computer is what the one on the cable says about itself.
 type Computer struct {
-	Rows   [][2]string `json:"rows"`
-	Locked bool        `json:"disks_locked"`
-	AI     bool        `json:"ai,omitempty"` // a small one works there
+	Rows    [][2]string `json:"rows"`
+	Locked  bool        `json:"disks_locked"`
+	Way     int         `json:"way,omitempty"` // how it has started, see ../cable/ways.go
+	Without []string    `json:"without,omitempty"`
+	AI      bool        `json:"ai,omitempty"` // a small one works there
 
 	raw  []byte // the whole report, for the capsule
 	from string // where it can be asked for more

@@ -11,9 +11,9 @@ mkdir -p "$to" "$r"/{proc,sys,dev,run}
 # and nobody else's stick is our business. Only who puts BytesOS on a disk at the
 # computer's own screen needs its own drive once more, see plug/drive_linux.go.
 depmod -b "$pc/usr" "$k" 2>/dev/null || depmod -b "$pc" "$k"
-python3 - "$from" "$to" <<'PY'
+python3 - "$from" "$to" "$w/files" <<'PY'
 import glob, os, re, shutil, subprocess, sys
-src, dst = sys.argv[1:]
+src, dst = sys.argv[1:3]
 want = re.compile(r"""^kernel/(
   drivers/(ata|nvme/host|virtio|usb/host|usb/common|usb/core|hid/usbhid|acpi|thermal/intel)/ |
   drivers/scsi/(sd_mod|virtio_scsi|mpt3sas/|megaraid/|aacraid/|hpsa|vmw_pvscsi|isci/|mvsas/|aic7xxx/aic79xx) | drivers/message/fusion/mpt(sas|spi)\. |
@@ -63,6 +63,10 @@ with open(f"{dst}/modules.alias", "w") as o:
         p = l.split()
         if len(p) == 3 and p[2].replace("-", "_") in names - {"usb_storage", "uas"}: o.write(l)
 print(len(take), "drivers")
+# The phone reads from this which driver a computer is trying, see cable/signs.go. The order is the one above
+os.makedirs(f"{sys.argv[3]}/plug", exist_ok=True)
+with open(f"{sys.argv[3]}/plug/drivers", "w") as o:
+    for f in sorted(take): print(name(f), file=o)
 if radio:
     got, missing = set(), []
     for f in sorted(take):
@@ -94,9 +98,9 @@ mkdir -p "$w/files/EFI/BOOT" "$w/files/EFI/debian"
 cp "$pc/usr/lib/shim/shimx64.efi.signed" "$w/files/EFI/BOOT/BOOTX64.EFI"
 cp "$pc/usr/lib/shim/mmx64.efi.signed" "$w/files/EFI/BOOT/mmx64.efi"
 cp "$pc/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed" "$w/files/EFI/BOOT/grubx64.efi"
-# The menu has two entries, but nobody sees it unless one fails, and nothing waits: BytesOS
-# starts at once. Only a B that was tapped before chooses the second one, the first try of our
-# own kernel, see docs/kernel.md. An Esc that is left from the start menu of the computer would show the menu
+# The menu has some entries, but nobody sees it unless one fails, and nothing waits: BytesOS
+# starts at once. A key that was tapped before chooses another one: 2 and 3 start it in a careful way,
+# and B is the first try of our own kernel, see docs/kernel.md. An Esc that is left from the start menu of the computer would show the menu
 # and wait for ever, so Esc means BytesOS as well.
 cp /w/build/plug/first-try/kernel.efi "$w/files/plug/bytes-kernel"
 cat >"$w/files/EFI/debian/grub.cfg" <<'CFG'
@@ -118,13 +122,34 @@ set carried=
 if [ -f /carried ]; then set carried=plug.carried; fi    # not on a disk, see plug/clean.go
 if [ -f /home.cfg ]; then source /home.cfg; fi    # on a stick, see tools/make-stick.sh
 if [ -f /ai.cfg ]; then source /ai.cfg; fi    # as above
+# When a computer stands still, its next start asks less of it, see cable/ways.go. The second way is
+# close to what openSUSE had as "Failsafe" for years, and what often goes wrong with the memory
+# and the interrupts of cards on boards from 2005 to 2012. The third one is close to the "failsafe" of
+# Debian Live. Pictures from an old BIOS can go wrong as well
+set way=1
+set without=
+if [ -f /way.cfg ]; then source /way.cfg; fi
 function bytesos {
     echo "BytesOS starts. This can take a minute from a slow port."
-    linux /plug/kernel quiet loglevel=3 consoleblank=0 panic=30 oops=panic PLUGARGS $carried $whose $ai
+    set more=
+    set out=
+    if [ "$way" = 2 ]; then
+        echo "It starts in a careful way."
+        set more="plug.way=2 nomodeset intel_iommu=off amd_iommu=off pci=nomsi,noaer nohz=off highres=off processor.max_cstate=1 intel_idle.max_cstate=0"
+        if [ "$grub_platform" = pc ]; then set gfxpayload=800x600x16,640x480x16,text; fi
+    elif [ "$way" = 3 ]; then
+        echo "It starts with as little as possible. This is slow."
+        set more="plug.way=3 acpi=off irqpoll noapic nolapic nosmp mce=off nomodeset intel_iommu=off amd_iommu=off pci=nomsi,noaer nohz=off highres=off"
+        if [ "$grub_platform" = pc ]; then set gfxpayload=text; fi
+    fi
+    if [ -n "$without" ]; then set out="plug.without=$without"; fi
+    linux /plug/kernel quiet loglevel=3 consoleblank=0 panic=30 oops=panic PLUGARGS $more $out $carried $whose $ai
     if [ -f /wifi.cpio ]; then initrd /plug/system /wifi.cpio; else initrd /plug/system; fi    # as above
     boot
 }
 menuentry "BytesOS" --hotkey=ESCAPE { bytesos; }
+menuentry "BytesOS, in a careful way" --hotkey=2 { set way=2; bytesos; }
+menuentry "BytesOS, with as little as possible" --hotkey=3 { set way=3; bytesos; }
 if [ "$lockdown" = y ]; then
     menuentry "Bytes Kernel (first try), only without Secure Boot" --hotkey=b {
         echo "The Bytes Kernel cannot start while Secure Boot is on, it is not signed."
@@ -185,6 +210,7 @@ b[0x40:0x48] = b"HOME IS "    # and its address behind it, which is 0x7c48 in th
 open(sys.argv[1], "wb").write(b)
 PY
 echo "This drive is no disk of a computer." >"$w/files/carried"
+{ printf 'set way=1\nset without=\n'; head -c 512 /dev/zero | tr '\0' '\n'; } | head -c 512 >"$w/files/way.cfg" # as cable/ways.go writes it
 cat >"$w/files/README.txt" <<'TXT'
 BytesOS, the plug
 

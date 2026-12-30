@@ -11,6 +11,12 @@ def talkative(f):
     open(f"{f}.cfg", "w").write(cfg); run("mcopy", "-o", "-i", f"{f}@@1M", f"{f}.cfg", "::/EFI/debian/grub.cfg")
 open(f"{w}/broken", "wb").write(b"070701" + b"0" * 104 + b"\0" * 402)
 talkative(f"{w}/plug.img"); [run("mcopy", "-i", f"{w}/plug.img@@1M", f"::/plug/{n}", w) for n in ("kernel", "system")]; shutil.copy(f"{w}/plug.img", f"{w}/image")
+way = os.environ.get("WAY", "")                  # as if the phone had found out that only this way helps: "2 psmouse"
+if way:
+    n, *less = way.split(); open(f"{w}/way.cfg", "wb").write(f"set way={n}\nset without={','.join(less)}\n".encode().ljust(512, b"\n"))
+    run("mcopy", "-o", "-i", f"{w}/plug.img@@1M", f"{w}/way.cfg", "::/")
+def goes(r):                                      # does it say that it was started like that?
+    n, *less = way.split() or ["1"]; assert (str(r.get("way") or 1), r.get("without") or []) == (n, less), (way, r.get("way"), r.get("without"))
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 def card(name):
     t = open("/dev/net/tun", "r+b", buffering=0)

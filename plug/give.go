@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"bytesos/cable"
 )
 
 // A computer on which BytesOS is installed can start the next one over the network cable,
@@ -34,7 +36,10 @@ func driveOn(d io.ReaderAt, most int64) ([]byte, error) {
 		return nil, err
 	}
 	copy(b, first)
-	return b, forDisk(b) // it has been one for a disk since it was installed. Here nobody has to trust in that
+	if err := forDisk(b); err != nil { // it has been one for a disk since it was installed. Here nobody has to trust in that
+		return nil, err
+	}
+	return b, setWay(b, cable.Way{Number: 1}) // the other computer may need nothing special
 }
 
 // wired are the network cards for a cable. plugged: only those that have one

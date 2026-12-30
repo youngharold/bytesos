@@ -25,7 +25,7 @@ func TestDriveLetsGo(t *testing.T) {
 	for range 3 {
 		f.Seek(0, 0)
 		io.CopyBuffer(struct{ io.Writer }{io.Discard}, struct{ io.Reader }{f}, make([]byte, 64<<10))
-		d, err := openDrive(name, size)
+		d, err := openDrive(name, 0, size)
 		if err != nil {
 			t.Fatal(err)
 		}

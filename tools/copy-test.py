@@ -94,8 +94,9 @@ except subprocess.TimeoutExpired: pass
 ok(c.q.poll() == 0, "and it is off"); got = look("off", 20); ok(got[1] == "off", "the phone says so:", *got); card = got[4].split(",")[0] if len(got) > 4 else ""
 if hears:                                          # now this is its network card: it has only a cable
     tap = open("/dev/net/tun", "r+b", buffering=0); fcntl.ioctl(tap, 0x400454CA, struct.pack("16sH22x", c.lan.encode(), 0x1002)); os.set_blocking(tap.fileno(), False)
-    time.sleep(3); call = b"\xff" * 6 + bytes.fromhex(card.replace(":", "")) * 16; to = set(); do("call", "CALLED"); end = time.time() + 8
-    while time.time() < end:
+    time.sleep(3); call = b"\xff" * 6 + bytes.fromhex(card.replace(":", "")) * 16; to = set(); end, again = time.time() + 12, 0
+    while time.time() < end and len(to) < 2:
+        if time.time() > again: do("call", "CALLED"); again = time.time() + 4   # the phone does that every few seconds too, until it answers
         try: f = tap.read(2048)
         except OSError: f = None
         if f and call in f: to.add(f[:6].hex())

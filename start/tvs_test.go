@@ -18,6 +18,8 @@ import (
 )
 
 // Whatever goes wrong in a test, nobody calls a real network card
+var realShout = shout // for the rehearsals with virtual computers
+
 func init() { shout = func(string, string, []string) int { return 0 } }
 
 // pretends has these pretended TVs in its network, and counts how often somebody has looked

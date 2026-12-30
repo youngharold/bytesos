@@ -6,6 +6,8 @@ import (
 	"os"
 	"syscall"
 	"unsafe"
+
+	"bytesos/cable"
 )
 
 // drive is the file that a computer reads as a drive. Nothing is read here, only asked which parts
@@ -15,28 +17,30 @@ type drive struct {
 	all  []byte
 	in   []byte
 	page int
-	n    int // so many pages of it matter
+	n    int   // so many pages of it matter
+	from int64 // where it begins in the file
 }
 
-func openDrive(name string, size int) (*drive, error) {
+// openDrive looks at size bytes of it. from is at a full 2 MB
+func openDrive(name string, from int64, size int) (*drive, error) {
 	f, err := os.Open(name)
 	if err != nil {
 		return nil, err
 	}
 	is, err := f.Stat()
-	if err == nil && is.Size() < int64(size) {
+	if err == nil && is.Size() < from+int64(size) {
 		err = errors.New("the drive is too short")
 	}
-	d := &drive{f: f, page: os.Getpagesize()}
+	d := &drive{f: f, page: os.Getpagesize(), from: from}
 	d.n = (size + d.page - 1) / d.page
 	// The kernel keeps some pages together, and lets go of them only together. So this goes on to
 	// where no such piece can reach over the end, up to 2 MB
 	const most = 2 << 20
 	if err == nil {
-		size = int(min(is.Size(), int64(size+most-1)/most*most))
+		size = int(min(is.Size()-from, int64(size+most-1)/most*most))
 	}
 	if err == nil {
-		d.all, err = syscall.Mmap(int(f.Fd()), 0, size, syscall.PROT_READ, syscall.MAP_SHARED)
+		d.all, err = syscall.Mmap(int(f.Fd()), from, size, syscall.PROT_READ, syscall.MAP_SHARED)
 	}
 	if err != nil {
 		f.Close()
@@ -68,7 +72,6 @@ func (d *drive) look() ([]byte, error) {
 	if _, _, e := syscall.Syscall(syscall.SYS_MINCORE, uintptr(unsafe.Pointer(&d.all[0])), uintptr(len(d.all)), uintptr(unsafe.Pointer(&d.in[0]))); e != 0 {
 		return nil, e
 	}
-	const notNeeded = 4 // POSIX_FADV_DONTNEED
 	for i := 0; i < len(d.in); i++ {
 		if d.in[i]&1 == 0 {
 			continue
@@ -77,11 +80,33 @@ func (d *drive) look() ([]byte, error) {
 		for i < len(d.in) && d.in[i]&1 != 0 {
 			i++
 		}
-		if _, _, e := syscall.Syscall6(syscall.SYS_FADVISE64, d.f.Fd(), uintptr(from*d.page), uintptr((i-from)*d.page), notNeeded, 0, 0); e != 0 {
+		if e := forget(d.f, d.from+int64(from*d.page), int64((i-from)*d.page)); e != 0 {
 			return nil, e
 		}
 	}
 	return d.in[:d.n], nil
+}
+
+func forget(f *os.File, from, size int64) syscall.Errno {
+	const notNeeded = 4 // POSIX_FADV_DONTNEED
+	_, _, e := syscall.Syscall6(syscall.SYS_FADVISE64, f.Fd(), uintptr(from), uintptr(size), notNeeded, 0, 0)
+	return e
+}
+
+// putWay writes how the next start goes. Its page leaves the memory again at once, or it would
+// look as if the computer had read it
+func putWay(name string, at int64, w cable.Way) error {
+	f, err := os.OpenFile(name, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err = w.Put(f, at); err == nil {
+		err = f.Sync()
+	}
+	page := int64(os.Getpagesize())
+	forget(f, at/page*page, page)
+	return err
 }
 
 func (d *drive) close() {

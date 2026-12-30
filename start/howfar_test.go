@@ -83,11 +83,15 @@ func pretendDrive(t *testing.T) (b []byte, files map[string][]byte) {
 		copy(data[int(at-2)*sector:], bytes.Join(entries, nil))
 		u32(fat[4*at:], 0xfffffff)
 	}
+	at, n := put(bytes.Repeat([]byte("\n"), 512), 0)
+	way := entry("way.cfg", false, at, n)
+	at, n = put([]byte("ehci_pci\nahci\naic7xxx\n"), 0)
+	list := entry("drivers", false, at, n)
 	folder(4, file("EFI/BOOT/BOOTX64.EFI", 950_000, 0), file("EFI/BOOT/GRUBX64.EFI", 2_500_000, 0))
 	folder(5, file("EFI/debian/grub.cfg", 5_000, 0))
-	folder(6, file("plug/kernel", 9_000_001, 4_000_256), file("plug/system", 21_000_000, 0))
+	folder(6, file("plug/kernel", 9_000_001, 4_000_256), file("plug/system", 21_000_000, 0), list)
 	folder(3, entry("BOOT", true, 4, 0), entry("DEBIAN", true, 5, 0))
-	folder(2, entry("EFI", true, 3, 0), entry("PLUG", true, 6, 0))
+	folder(2, entry("EFI", true, 3, 0), entry("PLUG", true, 6, 0), way)
 	return
 }
 
@@ -156,8 +160,8 @@ func newReader(t *testing.T) *reader {
 	return r
 }
 
-// reads: a second later this much of these parts has been read
-func (r *reader) reads(from, to float64, parts ...string) *reader {
+// pages are so much of these parts
+func (r *reader) pages(from, to float64, parts ...string) []byte {
 	in := make([]byte, len(r.of.seen))
 	for _, name := range parts {
 		for _, a := range r.part[name] {
@@ -167,8 +171,13 @@ func (r *reader) reads(from, to float64, parts ...string) *reader {
 			}
 		}
 	}
+	return in
+}
+
+// reads: a second later so much of these parts has been read
+func (r *reader) reads(from, to float64, parts ...string) *reader {
 	r.now = r.now.Add(time.Second)
-	r.of.look(in, r.now)
+	r.of.look(r.pages(from, to, parts...), r.now)
 	return r
 }
 
@@ -232,8 +241,18 @@ func TestHowFar(t *testing.T) {
 	r.reads(0, 1, "core", "shim").is(farMenu, 0)
 	r.reads(0, 1, "kernel", "system").is(farLoaded, 100)
 	r.now = r.now.Add(time.Minute)
-	r.reads(0, 1, "core").is(farLoaded, 100) // it did not start from that
 	r.reads(0, 1, "top", "shim").is(farHalf, 0)
+	r.reads(0, 1, "core", "grub", "menu").reads(0, .5, "kernel").is(farLoads, 15)
+	r.reads(0, 1, "core").is(farLoads, 15) // it only looks around, and does not begin once more
+	r.now = r.now.Add(time.Minute)
+	r.reads(0, 1, "core").is(farHalf, 0) // now it starts like an old one. Some boards can do both
+
+	// The memory of this device has fetched the start program for newer computers too, because it lies beside
+	r = newReader(t)
+	r.reads(0, 1, "core", "shim", "grub", "menu").reads(0, .8, "core").reads(0, 1, "core", "kernel", "system").is(farLoaded, 100)
+	r.now = r.now.Add(time.Minute)
+	r.reads(0, 1, "core", "menu", "kernel").is(farLoads, 30)
+	r.reads(0, 1, "core", "shim").reads(0, 1, "system").is(farLoaded, 100)
 
 	// Switched on once more, and somebody looks only when the menu and some of the kernel have come too
 	r = newReader(t)
@@ -249,6 +268,13 @@ func TestHowFar(t *testing.T) {
 	}
 	r.of.look(in, r.now)
 	r.is(farLoads, 13)
+
+	// Something of the first start was missed, and is new now. It is a new start all the same
+	r = newReader(t)
+	r.reads(0, .95, "core").reads(0, 1, "menu", "kernel", "system").is(farLoaded, 100)
+	r.now = r.now.Add(time.Minute)
+	r.reads(.4, 1, "core").is(farLoaded, 100)
+	r.reads(0, .4, "core").is(farHalf, 0)
 
 	// The memory was short, so some of it was gone before anybody looked
 	r = newReader(t)
@@ -347,7 +373,7 @@ func TestFollowForReal(t *testing.T) {
 	if root == "" {
 		t.Skip("no HOWFAR")
 	}
-	f, was := follow(root, time.Second), -1
+	f, was, next := follow(root, time.Second), -1, ""
 	for began := time.Now(); ; time.Sleep(100 * time.Millisecond) {
 		h := f.far.Load()
 		if h == nil {
@@ -356,6 +382,10 @@ func TestFollowForReal(t *testing.T) {
 		if now := h.stage*1000 + h.percent/20; now != was {
 			fmt.Printf("%.1f s: it %v, %d %%\n", time.Since(began).Seconds(), h, h.percent)
 			was = now
+		}
+		if now := fmt.Sprintf("at %q, awake %v, well %v. It took way %d without %q, the next one is %d without %q", h.part, h.awake, h.well, h.now.Number, h.now.Without, h.next.Number, h.next.Without); h.stage >= farLoaded && now != next {
+			fmt.Printf("%.1f s: %s\n", time.Since(began).Seconds(), now)
+			next = now
 		}
 	}
 }
@@ -374,7 +404,16 @@ func TestFarPages(t *testing.T) {
 		"stopped": {howFar{stage: farLoads, percent: 43, began: at.Add(-3 * time.Minute)}, time.Minute, "It stopped after 43 %."},
 		"starts":  {howFar{stage: farLoaded, percent: 100}, 15 * time.Second, "is starting it"},
 		"long":    {howFar{stage: farLoaded, percent: 100}, time.Minute, "is starting it"},
-		"silent":  {howFar{stage: farLoaded, percent: 100}, 5 * time.Minute, "does not talk to me"},
+		"silent":  {howFar{stage: farLoaded, percent: 100, now: cable.Way{Number: 1}, next: cable.Way{Number: 2}}, 5 * time.Minute, "I start it more carefully then"},
+		"last":    {howFar{stage: farLoaded, percent: 100, now: cable.Way{Number: 2}, next: cable.Way{Number: 3}}, 5 * time.Minute, "the last way I know"},
+		"lost":    {howFar{stage: farLoaded, percent: 100, now: cable.Way{Number: 3}, next: cable.Way{Number: 1}}, 5 * time.Minute, "I have tried all my ways"},
+		"runs":    {howFar{stage: farRuns, percent: 100, part: "e1000e", partAt: at.Add(-time.Second)}, time.Second, "Now: e1000e"},
+		"second":  {howFar{stage: farRuns, percent: 100, part: "ahci", partAt: at.Add(-50 * time.Second), now: cable.Way{Number: 1}, next: cable.Way{Number: 1, Without: []string{"aic7xxx"}}}, 50 * time.Second, "does not answer: ahci. After a minute it goes on without it."},
+		"out":     {howFar{stage: farRuns, percent: 100, part: "ahci", partAt: at.Add(-110 * time.Second), now: cable.Way{Number: 1}, next: cable.Way{Number: 1, Without: []string{"ahci"}}}, 110 * time.Second, "I leave that part out then."},
+		"ninth":   {howFar{stage: farRuns, percent: 100, part: "ahci", partAt: at.Add(-110 * time.Second), now: cable.Way{Number: 1}, next: cable.Way{Number: 2}}, 110 * time.Second, "I start it more carefully then."},
+		"part":    {howFar{stage: farRuns, percent: 100, part: "aic7xxx", partAt: at.Add(-50 * time.Second)}, 50 * time.Second, "one part of the computer does not answer: aic7xxx"},
+		"still":   {howFar{stage: farRuns, percent: 100, now: cable.Way{Number: 1}, next: cable.Way{Number: 2}}, 2 * time.Minute, "then stood still"},
+		"well":    {howFar{stage: farRuns, percent: 100, well: true}, 2 * time.Minute, "That takes long"},
 	} {
 		for end, turn := range map[string]int{"": topLeft, "-tall": upright} {
 			for _, alone := range []bool{false, true} {
@@ -383,6 +422,7 @@ func TestFarPages(t *testing.T) {
 				s.plug = Plug{Ready: true, Card: "plug0", Heard: true, Alone: alone}
 				s.howFar = one.far
 				s.howFar.at = s.now.Add(-one.ago)
+				s.howFar.heard, s.howFar.loaded = s.howFar.at, s.howFar.at
 				s.way = []visit{{page: "home"}, {page: "plug"}}
 				c, err := newCanvas(1440, 2560, turn)
 				if err != nil {
@@ -405,7 +445,7 @@ func TestFarPages(t *testing.T) {
 				if one.far.stage < farMenu {
 					continue
 				}
-				if stopped := name != "menu" && name != "loads" && name != "starts"; stopped != slices.ContainsFunc(s.places, func(p place) bool { return p.say == "Once more" }) {
+				if stopped := name != "menu" && name != "loads" && name != "starts" && name != "runs"; stopped != slices.ContainsFunc(s.places, func(p place) bool { return p.say == "Once more" }) {
 					t.Errorf("%s: one can try once more: %v", name, !stopped)
 				} else if !stopped {
 					continue

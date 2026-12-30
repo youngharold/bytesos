@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"bytesos/cable"
 	"bytesos/door"
 	"bytesos/programs/keep"
 )
@@ -42,6 +43,7 @@ type doorway struct {
 	over func() bool                  // says that this door is closed for good
 	old  bool                         // of a home that this computer had when it started
 	made func(o Own, here, hand bool) // hears of an installation, see putOn
+	how  func() cable.Way             // it started
 	key  ed25519.PrivateKey
 	root string
 	// next starts another system
@@ -597,6 +599,13 @@ func (d *doorway) settle(r *http.Request) (string, error) {
 // somebody at this computer's own keyboard wants it, and hand that they have the phone in it.
 func (d *doorway) putOn(name, id string, image []byte, own Own, is tag, here, hand bool) error {
 	if err := forDisk(image); err != nil {
+		return fmt.Errorf("%w. Nothing was changed", err)
+	}
+	how := cable.Way{Number: 1}
+	if d.how != nil { // it starts from its disk as it has started now
+		how = d.how()
+	}
+	if err := setWay(image, how); err != nil {
 		return fmt.Errorf("%w. Nothing was changed", err)
 	}
 	var size int64

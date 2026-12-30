@@ -253,9 +253,7 @@ func (s *Screen) shutPage(c *canvas) {
 	}
 	y := 170
 	if knows(s.now) {
-		c.text("body", margin, y, grey, s.now.Format("Monday, January 2"))
-		end := c.text("clock", margin-18, y+360, white, s.now.Format("3:04"))
-		c.right("body", end-18, y, grey, s.now.Format("PM"))
+		c.time(margin, y, s.now)
 	}
 	say, k := s.summary()
 	for i, l := range c.lines("title", say, c.w*44/100, 2) {

@@ -28,7 +28,9 @@ type Report struct {
 	Called   string   `json:"called,omitempty"` // by its people. Only home hears it, no company that makes an AI
 	Year     string   `json:"year,omitempty"`   // of its BIOS
 	BIOS     string   `json:"bios,omitempty"`
-	Start    string   `json:"start"` // "UEFI", "UEFI, Secure Boot" or "BIOS"
+	Start    string   `json:"start"`             // "UEFI", "UEFI, Secure Boot" or "BIOS"
+	Way      int      `json:"way"`               // 2 or 3 when it does not start like others, see ../cable/ways.go
+	Without  []string `json:"without,omitempty"` // drivers that it stands still with
 	CPU      string   `json:"cpu"`
 	Cores    int      `json:"cores"`
 	Threads  int      `json:"threads"`

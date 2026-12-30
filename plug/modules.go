@@ -13,6 +13,7 @@ type index struct {
 	file  map[string]string   // module name -> file
 	needs map[string][]string // module name -> names it needs, nearest first
 	alias []alias
+	all   []string // in the order of the list, which the phone has too
 }
 
 type alias struct{ pattern, module string }
@@ -36,6 +37,7 @@ func readIndex(dep, aliases io.Reader) index {
 		}
 		n := moduleName(file)
 		x.file[n] = file
+		x.all = append(x.all, n)
 		for _, f := range strings.Fields(rest) {
 			x.file[moduleName(f)] = f
 			x.needs[n] = append(x.needs[n], moduleName(f))

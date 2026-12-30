@@ -28,7 +28,17 @@ func rows(r Report) (all [][2]string) {
 		what += ", BIOS from " + r.Year
 	}
 	add("Computer", "%s", what)
-	add("Started by", "%s", r.Start)
+	how := r.Start
+	switch r.Way {
+	case 2:
+		how += ", in a careful way"
+	case 3:
+		how += ", with as little as possible"
+	}
+	if len(r.Without) > 0 {
+		how += ", without " + strings.Join(r.Without, " and ") + ": it stands still there"
+	}
+	add("Started by", "%s", how)
 	add("Processor", "%s, %s", r.CPU, many(r.Cores, "core", "cores"))
 	mem := fmt.Sprintf("%.1f GB", float64(r.MemoryMB)/1024)
 	if r.ReadGBs > 0 {

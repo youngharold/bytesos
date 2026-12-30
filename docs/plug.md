@@ -67,7 +67,7 @@ Once BytesOS runs on the computer, it ejects the drive like a CD. That is the si
 
 ### How far it has come
 
-Between "a computer sees me" and "it runs BytesOS" a computer says nothing. But it reads, and always in the same order: the beginning of the drive, the start program, its menu, the kernel, the system. The phone sees which parts of its drive lie in its memory because they have just been read, and throws them out again, so that a second start shows as well. Nothing on the computer is needed for this, and nothing about the computer is kept.
+Between "a computer sees me" and "it runs BytesOS" a computer says nothing. But it reads, and always in the same order: the beginning of the drive, the start program, its menu, the kernel, the system. The phone sees which parts of its drive lie in its memory because they have just been read, and throws them out again, so that a second start shows as well. Nothing on the computer is needed for this, and nothing about the computer is kept. A start counts as a new one when a whole start program is read again after four seconds in which nothing new came.
 
 So the page shows how much is loaded, and when nothing goes on any more it says where it stopped and what helps:
 
@@ -76,9 +76,39 @@ So the page shows how much is loaded, and when nothing goes on any more it says 
 | the beginning, and perhaps the start program | it looked at the drive and started something else. Some old Linux systems read as much of every new drive, so this row cannot tell the two apart |
 | the menu, and nothing after it | the start program runs and loads nothing. This is what a 32-bit processor looks like |
 | part of the kernel and the system | it stopped after so many percent: try another port or another cable |
-| all of it, but it does not answer for three minutes | look at its own screen |
+| all of it, but it says nothing for three minutes | look at its own screen, or [switch it off and on](#when-it-stands-still) |
 
 `tools/howfar-test.sh` proves it with the real start programs: virtual computers with an old BIOS, a new one, Secure Boot, a 32-bit processor, one that is switched on twice, one whose cable is pulled out, and a Linux that only looks. It has not been tried with a real computer yet.
+
+### When it stands still
+
+Old boards have old faults: a timer that stops, an interrupt that never comes, a card whose driver waits for ever. People who know Linux type a word or two into the start menu then. Nobody should have to know such words, so the phone tries them.
+
+**It hears where it stopped.** Before its network works a computer cannot talk to the phone. But the phone sees which places of its drive are read. So BytesOS reads one certain place, far behind its own files, for each thing that it wants to say: "I run", "I wake the part with this driver", "it came back", "I have looked at everything". Nothing is written for that, on neither side. The page then says what the computer is doing, by name.
+
+**The next start goes another way.** There are three:
+
+| | What it does | Taken when |
+| --- | --- | --- |
+| 1 | everything, as always | at first |
+| 2 | a careful way: simple timers, no deep sleep of the processor, interrupts of the old kind, no IOMMU, a small picture | nothing was heard for two and a half minutes after all was loaded, or for 100 seconds between two signs, or three starts in a row came to nothing, wherever they ended |
+| 3 | as little as possible: one processor core, no ACPI, interrupts looked for by hand, only text | the second way did not help either |
+
+Whoever sits there only switches the computer off and on. The phone has prepared the next way by then. When the computer was only slow and says something after all, it takes that back. While the computer is off, no time counts: its USB port sleeps then, and that of a computer that hangs does not. Before the first sign both look the same, so somebody who switches a good computer off right then, for some minutes, gets the careful way without need. It works too. After the third way the page says honestly that the two do not get along yet, and the first way comes again, with all drivers.
+
+A start came to nothing when BytesOS did not look at the whole computer there, or when the computer fell over in the 100 seconds after that. After one that went well, the first silent one does not count by its time: somebody may just have switched the computer off for the night.
+
+As soon as the computer talks to the phone over the cable it says itself how it has started, and that counts more than what the phone has heard. The next computer begins with the first way: the phone takes it for another one when the cable was out for a minute after a start that went well, or for five minutes after one that did not. "Stop being the plug" does the same at once.
+
+**One driver that does not come back** is left behind after a minute, and BytesOS goes on without it. The kernel often lets the others wait for that one, so BytesOS gives them ten seconds each then, and blames only the first. If all of the computer stands still at a driver for 100 seconds, or falls over there twice in a row, the next start leaves that one out, up to eight of them. The computer's page of text says which, and so does what home hears about it. If a good computer is switched off twice at exactly the same driver, that one is left out too, until the first way comes again.
+
+**Speaking costs little time.** If a drive takes the first command and then never answers, BytesOS gives up on it after half a minute, or a little more, and starts without a word.
+
+**It stays like that.** An installation on the disk starts the way that has worked, and so does every new system after it.
+
+The second way is close to the start called "Failsafe" that openSUSE offered for many years. It also turns off what goes wrong most often on boards from 2005 to 2012. The third is close to the "failsafe" of Debian Live. From a stick there is no phone that notices anything: tap `2` or `3` while the computer starts.
+
+`tools/howfar-test.sh signs frozen driver falls late slow careful least` lets virtual computers stand still before the first sign and at a driver, or fall over there, and starts them once more. `tools/virtual.sh` in [Second Shift](https://github.com/youngharold/second-shift) runs the other side: the phone's own kernel and its script, in a virtual machine, with a computer that only pretends. They are made to stand still: no real board with a real fault has been tried yet.
 
 ## What happens
 1. The phone is told "be a plug". It shows itself to the computer as a USB drive with one small system on it, and shows a code.
@@ -482,6 +512,7 @@ A phone with BytesOS can do it alone: when it [puts BytesOS on a computer](#copy
 
 ## Limits known today
 - Some computers accept only Microsoft's own systems under Secure Boot, or have a password on their start menu. There you have to change the setting once by hand.
+- [The three ways to start](#when-it-stands-still) have only helped computers that we made stand still ourselves. Which real boards they help has to be tried.
 - Whether every BIOS accepts the phone as a keyboard in the first seconds has to be tried. Old ones are known to be picky.
 - An installed computer that starts the new way (UEFI) gets a line "BytesOS" at the top of the start list that its BIOS keeps. The lines of others stay behind it. Without this line most would find the disk as well, by a file name that every BIOS should look for. How real ones behave we will see on the first ones.
 - Computers from before about 2012 start the old way (BIOS), later ones the new way (UEFI). The drive needs both.

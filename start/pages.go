@@ -375,12 +375,23 @@ func (s *Screen) tall(c *canvas) {
 	s.rows(c, margin, top, c.w-2*margin, c.h-top-margin)
 }
 
+// time is the big clock with the day above it. AM or PM stands at the end of that line, so a
+// long day gets shorter names
+func (c *canvas) time(x, y int, now time.Time) {
+	end, half := c.text("clock", x-18, y+360, white, now.Format("3:04"))-18, now.Format("PM")
+	c.right("body", end, y, grey, half)
+	for _, f := range []string{"Monday, January 2", "Monday, Jan 2", "Mon, Jan 2", "Jan 2"} {
+		if day := now.Format(f); x+c.width("body", day)+40 <= end-c.width("body", half) {
+			c.text("body", x, y, grey, day)
+			return
+		}
+	}
+}
+
 func (s *Screen) clock(c *canvas, x, y, w int) {
 	s.touchable(c, rect{0, y + 440, x + w + 40, 420}, func(s *Screen) { s.open(visit{page: "log"}) })
 	if knows(s.now) {
-		c.text("body", x, y, grey, s.now.Format("Monday, January 2"))
-		end := c.text("clock", x-18, y+360, white, s.now.Format("3:04"))
-		c.right("body", end-18, y, grey, s.now.Format("PM"))
+		c.time(x, y, s.now)
 	}
 	say, k := s.summary()
 	y += 560

@@ -26,6 +26,7 @@ import (
 	"time"
 	"unsafe"
 
+	"bytesos/cable"
 	"bytesos/door"
 	"bytesos/programs/keep"
 	cells "bytesos/programs/room"
@@ -114,6 +115,7 @@ func main() {
 
 	h := newHardware(f.touch)
 	h.settle(12 * time.Second)
+	h.signs.say(cable.SignAwake)
 	// Read only as well: from here on nobody can change what the BIOS starts next. Only
 	// an installation opens it for a moment, see startmenu_linux.go
 	syscall.Mount("efivarfs", efiVars, "efivarfs", syscall.MS_RDONLY, "")
@@ -183,6 +185,7 @@ func main() {
 	}
 	d.files = func(ctx context.Context, w io.Writer) (bool, error) { return h.files(ctx, f, w) }
 	d.takeOver()
+	d.how = h.how
 	air := newAir()
 	if err := air.bring("/wifi.next"); err != nil {
 		note("the Wi-Fi of the stick: %v", err)
@@ -302,7 +305,7 @@ func main() {
 			}
 		}
 		d.mu.Unlock()
-		cable(func() []byte { return *now.Load() }, func() {
+		serveCable(func() []byte { return *now.Load() }, func() {
 			if !met.Swap(true) {
 				fresh()
 			}
@@ -421,6 +424,8 @@ func main() {
 			goes = time.After(goesLook)
 		}
 		awake(&r)
+		how := h.how()
+		r.Way, r.Without = how.Number, how.Without
 		b := forPhone(r)
 		if now.Swap(&b) == nil {
 			close(ready)
@@ -429,6 +434,8 @@ func main() {
 		h.disks.Store(&disks)
 		tell(append(b, '\n'))
 		reported.Store(true)
+		h.signs.say(cable.SignSeen)
+		h.signs.end()
 		// While a system is being written, the disk may say already whose it is, and we do
 		// not know it yet. We look again when that is done
 		if r.Own != "" && h.doing() == "" {
@@ -551,11 +558,11 @@ func main() {
 
 var ready = make(chan bool) // there is a first report
 
-// cable serves the phone on every network card that is a plug. On the others an
+// serveCable serves the phone on every network card that is a plug. On the others an
 // installed computer listens to its home, see lasting.go.
 // With a stick that says whose it is, they listen to that home until there is an
 // installation. And they listen to everybody while somebody at the keyboard wants it.
-func cable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], h *hardware, air *air, screen *mirror) {
+func serveCable(report func() []byte, met func(), d *doorway, lasting *atomic.Pointer[doorway], h *hardware, air *air, screen *mirror) {
 	<-ready
 	busy := map[string]bool{}
 	ejected := map[string]int{}
@@ -813,6 +820,8 @@ type hardware struct {
 	windows   sync.Mutex // one after the other gets a number, see stays_linux.go
 	trying    sync.Mutex // a program that was sent, through whichever door
 	tried     map[string]bool
+	stuck     []stuck // see signs_linux.go
+	signs     speaker
 	last      time.Time // when something new was seen
 	changed   chan bool
 	quiet     bool
@@ -889,9 +898,26 @@ func newHardware(touched func(touch)) *hardware {
 		panic(err)
 	}
 	h.lock()
+	how := cable.WayOf(text("/proc/cmdline"))
+	for _, d := range how.Without {
+		h.tried["module "+h.x.file[d]] = true
+		note("the driver %s stays out, this computer stood still with it", d)
+	}
 	go h.listen(s)
-	// The clocks that start a frozen computer again come first: a driver after them may hang
-	for _, m := range []string{"lpc_ich", "i2c_i801", "iTCO_wdt", "sp5100_tco", "wdat_wdt", "sd_mod", "efivarfs", "coretemp", "k10temp", "acpi_cpufreq"} {
+	// The clocks that start a frozen computer again come first: a driver after them may hang. The
+	// phone hears nothing yet when one of them does, so the last way goes without
+	if how.Number < cable.Ways {
+		for _, m := range []string{"lpc_ich", "i2c_i801", "iTCO_wdt", "sp5100_tco", "wdat_wdt"} {
+			h.load(m)
+		}
+	}
+	hangForTest("plug.hang=", "start")
+	h.ports()
+	if startedOver(carried) && guestOf(text("/proc/cmdline")) == nil { // a stick hears no signs
+		h.signs.find(3 * time.Second)
+		h.signs.say(cable.SignRuns)
+	}
+	for _, m := range []string{"sd_mod", "efivarfs", "coretemp", "k10temp", "acpi_cpufreq"} {
 		h.load(m)
 	}
 	h.scan()
@@ -1028,8 +1054,7 @@ func (h *hardware) loadWith(name, say string) {
 		if i == its {
 			line = append([]byte(say), 0)
 		}
-		_, _, e := syscall.Syscall(sysFinitModule, f.Fd(), uintptr(unsafe.Pointer(&line[0])), uintptr(flags))
-		f.Close()
+		e, _ := h.insert(f, line, flags, moduleName(file))
 		if e != 0 && e != syscall.EEXIST && e != syscall.ENODEV {
 			if k, err := os.OpenFile("/dev/kmsg", os.O_WRONLY, 0); err == nil {
 				fmt.Fprintf(k, "<4>plug: %s: %v\n", name, e)

@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+
+	"bytesos/cable"
 )
 
 // A drive that somebody carries around has files that a disk must not have. The
@@ -159,4 +162,29 @@ func forDisk(image []byte) error {
 	}
 	v.tidy()
 	return nil
+}
+
+// image can be written in the memory like a disk
+type inMemory []byte
+
+func (m inMemory) WriteAt(b []byte, at int64) (int, error) {
+	if at < 0 || at > int64(len(m)-len(b)) {
+		return 0, errors.New("behind the end of the drive")
+	}
+	return copy(m[at:], b), nil
+}
+
+// setWay writes into the image of a drive how the computer starts from it
+func setWay(image []byte, how cable.Way) error {
+	at, is, err := cable.WayAt(bytes.NewReader(image))
+	if err != nil { // an older one starts always the same way
+		if how.Is(cable.Way{Number: 1}) {
+			return nil
+		}
+		return errors.New("this BytesOS is too old for a computer that needs a special start")
+	}
+	if is.Is(how) {
+		return nil
+	}
+	return how.Put(inMemory(image), at)
 }

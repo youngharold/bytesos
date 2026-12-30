@@ -4,7 +4,7 @@ from computers import *
 
 def test(kind):
     c = Computer(kind); out = []
-    c.on(True); r = c.report(); assert r["disks_locked"] and not r.get("own_disk"), r; c.meet()
+    c.on(True); r = c.report(); assert r["disks_locked"] and not r.get("own_disk"), r; goes(r); c.meet()
     disk = next(d for d in r["disks"] if d["kind"] != "NVMe SSD"); assert disk["gb"] == 3, disk
     bad = c.reach("install", "sdz", f"{w}/image"); assert bad[0], "installs on a disk that is not there"
     # Cut the power somewhere in the middle of writing: the first sector is empty then
@@ -21,7 +21,7 @@ def test(kind):
     out.append(f"finished by the plug in {time.time() - t:.0f} s"); time.sleep(1); c.off()
     assert sums(f"{c.d}/nvme") == c.other, "THE OTHER DISK HAS CHANGED"
     c.on(False); r = c.report(); t = time.time() - c.at; c.chatter()  # from here on, also while a new system takes over
-    assert r.get("own_disk") == disk["name"] and r["disks_locked"], r
+    assert r.get("own_disk") == disk["name"] and r["disks_locked"], r; goes(r)
     assert r["start"] == {"old": "BIOS", "new": "UEFI", "secure": "UEFI, Secure Boot"}[kind], r["start"]
     assert sums(f"{c.d}/nvme") == c.other, "THE OTHER DISK HAS CHANGED"
     out.append(f"starts from its own disk without the plug, report after {t:.0f} s, all disks locked again")
@@ -64,7 +64,7 @@ def test(kind):
             r = c.home("-on", me, "report", wait=120)
             if r[0] == 0 and r[1].startswith("{"):
                 got = json.loads(r[1]).get("place", "")
-                if got == want: return
+                if got == want: goes(json.loads(r[1])); return
             time.sleep(2)
         raise Exception(f"place {want!r} does not run, but {got!r}")
     t = time.time(); r = c.home("-on", me, "update", f"{w}/kernel", f"{w}/system", wait=400); assert r[1] == "it runs the new one", r
