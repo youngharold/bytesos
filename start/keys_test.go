@@ -130,6 +130,40 @@ func TestKeysHeard(t *testing.T) {
 		if says("It takes my keys", "Enter"); s.keys.took != "Esc" {
 			t.Error("not kept in mind: ", s.keys.took)
 		}
+		// Nothing has taken the cable anew since it was switched on, so that is still the BIOS
+		s.follower = &follower{end: make(chan struct{})}
+		for _, one := range []struct {
+			port, later int64
+			slow        bool
+		}{{1, 0, true}, {1, 1, false}, {0, 0, false}} {
+			s.follower.port.Store(one.port)
+			away()
+			heard("Esc 0 0 0")
+			heard("Esc 0 0 0")
+			there()
+			s.keys.key = "Esc"
+			if one.port > 0 {
+				s.follower.port.Add(1)
+			}
+			heard("Esc 1 0 0")
+			if one.port > 0 {
+				s.follower.port.Add(1) // some take us twice in the first second
+			}
+			s.now = s.now.Add(time.Second)
+			heard("Esc 1 0 1")
+			s.now = s.now.Add(3 * time.Second)
+			heard("Esc 1 0 4")
+			says("does not hear")
+			s.follower.port.Add(one.later)
+			heard("Esc 3 2 0")
+			if one.slow {
+				says("It takes my keys", "Enter")
+				not("does not hear")
+			} else {
+				says("does not hear", "A menu shows")
+			}
+		}
+		s.follower = nil
 		// Once more, and nothing of the last time is left
 		s.howFar = howFar{}
 		s.press(t, c, "Its maker")

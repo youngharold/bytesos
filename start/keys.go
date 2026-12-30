@@ -22,6 +22,8 @@ type keying struct {
 	dark       int       // so often in a row nobody was there
 	gone       int       // and so often nothing was on the cable
 	tries      int       // how often the key was pressed when we last looked
+	first      int64     // which start of the cable it was when it came on, see follower.port
+	firstAt    time.Time // a BIOS may need two at once
 	choose     bool      // somebody wants to see the makers again
 }
 
@@ -117,8 +119,22 @@ func (s *Screen) mindKeys() {
 			k.running = false
 		}
 		k.tries = s.plug.Tries
+		var port int64
+		if s.follower != nil {
+			port = s.follower.port.Load()
+		}
+		if s.plug.Dark {
+			k.first = 0
+		} else if k.first == 0 {
+			k.first, k.firstAt = port, s.now
+		} else if since := s.now.Sub(k.firstAt); since >= 0 && since < 4*time.Second {
+			k.first = port
+		}
 		if s.plug.Taken == 0 && s.plug.Waits >= 3 && !k.running {
 			k.deaf, k.own, k.took = true, k.key, ""
+		}
+		if k.deaf && s.plug.Taken >= 2 && port > 0 && port == k.first { // nothing else has started since it came on: this BIOS is only slow
+			k.deaf, k.own = false, ""
 		}
 		if s.plug.Taken >= 2 && !k.deaf && !k.running {
 			k.took = s.plug.Key
