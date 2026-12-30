@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -99,5 +100,25 @@ func TestSpentPage(t *testing.T) {
 		if strings.Contains(newWords(s, c), "joules") {
 			t.Error("there was no answer")
 		}
+	}
+}
+
+// On a computer the first program has counted it, and says so a moment after the answer
+func TestSpentOnComputer(t *testing.T) {
+	s := pcScreen("ask")
+	c, _ := newCanvas(2560, 1440, upright)
+	s.asked, s.answer, s.by = "Is everything all right?", "Yes.", "this computer"
+	if strings.Contains(newWords(s, c), "joules") {
+		t.Error("nobody has said it yet")
+	}
+	if err := json.Unmarshal([]byte(`{"spent":"The processor took about 900 joules for it, as much as a 10-watt lamp in 1.5 minutes."}`), &s.pc.look); err != nil {
+		t.Fatal(err)
+	}
+	if w := newWords(s, c); !strings.Contains(w, "The processor took about 900 joules for it, as much as a 10-watt lamp in 1.5 minutes.") {
+		t.Error(w)
+	}
+	s.asking = s.now
+	if strings.Contains(newWords(s, c), "joules") {
+		t.Error("the next question is not answered yet")
 	}
 }
