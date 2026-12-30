@@ -28,6 +28,7 @@ import (
 
 	"bytesos/cable"
 	"bytesos/door"
+	"bytesos/drivers"
 	"bytesos/programs/keep"
 	cells "bytesos/programs/room"
 )
@@ -319,7 +320,7 @@ func main() {
 		}
 		r.ReadGBs = speed
 		for i, p := range r.Missing {
-			r.Missing[i].File = len(h.x.drivers(p.alias)) > 0
+			r.Missing[i].File = len(h.x.For(p.Alias)) > 0
 		}
 		if h.cores, h.memoryMB = r.Cores, r.MemoryMB; aiMB > 0 && !works() {
 			aiMB = 0
@@ -815,7 +816,7 @@ const (
 // hardware loads the drivers for what is there and locks every disk that shows up
 type hardware struct {
 	touched   func(touch) // what to do when a finger is on the screen
-	x         index
+	x         drivers.Index
 	base      string
 	mu        sync.Mutex
 	loading   sync.Mutex // a driver may need one that is still on its way in
@@ -886,7 +887,7 @@ func newHardware(touched func(touch)) *hardware {
 		panic("the drivers do not belong to this kernel")
 	}
 	al, _ := os.Open(h.base + "/modules.alias")
-	h.x = readIndex(dep, al)
+	h.x = drivers.Read(dep, al)
 	dep.Close()
 	al.Close()
 
@@ -902,7 +903,7 @@ func newHardware(touched func(touch)) *hardware {
 	h.lock()
 	how := cable.WayOf(text("/proc/cmdline"))
 	for _, d := range how.Without {
-		h.tried["module "+h.x.file[d]] = true
+		h.tried["module "+h.x.File[d]] = true
 		note("the driver %s stays out, this computer stood still with it", d)
 	}
 	go h.listen(s)
@@ -1013,16 +1014,9 @@ func (h *hardware) forDevice(modalias string) {
 	if seen || modalias == "" {
 		return
 	}
-	for _, m := range h.x.drivers(modalias) {
+	for _, m := range h.x.For(modalias) {
 		h.load(m)
 	}
-}
-
-// Some drivers have a second half that they would let a program fetch when they
-// have looked at their chip. There is no such program here, so it comes along.
-var halves = map[string][]string{
-	"iwlwifi":  {"iwldvm", "iwlmvm"},
-	"brcmfmac": {"brcmfmac_wcc", "brcmfmac_cyw", "brcmfmac_bca"},
 }
 
 func (h *hardware) load(name string) { h.loadWith(name, "") }
@@ -1031,10 +1025,10 @@ func (h *hardware) load(name string) { h.loadWith(name, "") }
 func (h *hardware) loadWith(name, say string) {
 	h.loading.Lock()
 	defer h.loading.Unlock()
-	files := h.x.order(name)
+	files := h.x.Order(name)
 	its := len(files) - 1
-	for _, more := range halves[name] {
-		files = append(files, h.x.order(more)...)
+	for _, more := range drivers.Halves[name] {
+		files = append(files, h.x.Order(more)...)
 	}
 	for i, file := range files {
 		h.mu.Lock()
@@ -1056,7 +1050,7 @@ func (h *hardware) loadWith(name, say string) {
 		if i == its {
 			line = append([]byte(say), 0)
 		}
-		e, _ := h.insert(f, line, flags, moduleName(file))
+		e, _ := h.insert(f, line, flags, drivers.Name(file))
 		if e != 0 && e != syscall.EEXIST && e != syscall.ENODEV {
 			if k, err := os.OpenFile("/dev/kmsg", os.O_WRONLY, 0); err == nil {
 				fmt.Fprintf(k, "<4>plug: %s: %v\n", name, e)

@@ -22,7 +22,8 @@ type Part struct {
 	// Fixed: it is built in. What somebody has put into a USB port is their own affair, see ../start/learn.go
 	Fixed bool `json:"fixed,omitempty"`
 
-	alias string // by which the kernel's drivers know it
+	// Alias is what the kernel's drivers know it by: numbers of its kind, none of this very one
+	Alias string `json:"alias,omitempty"`
 }
 
 // mostMissing is as much as somebody would read
@@ -88,7 +89,7 @@ func missing(sys string) (all []Part) {
 	add := func(p, kind, bus, vendor, device string, fixed bool) {
 		vendor, device = strings.TrimPrefix(vendor, "0x"), strings.TrimPrefix(device, "0x")
 		if fourDigits.MatchString(vendor) && fourDigits.MatchString(device) && len(all) < mostMissing {
-			all = append(all, Part{Kind: kind, Bus: bus, ID: vendor + ":" + device, Fixed: fixed, alias: text(p, "modalias")})
+			all = append(all, Part{Kind: kind, Bus: bus, ID: vendor + ":" + device, Fixed: fixed, Alias: text(p, "modalias")})
 		}
 	}
 	pci, _ := filepath.Glob(filepath.Join(sys, "bus/pci/devices/*"))

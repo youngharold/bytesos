@@ -80,7 +80,7 @@ func (h *hardware) unload(name string) {
 		_, _, e := syscall.Syscall(syscall.SYS_DELETE_MODULE, uintptr(unsafe.Pointer(b)), syscall.O_NONBLOCK, 0)
 		if e == 0 || e == syscall.ENOENT {
 			h.mu.Lock()
-			delete(h.tried, "module "+h.x.file[name])
+			delete(h.tried, "module "+h.x.File[name])
 			h.mu.Unlock()
 			return
 		}

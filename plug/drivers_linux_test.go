@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"unsafe"
+
+	"bytesos/drivers"
 )
 
 // TestAllDrivers loads every driver of the drive, each in the order in which BytesOS does it. There is no
@@ -32,19 +34,19 @@ func TestAllDrivers(t *testing.T) {
 	base := filepath.Dir(all[0])
 	dep, _ := os.Open(all[0])
 	al, _ := os.Open(base + "/modules.alias")
-	x := readIndex(dep, al)
+	x := drivers.Read(dep, al)
 	loaded, bad := map[string]bool{}, 0
 	halves := func(kind string) int {
 		l, _ := filepath.Glob("/sys/bus/mdio_bus/drivers/*" + kind + "*")
 		return len(l)
 	}
-	for _, name := range append([]string{"r8169"}, x.all...) { // that one first, before others have brought its half
-		for _, file := range x.order(name) {
+	for _, name := range append([]string{"r8169"}, x.All...) { // that one first, before others have brought its half
+		for _, file := range x.Order(name) {
 			if loaded[file] {
 				continue
 			}
 			loaded[file] = true
-			if n := moduleName(file); n == "r8169" || n == "tg3" || n == "asix" {
+			if n := drivers.Name(file); n == "r8169" || n == "tg3" || n == "asix" {
 				fmt.Println("before", n+":", halves("RTL8"), "of Realtek,", halves("Broadcom"), "of Broadcom,", halves("Asix"), "of Asix")
 				if halves("RTL8") == 0 || halves("Broadcom") == 0 || halves("Asix") == 0 {
 					bad++
@@ -64,7 +66,7 @@ func TestAllDrivers(t *testing.T) {
 			_, _, e := syscall.Syscall(sysFinitModule, f.Fd(), uintptr(unsafe.Pointer(&[]byte{0}[0])), uintptr(flags))
 			f.Close()
 			// Two that say in another way that there is nothing for them here: a processor that cannot rest, and a picture that was not asked for
-			nothing := map[string]syscall.Errno{"acpi_pad": syscall.EINVAL, "vfb": syscall.ENXIO}[moduleName(file)]
+			nothing := map[string]syscall.Errno{"acpi_pad": syscall.EINVAL, "vfb": syscall.ENXIO}[drivers.Name(file)]
 			if e != 0 && e != nothing && !slices.Contains([]syscall.Errno{syscall.EEXIST, syscall.ENODEV}, e) {
 				bad++
 				fmt.Println("BAD", file, e)

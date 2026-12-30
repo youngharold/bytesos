@@ -73,6 +73,11 @@ const help = `reach  works on a computer that was started from the plug, through
   reach update KERNEL SYSTEM  the same, and keep it, on a computer on which
                               BytesOS is installed. If home does not reach the
                               new one, the one before comes back by itself
+  reach drivers DRIVERS.ZIP   it has a part without a driver, see reach report:
+                              bring the driver, from out/drivers.zip, and see
+                              whether the part works. With the word keep at the
+                              end it stays, on a computer on which BytesOS is
+                              installed
   reach work                  which programs of home run on it. BytesOS must be
                               installed there, also for the next five
   reach work NAME JOB.json    send a program with its files and start it
@@ -514,6 +519,16 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 		return ask("DELETE", "/wifi", nil, 0, text)
 	case do[0] == "system" && len(do) == 3:
 		return send("/system", url.Values{}, [][2]string{{"kernel", do[1]}, {"system", do[2]}}, text)
+	case do[0] == "drivers" && (len(do) == 2 || len(do) == 3 && do[2] == "keep"):
+		look := func() {
+			c.CloseIdleConnections()
+			if on != "" {
+				if o := find(door.Public(key), []one{{name: phone}}, 3*time.Second, false)[0]; o.at != "" {
+					at = o.at
+				}
+			}
+		}
+		return bring(there{ask, send, look, 3 * time.Second}, do[1], len(do) == 3, text)
 	case do[0] == "update" && len(do) == 3 && on != "":
 		var before strings.Builder // which place it runs from: the new one is in the other
 		if err := ask("GET", "/file?path=/proc/cmdline", nil, 0, &before); err != nil {

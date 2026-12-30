@@ -124,7 +124,7 @@ func (h *hardware) ports() {
 	list, _ := os.ReadDir("/sys/bus/pci/devices")
 	for _, e := range list {
 		if m := text("/sys/bus/pci/devices", e.Name(), "modalias"); strings.Contains(m, "bc0Csc03") {
-			there = append(there, h.x.drivers(m)...)
+			there = append(there, h.x.For(m)...)
 		}
 	}
 	for _, m := range hosts {
@@ -137,7 +137,7 @@ func (h *hardware) ports() {
 // insert gives a driver to the kernel. One that does not come back is left behind: the others are
 // still wanted. It keeps its thread, and whoever starts this computer the next time leaves it out
 func (h *hardware) insert(f *os.File, line []byte, flags int, name string) (e syscall.Errno, back bool) {
-	n := slices.Index(h.x.all, name)
+	n := slices.Index(h.x.All, name)
 	h.signs.say(cable.SignBegins(n))
 	hangForTest("plug.hang=", name)
 	hangForTest("plug.fall=", name)

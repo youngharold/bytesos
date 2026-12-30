@@ -1,4 +1,5 @@
-package main
+// Package drivers knows which driver a part of a computer needs, and what that one needs itself
+package drivers
 
 import (
 	"bufio"
@@ -8,17 +9,18 @@ import (
 )
 
 // The kernel of a computer is one for all of them. The drivers come as modules,
-// and each says which hardware it is for. index is what depmod wrote about them.
-type index struct {
-	file  map[string]string   // module name -> file
+// and each says which hardware it is for. Index is what depmod wrote about them.
+type Index struct {
+	File  map[string]string   // module name -> file
 	needs map[string][]string // module name -> names it needs, nearest first
 	alias []alias
-	all   []string // in the order of the list, which the phone has too
+	All   []string // in the order of the list, which the phone has too
 }
 
 type alias struct{ pattern, module string }
 
-func moduleName(file string) string {
+// Name is that of a module, by its file
+func Name(file string) string {
 	n := path.Base(file)
 	if i := strings.Index(n, ".ko"); i >= 0 {
 		n = n[:i]
@@ -26,8 +28,9 @@ func moduleName(file string) string {
 	return strings.ReplaceAll(n, "-", "_")
 }
 
-func readIndex(dep, aliases io.Reader) index {
-	x := index{file: map[string]string{}, needs: map[string][]string{}}
+// Read takes the two lists that lie beside the modules
+func Read(dep, aliases io.Reader) Index {
+	x := Index{File: map[string]string{}, needs: map[string][]string{}}
 	in := bufio.NewScanner(dep)
 	in.Buffer(nil, 1<<20)
 	for in.Scan() {
@@ -35,12 +38,12 @@ func readIndex(dep, aliases io.Reader) index {
 		if !ok {
 			continue
 		}
-		n := moduleName(file)
-		x.file[n] = file
-		x.all = append(x.all, n)
+		n := Name(file)
+		x.File[n] = file
+		x.All = append(x.All, n)
 		for _, f := range strings.Fields(rest) {
-			x.file[moduleName(f)] = f
-			x.needs[n] = append(x.needs[n], moduleName(f))
+			x.File[Name(f)] = f
+			x.needs[n] = append(x.needs[n], Name(f))
 		}
 	}
 	in = bufio.NewScanner(aliases)
@@ -48,7 +51,7 @@ func readIndex(dep, aliases io.Reader) index {
 	for in.Scan() {
 		f := strings.Fields(in.Text())
 		if len(f) == 3 && f[0] == "alias" {
-			if m := strings.ReplaceAll(f[2], "-", "_"); x.file[m] != "" {
+			if m := strings.ReplaceAll(f[2], "-", "_"); x.File[m] != "" {
 				x.alias = append(x.alias, alias{f[1], m})
 			}
 		}
@@ -56,8 +59,8 @@ func readIndex(dep, aliases io.Reader) index {
 	return x
 }
 
-// drivers for one piece of hardware, in the order of the list
-func (x index) drivers(modalias string) (names []string) {
+// For gives the drivers for one piece of hardware, in the order of the list
+func (x Index) For(modalias string) (names []string) {
 	seen := map[string]bool{}
 	for _, a := range x.alias {
 		if !seen[a.module] && match(a.pattern, modalias) {
@@ -68,16 +71,16 @@ func (x index) drivers(modalias string) (names []string) {
 	return
 }
 
-// order gives everything a module needs before the module itself
-func (x index) order(name string) (files []string) {
-	if x.file[name] == "" {
+// Order gives everything a module needs before the module itself
+func (x Index) Order(name string) (files []string) {
+	if x.File[name] == "" {
 		return nil
 	}
 	n := x.needs[name]
 	for i := len(n) - 1; i >= 0; i-- { // depmod puts the deepest last
-		files = append(files, x.file[n[i]])
+		files = append(files, x.File[n[i]])
 	}
-	return append(files, x.file[name])
+	return append(files, x.File[name])
 }
 
 // match knows *, ? and [a-f], as the kernel's own patterns use them
@@ -133,4 +136,11 @@ func one(p string, c byte) (int, bool) {
 		return 0, false
 	}
 	return 1, p[0] == c
+}
+
+// Halves: some drivers have a second half that they would let a program fetch when they
+// have looked at their chip. There is no such program here, so it comes along.
+var Halves = map[string][]string{
+	"iwlwifi":  {"iwldvm", "iwlmvm"},
+	"brcmfmac": {"brcmfmac_wcc", "brcmfmac_cyw", "brcmfmac_bca"},
 }

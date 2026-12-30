@@ -12,7 +12,7 @@ mkdir -p "$to" "$r"/{proc,sys,dev,run}
 # computer's own screen needs its own drive once more, see plug/drive_linux.go.
 depmod -b "$pc/usr" "$k" 2>/dev/null || depmod -b "$pc" "$k"
 python3 - "$from" "$to" "$w/files" <<'PY'
-import fnmatch, glob, os, re, shutil, subprocess, sys
+import fnmatch, glob, os, re, shutil, subprocess, sys, zipfile
 src, dst = sys.argv[1:3]
 want = re.compile(r"""^kernel/(
   drivers/(ata|nvme/host|virtio|usb/host|usb/common|usb/core|hid/usbhid|acpi|thermal/intel)/ |
@@ -94,6 +94,28 @@ print(len(take), "drivers")
 os.makedirs(f"{sys.argv[3]}/plug", exist_ok=True)
 with open(f"{sys.argv[3]}/plug/drivers", "w") as o:
     for f in sorted(take): print(name(f), file=o)
+# All others that may help some computer stay at home, which brings only what is lacking, see home/drivers.go.
+# Not those that need the kernel's own way to USB drives: it would take the phone's drive away from us
+rare = re.compile(r"^kernel/drivers/(net/(ethernet|usb|wireless|phy|mdio|pcs)|scsi|ata|message|mmc|memstick|misc/cardreader|usb/host|hid|pcmcia|nvme|input|platform/surface)/")
+todo, more = [f for f in deps if rare.match(f)], set(take)
+while todo:
+    f = todo.pop()
+    if f not in more and not {"usb_storage", "uas"} & {name(x) for x in (f, *deps[f])}: more.add(f); todo += deps[f] + soft.get(name(f), [])
+halves = sorted(f for f in more if name(f) in half)
+names = {name(f) for f in more}
+with zipfile.ZipFile(os.path.dirname(sys.argv[3]) + "/drivers.zip", "w") as z:
+    z.writestr("release", os.path.basename(src))
+    for n in ("dep", "alias"): z.write(f"{dst}/modules.{n}", f"drive.{n}")
+    z.writestr("all.dep", "".join(" ".join([f + ":", *reversed([x for x in order(f)[:-1] if x in more])]) + "\n" for f in sorted(more)))
+    z.writestr("all.alias", "".join(l for l in open(f"{src}/modules.alias") if len(l.split()) == 3 and l.split()[2].replace("-", "_") in names - {"usb_storage", "uas"}))
+    its, now = {}, ""    # which of them ask for a file of the maker of their chip
+    for l in subprocess.run(["modinfo", *(f"{src}/{f}" for f in sorted(more))], capture_output=True, text=True, check=True).stdout.splitlines():
+        k, _, v = l.partition(":")
+        if k == "filename": now = name(v.strip())
+        if k == "firmware": its.setdefault(now, []).append(v.strip())
+    z.writestr("firmware", "".join(f"{m}: {' '.join(v)}\n" for m, v in sorted(its.items())))
+    for f in sorted(more - take): z.write(f"{src}/{f}", f"modules/{f}")
+print(len(more - take), "more stay at home")
 if radio:
     got, missing = set(), []
     for f in sorted(take):
@@ -268,7 +290,7 @@ CFG
 grub-mkimage -O i386-pc -d "$pc/usr/lib/grub/i386-pc" -p '(,msdos1)/EFI/debian' -c "$w/early.cfg" -o "$w/core" \
     biosdisk part_msdos fat linux normal configfile echo search search_fs_uuid minicmd all_video gfxterm cpuid test true sleep halt reboot
 python3 - "$w" "$pc/usr/lib/grub/i386-pc/boot.img" <<'PY'
-import struct, sys
+import shutil, struct, sys, zipfile
 w, boot = sys.argv[1:]
 part, core, b = open(w + "/part", "rb").read(), open(w + "/core", "rb").read(), bytearray(open(boot, "rb").read())
 assert len(b) == 512 and len(core) <= 2047 * 512, "the start program does not fit in front of the partition"
@@ -285,5 +307,8 @@ b[0x1be:0x1fe] = struct.pack("<B3sB3sII", 0x80, chs(2048), 0x0c, chs(2047 + n), 
 b[0x1fe:] = b"\x55\xaa"
 with open("/w/out/plug.img", "wb") as o:
     o.write(b + core); o.write(bytes(2048 * 512 - 512 - len(core))); o.write(part)
+with zipfile.ZipFile(w + "/drivers.zip", "a") as z:
+    for n in ("kernel", "system"): z.write(f"{w}/files/plug/{n}", n)
+shutil.copy(w + "/drivers.zip", "/w/out/drivers.zip")
 PY
 echo "system $(stat -c %s "$w/files/plug/system") bytes, kernel $(stat -c %s "$w/files/plug/kernel") bytes"

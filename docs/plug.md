@@ -559,6 +559,15 @@ Some of them need another one first, and a computer with a large system has a pr
 
 **What has no driver yet stands on the page.** Under "Not used yet" the computer names each part that BytesOS would use and cannot: a Wi-Fi chip, a network card, a disk controller, a card reader, a USB controller or something on USB. It says who made it and its number, for example "Wi-Fi by Broadcom (14e4:4315)", and adds when its driver is there and does not run: for a Wi-Fi chip that mostly means that it needs a file of its maker. With that number anybody can look up what it needs, and the next version can bring it. Sound, cameras, graphics chips and Bluetooth are not on the list, because BytesOS has no use for them on such a computer so far.
 
+**Home can bring a driver.** Every build of the drive also makes `out/drivers.zip`: about 500 more drivers, for rarer parts, all for the same kernel. It stays at home. When a computer lacks one, home looks it up, adds it and all that it needs to a copy of BytesOS, and starts that in the memory of the computer. Then it asks whether the part works:
+
+```sh
+out/reach drivers out/drivers.zip                     # through the phone
+out/reach -on latitude drivers out/drivers.zip keep   # BytesOS is installed there: it stays
+```
+
+Without `keep` it is gone after the next start. With it the new system is tried first, like every update, and the one before comes back when home does not reach it. A driver that wants a file from the maker of its chip, as most for Wi-Fi do, does not get far: these files are not in the store yet, and home says which one it would be. `tools/bring-test.sh` does all of it with a virtual computer that has a network card from the nineties. No real computer has got a driver this way yet.
+
 Most had started after half a minute there, those with USB 1.1 of the Intel kind after about two minutes. A netbook with a 32-bit processor cannot run this system. It says so on its screen, and nothing on it is changed. Virtual parts behave better than real ones, so this list promises nothing about a real computer. A pretended LSI SAS1068 was not a success: its driver is on the drive and finds it, but the disk behind it does not show up.
 
 ## Steps

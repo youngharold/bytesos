@@ -78,7 +78,7 @@ func TestMissing(t *testing.T) {
 		if all[i].Fixed != (all[i].Bus == "pci" || all[i].ID == "0bda:8176") {
 			t.Error("is it built in? ", all[i])
 		}
-		got += all[i].Bus + " " + all[i].say() + "|" + all[i].alias + "\n"
+		got += all[i].Bus + " " + all[i].say() + "|" + all[i].Alias + "\n"
 	}
 	want := `pci Wi-Fi by Broadcom (14e4:4315)|pci:v14e4
 pci Wi-Fi by Broadcom (14e4:4311), its driver is here and may need a file of its maker|pci:v14e4
