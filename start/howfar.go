@@ -35,6 +35,7 @@ type howFar struct {
 	stage   int
 	percent int       // of the kernel and the system
 	began   time.Time // when it began with them
+	from    int       // so many pages of them it had read before
 	ends    time.Time // when it will have them, as far as anybody can tell
 	at      time.Time // the last time that it read anything
 	anew    time.Time // it was switched on once more
@@ -66,15 +67,18 @@ func (h howFar) left(now time.Time) time.Duration {
 	return max(h.ends.Sub(now), time.Second)
 }
 
-// loads is told each new percent. The end moves only a part of the way to each new guess, or the
-// minutes on the screen would go up and down.
-func (h *howFar) loads(percent int, now time.Time) {
-	if took := now.Sub(h.began); (percent > h.percent || h.ends.IsZero()) && percent >= 5 && took >= 5*time.Second {
-		guess := now.Add(took * time.Duration(100-percent) / time.Duration(percent))
+const farGap = 10 * time.Second
+
+// loads is told how much it has of them. The end moves only a part of the way to each new guess, or
+// the minutes on the screen would go up and down.
+func (h *howFar) loads(there, of int, now time.Time) {
+	percent, took, read := there*100/of, now.Sub(h.began), there-h.from
+	if (percent > h.percent || h.ends.IsZero()) && read*25 >= of && took >= 5*time.Second {
+		guess := now.Add(took * time.Duration(of-there) / time.Duration(read))
 		if h.ends.IsZero() {
 			h.ends = guess
 		}
-		h.ends = h.ends.Add(guess.Sub(h.ends) / 4)
+		h.ends = h.ends.Add(guess.Sub(h.ends) / 8)
 	}
 	h.percent = percent
 }
@@ -222,6 +226,12 @@ func (t *trail) look(in []byte, now time.Time) {
 		}
 	}
 	h := &t.far
+	if gap := now.Sub(h.at); h.stage == farLoads && gap >= farGap { // it stood still, and that says nothing about how fast it reads
+		h.began = h.began.Add(gap)
+		if !h.ends.IsZero() {
+			h.ends = h.ends.Add(gap)
+		}
+	}
 	h.at = now
 	there, of := count(t.big, t.seen)
 	menu, _ := count(t.menu, t.seen)
@@ -238,10 +248,10 @@ func (t *trail) look(in []byte, now time.Time) {
 		h.stage, h.percent = farLoaded, 100
 	case begun && (menu > 0 && there*100 >= of || there*10 >= of): // the menu is small, and can be gone too
 		if h.stage < farLoads {
-			h.began, h.ends, h.percent = now, time.Time{}, 0
+			h.began, h.ends, h.from = now, time.Time{}, there
 		}
 		h.stage = farLoads
-		h.loads(there*100/of, now)
+		h.loads(there, of, now)
 	case begun && menu > 0:
 		h.stage = max(h.stage, farMenu)
 	case begun:
@@ -704,7 +714,7 @@ func (s *Screen) howFarPage(c *canvas, y *int, write func(rgb, string)) {
 		write(white, "My start program runs there, but it loads nothing. Its screen should say why. Very old computers have a 32-bit processor, and BytesOS needs one with 64.")
 	case quiet < farQuiet:
 		write(white, "It loads BytesOS from me. Leave the cable in.")
-		if d := h.left(s.now); d > time.Minute {
+		if d := h.left(s.now); d >= 90*time.Second { // less than two is soon enough
 			write(grey, fmt.Sprintf("About %d minutes to go. A port at the back is often faster.", int(d.Round(time.Minute).Minutes())))
 		}
 	default:

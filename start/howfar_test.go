@@ -292,8 +292,12 @@ func TestHowFar(t *testing.T) {
 	if h.left(h.began) != 0 {
 		t.Error("nobody can know that yet")
 	}
-	h.loads(h.percent, h.began.Add(63*time.Second)) // it still reads, and no whole percent has come since
-	if got := h.left(h.began.Add(63 * time.Second)); h.percent != 7 || got < 13*time.Minute || got > 14*time.Minute {
+	h.loads(h.from, 700, h.began.Add(63*time.Second))
+	if h.left(h.began.Add(63*time.Second)) != 0 {
+		t.Error("what it had read before says nothing")
+	}
+	h.loads(h.from+50, h.from+650, h.began.Add(63*time.Second))
+	if got := h.left(h.began.Add(63 * time.Second)); got < 12*time.Minute || got > 13*time.Minute {
 		t.Error(h.percent, got)
 	}
 	if (howFar{stage: farLoaded, percent: 100}).left(r.now) != 0 {
@@ -397,12 +401,12 @@ func TestFollowForReal(t *testing.T) {
 // The minutes that are left go down and not up again, when the cable is as fast all the time. It
 // reads in bites, and we look once in a second.
 func TestTimeLeft(t *testing.T) {
-	for _, all := range []time.Duration{70 * time.Second, 4 * time.Minute, 11 * time.Minute} {
-		at := time.Now()
-		h, was, last := howFar{stage: farLoads, began: at}, 99, 0*time.Second
+	for i, all := range []time.Duration{70 * time.Second, 4 * time.Minute, 11 * time.Minute, 11 * time.Minute, 30 * time.Minute} {
+		at, from := time.Now(), []int{0, 1, 1, 10, 10}[i] // the first part went by before we began to count
+		h, was, last := howFar{stage: farLoads, began: at, from: from * 100, percent: from}, 99, 0*time.Second
 		for past := time.Second; past < all; past += time.Second {
 			if past%(3*time.Second) == 0 {
-				h.loads(int(past*100/all), at.Add(past))
+				h.loads(from*100+int(past*time.Duration(100-from)*100/all), 10000, at.Add(past))
 			}
 			d := h.left(at.Add(past))
 			if d == 0 {
@@ -422,6 +426,44 @@ func TestTimeLeft(t *testing.T) {
 			t.Error("at the end it says ", last)
 		}
 	}
+	// It reads in uneven bites, a quick one and a slow one. The minutes may go up once, not all the time
+	uneven, begun := howFar{stage: farLoads, began: time.Now()}, time.Now()
+	uneven.began = begun
+	ups, was := 0, 99
+	for p, now := 1, begun; p <= 100; p++ {
+		if now = now.Add(3 * time.Second); p/5%2 == 1 {
+			now = now.Add(9 * time.Second)
+		}
+		uneven.loads(p, 101, now)
+		if d := uneven.left(now); d != 0 {
+			m := int(d.Round(time.Minute).Minutes())
+			if m > was {
+				ups++
+			}
+			was = m
+		}
+	}
+	if ups > 1 {
+		t.Error("the minutes went up so often: ", ups)
+	}
+
+	// It stands still for two minutes and goes on as before
+	r := newReader(t)
+	r.reads(0, 1, "core", "menu").reads(0, .02, "kernel")
+	read := func(from, to float64) {
+		for ; from < to; from += .02 {
+			r.now = r.now.Add(3 * time.Second)
+			r.reads(from, from+.02, "system")
+		}
+	}
+	read(0, .5)
+	before := r.of.far.left(r.now)
+	r.now = r.now.Add(2 * time.Minute)
+	read(.5, .54)
+	if after := r.of.far.left(r.now); before == 0 || after > before || after < before/2 {
+		t.Error("before it stood still ", before, ", and after that ", after)
+	}
+
 	// It gets slower, for example at a hub: then it follows
 	at := time.Now()
 	h := howFar{stage: farLoads, began: at}
@@ -430,7 +472,7 @@ func TestTimeLeft(t *testing.T) {
 		if now = now.Add(time.Second); p > 30 {
 			now = now.Add(4 * time.Second)
 		}
-		h.loads(p, now)
+		h.loads(p, 100, now)
 	}
 	if d := h.left(now); d < 20*time.Second || d > 80*time.Second {
 		t.Error("ten more of five seconds each, and it says ", d)
