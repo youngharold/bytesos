@@ -4,6 +4,8 @@
 #   tools/net-test.sh [old|new|secure]     home starts it
 #   tools/net-test.sh next-old|next-new    another computer with BytesOS does
 #   tools/net-test.sh alone-old|alone-new  the same, and none of them has a home
+#   tools/net-test.sh direct-old|direct-new  the same, and the cable goes straight from one to the
+#                                          other: there is no router. direct-old: without a signal at first
 #   tools/net-test.sh ai-old|ai-new MODEL.gguf  home starts one from a stick with an AI, and
 #                                          that one starts the next. The AI comes along
 set -eu

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -21,6 +23,7 @@ import (
 	"bytesos/ai"
 	wire "bytesos/cable"
 	"bytesos/door"
+	"bytesos/internet"
 )
 
 const (
@@ -34,7 +37,8 @@ type giveOrder struct {
 	Size    int64
 	List    []byte // of its AI, see passOn
 	ModelMB int64
-	Files   []piece // the open files behind the drive, in this order
+	Files   []piece              // the open files behind the drive, in this order
+	Alone   map[int]netip.Prefix `json:",omitempty"` // the cards without a router, see hold
 }
 
 // sealed is a file in memory that nobody can change any more
@@ -72,6 +76,82 @@ func (w *way) at(cards []string) (a netip.Addr, ok bool) {
 	return
 }
 
+// hold gives the cards for a cable an address of our own, for as long as somebody needs it. The
+// kernel takes them back by itself when this program is not there any more. gone says that none of
+// these cards is there any more.
+func (h *hardware) hold(ctx context.Context) (alone map[int]netip.Prefix, gone func() bool, stop func(), err error) {
+	names := wired("/sys", false)
+	h.way.leave(names)
+	var used []netip.Prefix
+	all, _ := net.Interfaces()
+	for _, c := range all {
+		if slices.Contains(names, c.Name) {
+			continue // what a router has said there does not count any more
+		}
+		at, _ := c.Addrs()
+		for _, a := range at {
+			if p, err := netip.ParsePrefix(a.String()); err == nil {
+				used = append(used, p)
+			}
+		}
+	}
+	ours := ownNets(names, used)
+	alone = map[int]netip.Prefix{}
+	for name, at := range ours {
+		c, err := net.InterfaceByName(name)
+		if err != nil {
+			continue
+		}
+		up(name)
+		if err := internet.Take(c.Index, at, time.Minute); err != nil {
+			note("%s takes no address: %v", name, err)
+			continue
+		}
+		alone[c.Index] = at
+	}
+	ctx, end := context.WithCancel(ctx)
+	over := make(chan bool)
+	var none atomic.Bool
+	go func() {
+		defer close(over)
+		defer func() { // nothing here may end the first program
+			if r := recover(); r != nil {
+				note("the straight cable: %v", r)
+			}
+		}()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second): // whoever had the card before may take its address along
+			}
+			left := len(alone)
+			for i, at := range alone {
+				if errors.Is(internet.Take(i, at, time.Minute), syscall.ENODEV) {
+					left--
+				}
+			}
+			none.Store(left == 0)
+		}
+	}()
+	stop = func() {
+		end()
+		<-over
+		for name := range ours {
+			internet.Leave(name)
+		}
+		h.way.leave(nil)
+	}
+	if len(ours) == 0 {
+		stop()
+		return nil, nil, nil, errors.New("this computer is in networks that leave no numbers for one more")
+	} else if len(alone) == 0 {
+		stop()
+		return nil, nil, nil, errors.New("this computer has no network card for a cable that works")
+	}
+	return alone, none.Load, stop, nil
+}
+
 // startOther starts another computer over the network cable
 func (h *hardware) startOther(f *face) error {
 	name, own, err := h.own()
@@ -80,26 +160,44 @@ func (h *hardware) startOther(f *face) error {
 	} else if name == "" {
 		return errors.New("BytesOS must be on a disk of this computer first")
 	}
-	// The other one asks by the old kind of address. Only a router can give us one that fits
+	if len(wired("/sys", false)) == 0 {
+		return errors.New("this computer has no network card for a cable that works")
+	}
+	// The other one asks by the old kind of address. A router gives us one that fits, or we take one
 	h.way.set(true)
 	defer func() { h.way.set(h.far.now() != strong{}) }()
-	if _, err := waiting(f, "an address", "I ask the router for an address.", func(ctx context.Context) (string, error) {
+	var alone map[int]netip.Prefix
+	gone := func() bool { return false }
+	_, err = waiting(f, "an address", "I ask the router for an address.", func(ctx context.Context) (string, error) {
 		if len(onCable(ctx)) == 0 {
-			return "", errors.Join(ctx.Err(), errors.New("no network cable is connected to this computer"))
+			return "", errors.Join(ctx.Err(), errors.New("nothing answers at the other end of the network cable"))
 		}
 		for end := time.Now().Add(40 * time.Second); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(200 * time.Millisecond) {
 			if _, ok := h.way.at(wired("/sys", true)); ok {
 				return "", nil
 			}
 		}
-		return "", errors.Join(ctx.Err(), errors.New("no router on the network cable has given an address to this computer. Both computers must be on a cable of the same router"))
-	}); errors.Is(err, context.Canceled) {
+		return "", errors.Join(ctx.Err(), errors.New("no router on the network cable has given an address to this computer"))
+	})
+	if errors.Is(err, context.Canceled) {
 		return nil
 	} else if err != nil {
-		return err
+		if n, ok := f.choose(isStraight(err.Error()), 2); !ok || n != 0 {
+			return nil // also when nobody is there: two that give out addresses would disturb each other
+		}
+		if _, late := h.way.at(wired("/sys", true)); late { // a router has answered while the question was there
+			note("starting another computer: there is a router after all")
+		} else {
+			note("starting another computer: without a router, the cable goes straight to it")
+			var stop func()
+			if alone, gone, stop, err = h.hold(context.Background()); err != nil {
+				return err
+			}
+			defer stop()
+		}
 	}
 	end := f.hold(sheet("One moment", "I read the system from the disk of this computer."))
-	files, order, err := h.toGive(name, own, f.shop.Load())
+	files, order, err := h.toGive(name, own, f.shop.Load(), alone)
 	defer func() {
 		for _, f := range files {
 			f.Close()
@@ -167,7 +265,7 @@ func (h *hardware) startOther(f *face) error {
 	}()
 	for {
 		mu.Lock()
-		page, ended, bad, good := giving(said, done, whole, clever), over, why, done
+		page, ended, bad, good := giving(said, done, whole, clever, alone != nil), over, why, done
 		mu.Unlock()
 		if ended {
 			if bad == "" && !good {
@@ -177,13 +275,15 @@ func (h *hardware) startOther(f *face) error {
 				return errors.New(bad)
 			}
 			return nil
+		} else if gone() {
+			return errors.New("the network card for this cable is gone")
 		}
 		if f.ask(page, time.Hour, func() bool {
 			select {
 			case <-news:
 				return true
 			default:
-				return false
+				return gone()
 			}
 		}) == escape {
 			return nil
@@ -192,7 +292,7 @@ func (h *hardware) startOther(f *face) error {
 }
 
 // toGive is the drive, and the files of the AI that works here
-func (h *hardware) toGive(name string, own Own, shop *workshop) (files []*os.File, order []byte, err error) {
+func (h *hardware) toGive(name string, own Own, shop *workshop, alone map[int]netip.Prefix) (files []*os.File, order []byte, err error) {
 	d, err := os.Open("/dev/" + name)
 	if err != nil {
 		return nil, nil, err
@@ -208,7 +308,7 @@ func (h *hardware) toGive(name string, own Own, shop *workshop) (files []*os.Fil
 		return nil, nil, err
 	}
 	files = append(files, drive)
-	o := giveOrder{Size: int64(len(b))}
+	o := giveOrder{Size: int64(len(b)), Alone: alone}
 	if v, err := ai.Version(text("/proc/cpuinfo")); err == nil && shop != nil {
 		if w := shop.running(aiName); w != nil {
 			o.List, o.ModelMB, o.Files = passOn(w.job, v, func(sum string) int64 {
@@ -260,7 +360,10 @@ func giveMain() {
 	if err := lockHelper(giveUser, slices.Concat(airAsks, giveAsks), giveSockets, nil); err != nil {
 		end(fmt.Errorf("it could not be locked in: %w", err))
 	}
-	g := wire.Give{Parts: map[string]wire.Part{}}
+	g := wire.Give{Parts: map[string]wire.Part{}, Alone: map[int]net.IPNet{}}
+	for i, p := range o.Alone {
+		g.Alone[i] = net.IPNet{IP: p.Addr().AsSlice(), Mask: net.CIDRMask(p.Bits(), 32)}
+	}
 	if len(o.Files) > 0 {
 		var b []byte
 		var l load

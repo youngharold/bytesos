@@ -53,6 +53,11 @@ func Join(name string, index int, card [6]byte, use func(Lease)) (*Client, error
 	}}, nil
 }
 
+// Take gives an address to a card for a while, without a router
+func Take(index int, at netip.Prefix, most time.Duration) error {
+	return card4{index: index}.address(Lease{Address: at, For: most}, true)
+}
+
 // Leave takes the address of a card away, whoever has given it.
 func Leave(name string) error {
 	s, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, 0)

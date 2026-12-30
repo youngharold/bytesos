@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,7 +27,8 @@ import (
 // Most computers can start over their network cable, without a stick and without the
 // phone. Such a computer asks two things into its network: which address is mine, and who
 // has a system for me? The router of the house answers the first one as always. This here
-// answers only the second one, and only to one computer.
+// answers only the second one, and only to one computer. On a cable that goes straight from
+// one computer to the other there is no router, and then it answers both.
 
 // asks is what we want to know about a computer that wants to be started
 type asks struct {
@@ -38,6 +40,7 @@ type asks struct {
 	what  byte
 	mark  []byte // the number of the computer, it wants to hear it again
 	thing string // who made it do that
+	whom  []byte // the one whose address it takes
 }
 
 const (
@@ -69,6 +72,8 @@ func startAsked(b []byte) *asks {
 		switch {
 		case o[0] == 53 && len(v) == 1:
 			q.what = v[0]
+		case o[0] == 54 && len(v) == 4:
+			q.whom = v
 		case o[0] == 60:
 			q.thing = string(v)
 		case o[0] == 93 && len(v) >= 2:
@@ -123,6 +128,41 @@ func (q *asks) answer(us net.IP, what byte) []byte {
 	}
 	b = append(b, 255)
 	return append(b, make([]byte, max(0, 300-len(b)))...) // old ones drop shorter answers
+}
+
+const lent = time.Hour // it needs its address only until BytesOS runs there
+
+// lend gives it an address too, and says in the oldest way where its system is: each BIOS
+// that can start from a network knows that one.
+func (q *asks) lend(us net.IP, mask net.IPMask, what byte) []byte {
+	b := make([]byte, aHeader, 400)
+	b[0], b[1], b[2], b[10] = 2, 1, 6, 0x80
+	copy(b[4:], q.id)
+	copy(b[16:], nextTo(us))
+	copy(b[20:], us.To4())
+	copy(b[28:], q.card)
+	copy(b[44:107], us.String())
+	copy(b[108:235], q.file())
+	copy(b[236:], cookie)
+	add := func(n byte, v []byte) { b = append(append(b, n, byte(len(v))), v...) }
+	add(53, []byte{what})
+	add(54, us.To4())
+	add(51, binary.BigEndian.AppendUint32(nil, uint32(lent/time.Second)))
+	add(1, mask)
+	add(66, []byte(us.String()))
+	add(67, []byte(q.file()+"\x00")) // some write a zero behind it, and would hit the next one
+	if q.mark != nil {
+		add(97, q.mark)
+	}
+	b = append(b, 255)
+	return append(b, make([]byte, max(0, 300-len(b)))...)
+}
+
+// nextTo is the address of the other end
+func nextTo(us net.IP) net.IP {
+	ip := bytes.Clone(us.To4())
+	ip[3]++
+	return ip
 }
 
 // way is where something came from: the network card here, and our address there
@@ -218,17 +258,19 @@ func homeOn(card int, near net.IP) (us net.IP) {
 
 // starter gives BytesOS to one computer
 type starter struct {
-	files map[string][]byte
-	only  net.HardwareAddr // or whoever asks first
-	home  string
-	ai    string // and what is said about its AI
-	whole string // how big the whole drive is, and its sum, when somebody may fetch it
-	tell  func(string)
-	mu    sync.Mutex
-	begun bool // the one computer has asked
-	told  map[string]bool
-	fed   map[string]bool
-	done  chan bool // it has all it needs
+	files   map[string][]byte
+	only    net.HardwareAddr  // or whoever asks first
+	alone   map[int]net.IPNet // the cards whose cable goes straight to the other one, and our address there
+	home    string
+	ai      string // and what is said about its AI
+	whole   string // how big the whole drive is, and its sum, when somebody may fetch it
+	tell    func(string)
+	mu      sync.Mutex
+	routers []int // of those cards in alone: here a router has shown itself
+	begun   bool  // the one computer has asked
+	told    map[string]bool
+	fed     map[string]bool
+	done    chan bool // it has all it needs
 }
 
 func (s *starter) say(once, text string, a ...any) {
@@ -284,19 +326,59 @@ func listen(p *gate, do func(b []byte, from *net.UDPAddr, w way)) error {
 func (s *starter) questions(p *gate, second bool) error {
 	return listen(p, func(b []byte, from *net.UDPAddr, w way) {
 		q := startAsked(b)
-		if q == nil || !second && q.what != wants || !s.may(q) {
+		if q == nil {
 			return
 		}
-		var err error
-		if second {
-			err = p.say(q.answer(w.us, agrees), from, w)
-		} else {
-			err = p.say(q.answer(w.us, offers), &net.UDPAddr{IP: net.IPv4bcast, Port: 68}, w)
+		b = s.reply(q, w, second)
+		if b == nil {
+			return
 		}
-		if err != nil {
+		if !second {
+			from = &net.UDPAddr{IP: net.IPv4bcast, Port: 68}
+		}
+		if err := p.say(b, from, w); err != nil {
 			s.say(err.Error(), "The answer did not go out: %v", err)
 		}
 	})
+}
+
+// reply is the answer for this one, or nothing
+func (s *starter) reply(q *asks, w way, second bool) []byte {
+	if len(s.alone) > 0 {
+		at, is := s.alone[w.card]
+		if !is || second || !net.IP(q.from).Equal(net.IPv4zero) || s.hasRouter(w.card) {
+			return nil // only the one at the other end of that cable. A relay means that it goes into a network
+		}
+		what := byte(offers)
+		if q.what == asksForOne {
+			if what = agrees; !bytes.Equal(q.whom, at.IP.To4()) {
+				if q.whom != nil { // it takes the address of another one
+					s.mu.Lock()
+					s.routers = append(s.routers, w.card)
+					s.mu.Unlock()
+					s.say("router", "This cable goes into a network with a router after all, so I give out nothing more there. Press Esc and begin again.")
+				}
+				return nil
+			}
+		}
+		if !s.may(q) {
+			return nil
+		}
+		return q.lend(at.IP, at.Mask, what)
+	}
+	if !second && q.what != wants || !s.may(q) {
+		return nil
+	}
+	if second {
+		return q.answer(w.us, agrees)
+	}
+	return q.answer(w.us, offers)
+}
+
+func (s *starter) hasRouter(card int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.routers, card)
 }
 
 // hands gives out the files, and nothing but these. This way of doing it is as old as
@@ -492,12 +574,13 @@ func (s *starter) whose(at string) []byte {
 type Give struct {
 	Drive io.ReaderAt // as tools/make-plug.sh makes it
 	Size  int64
-	Home  string           // whose the other one will be. With none it is nobody's yet
-	AI    string           // what the start line says about its AI, see AIOn. With none it gets none
-	Parts map[string]Part  // the files of that AI, by their sums
-	Only  net.HardwareAddr // or whoever asks first
-	Tell  func(string)     // for a person
-	Done  func(whole bool) // it has all it needs to start. whole: and it can fetch the drive for its disk
+	Home  string            // whose the other one will be. With none it is nobody's yet
+	AI    string            // what the start line says about its AI, see AIOn. With none it gets none
+	Parts map[string]Part   // the files of that AI, by their sums
+	Only  net.HardwareAddr  // or whoever asks first
+	Alone map[int]net.IPNet // the numbers of the cards without a router, and our address there. The other one gets the next, and nobody on another card gets anything
+	Tell  func(string)      // for a person
+	Done  func(whole bool)  // it has all it needs to start. whole: and it can fetch the drive for its disk
 }
 
 const (
@@ -521,7 +604,7 @@ func (g Give) Start(ctx context.Context) error {
 	if _, err := io.Copy(sum, drive); err != nil {
 		return err
 	}
-	s := &starter{files: files, only: g.Only, home: g.Home, tell: g.Tell, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1)}
+	s := &starter{files: files, only: g.Only, alone: g.Alone, home: g.Home, tell: g.Tell, told: map[string]bool{}, fed: map[string]bool{}, done: make(chan bool, 1)}
 	l, err := net.Listen("tcp6", fmt.Sprintf("[::]:%d", wholeDoor))
 	if err != nil {
 		g.Tell("The other computer cannot put it on a disk at its own screen: " + err.Error())

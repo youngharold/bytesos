@@ -80,6 +80,74 @@ func TestStartAsked(t *testing.T) {
 	}
 }
 
+// On a cable without a router the other one gets its address here too
+func TestLend(t *testing.T) {
+	us := net.IPv4(10, 77, 0, 1)
+	ask := question(7, asksForOne, 1)
+	ask = append(ask[:len(ask)-1], 54, 4, 10, 77, 0, 1, 255)
+	q := startAsked(ask)
+	if q == nil || !bytes.Equal(q.whom, us.To4()) {
+		t.Fatal(q)
+	}
+	b := q.lend(us, net.CIDRMask(24, 32), agrees)
+	o := options(b)
+	if !net.IP(b[16:20]).Equal(net.IPv4(10, 77, 0, 2)) || !net.IP(b[20:24]).Equal(us) || !strings.HasPrefix(string(b[108:]), "shimx64.efi\x00") || b[10] != 0x80 || len(b) < 300 {
+		t.Errorf("%x", b)
+	}
+	if o[53][0] != agrees || !bytes.Equal(o[54], us.To4()) || !bytes.Equal(o[1], []byte{255, 255, 255, 0}) || binary.BigEndian.Uint32(o[51]) != 3600 || o[60] != nil || o[43] != nil || o[3] != nil || string(o[97][1:]) != "0123456789abcdef" {
+		t.Error(o)
+	}
+	if !us.Equal(net.IPv4(10, 77, 0, 1)) {
+		t.Error("it has changed our own address")
+	}
+	if q := startAsked(append(question(0, wants, 1)[:len(question(0, wants, 1))-1], 54, 9, 1, 255)); q != nil {
+		t.Error("nonsense")
+	}
+}
+
+// Without a router it answers the one at the end of that cable, and nobody else
+func TestReplyAlone(t *testing.T) {
+	us := net.IPv4(10, 77, 0, 1).To4()
+	var said []string
+	fresh := func() *starter {
+		said = nil
+		return &starter{alone: map[int]net.IPNet{3: {IP: us, Mask: net.CIDRMask(24, 32)}}, told: map[string]bool{}, tell: func(s string) { said = append(said, s) }}
+	}
+	takes := func(card byte, whom ...byte) *asks {
+		b := question(0, asksForOne, card)
+		if len(whom) > 0 {
+			b = append(append(b[:len(b)-1], 54, 4), append(whom, 255)...)
+		}
+		return startAsked(b)
+	}
+	s, there, wifi := fresh(), way{card: 3, us: us}, way{card: 4, us: net.IPv4(192, 0, 2, 9).To4()}
+	if s.reply(startAsked(question(0, wants, 9)), wifi, false) != nil || s.reply(startAsked(question(0, wants, 9)), there, true) != nil || s.only != nil {
+		t.Error("somebody on another card gets something")
+	}
+	far := startAsked(question(0, wants, 9))
+	far.from = []byte{10, 0, 0, 1}
+	if s.reply(far, there, false) != nil {
+		t.Error("a relay means a network")
+	}
+	if b := s.reply(startAsked(question(0, wants, 1)), there, false); b == nil || options(b)[53][0] != offers || b[19] != 2 {
+		t.Error("no address")
+	}
+	if b := s.reply(takes(1, us...), there, false); b == nil || options(b)[53][0] != agrees {
+		t.Error("it does not agree")
+	}
+	if s.reply(startAsked(question(0, wants, 2)), there, false) != nil || s.reply(takes(1), there, false) != nil || s.hasRouter(3) {
+		t.Error("only one computer, and only when it asks us")
+	}
+	if s.reply(takes(1, 192, 0, 2, 1), there, false) != nil || !strings.Contains(strings.Join(said, " "), "router after all") || s.reply(startAsked(question(0, wants, 1)), there, false) != nil {
+		t.Error("it goes on beside a router: ", said)
+	}
+	s = fresh() // and with a router all is as it was
+	s.alone = nil
+	if b := s.reply(startAsked(question(0, wants, 1)), wifi, false); b == nil || !bytes.Equal(b[16:20], make([]byte, 4)) || s.reply(takes(1, 192, 0, 2, 1), wifi, false) != nil || s.reply(takes(1, 192, 0, 2, 1), wifi, true) == nil {
+		t.Error("the second answer beside a router")
+	}
+}
+
 func TestOnlyOneIsStarted(t *testing.T) {
 	var out bytes.Buffer
 	s := &starter{tell: func(t string) { fmt.Fprintln(&out, t) }, told: map[string]bool{}}

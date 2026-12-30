@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,7 +84,7 @@ func TestWired(t *testing.T) {
 }
 
 func TestGivingPages(t *testing.T) {
-	for _, p := range []string{giving(nil, false, false, false), giving([]string{"52:54:00:12:34:56 asks for a system. It gets BytesOS."}, false, false, false), giving([]string{"1", "2", "3", "It has fetched BytesOS for its disk. You can end this when its own screen says that it is done."}, true, true, false), giving([]string{"1", "2"}, true, false, false), giving([]string{"1"}, true, true, true)} {
+	for _, p := range []string{giving(nil, false, false, false, false), giving([]string{"52:54:00:12:34:56 asks for a system. It gets BytesOS."}, false, false, false, false), giving([]string{"1", "2", "3", "It has fetched BytesOS for its disk. You can end this when its own screen says that it is done."}, true, true, false, false), giving([]string{"1", "2"}, true, false, false, false), giving([]string{"1"}, true, true, true, false), giving([]string{"1", "2", "3", "4"}, true, true, true, true), giving([]string{"1", "2", "3", "4"}, false, false, false, true), isStraight("no router on the network cable has given an address to this computer")} {
 		if n := strings.Count(p, "\n"); n > 24 || strings.Contains(p, "\n\n\n") {
 			t.Errorf("%d lines:\n%s", n, p)
 		}
@@ -124,5 +125,20 @@ func TestOfferedKeys(t *testing.T) {
 	}
 	if n < 13 {
 		t.Error("only", n, "keys were found on the page")
+	}
+}
+
+// Each card gets a network that this computer has nowhere else
+func TestOwnNets(t *testing.T) {
+	p := netip.MustParsePrefix
+	got := ownNets([]string{"eth0", "eth1"}, []netip.Prefix{p("192.168.0.7/24"), p("10.77.1.9/24"), p("fe80::1/64")})
+	if len(got) != 2 || got["eth0"] != p("10.77.0.1/24") || got["eth1"] != p("10.77.2.1/24") {
+		t.Error(got)
+	}
+	if got := ownNets([]string{"eth0"}, []netip.Prefix{p("10.0.0.7/8")}); got["eth0"] != p("172.30.0.1/24") {
+		t.Error(got)
+	}
+	if got := ownNets([]string{"eth0"}, []netip.Prefix{p("10.0.0.7/8"), p("172.16.0.1/12")}); len(got) != 0 {
+		t.Error("it takes a network that is there already: ", got)
 	}
 }

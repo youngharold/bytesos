@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"io"
+	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -45,6 +47,34 @@ func wired(sys string, plugged bool) (names []string) {
 	return
 }
 
+// ownNets finds a small network for each of these cards that this computer has nowhere else
+func ownNets(cards []string, used []netip.Prefix) map[string]netip.Prefix {
+	all := map[string]netip.Prefix{}
+	n := 0
+	for _, c := range cards {
+		for ; n < 512; n++ {
+			ip := [4]byte{10, 77, byte(n), 1}
+			if n >= 256 { // some networks take all that begins with 10
+				ip = [4]byte{172, 30, byte(n), 1}
+			}
+			p := netip.PrefixFrom(netip.AddrFrom4(ip), 24)
+			if !slices.ContainsFunc(used, p.Overlaps) {
+				all[c] = p
+				n++
+				break
+			}
+		}
+	}
+	return all
+}
+
+// isStraight asks a person, because a computer cannot see where a cable ends
+func isStraight(why string) string {
+	return sheet("Where does the cable go?", sentence(why),
+		"1  Straight to the other computer, or with only a small switch\n   in between. This computer then does what a router would do.\n2  Into a router or a network. Then look whether both cables\n   sit well, and try again.",
+		"Type the number and press Enter. Esc goes back.")
+}
+
 // startWord is what stands behind this word in the start line
 func startWord(line, word string) string {
 	for _, w := range strings.Fields(line) {
@@ -66,7 +96,7 @@ type given struct {
 }
 
 // giving is the page meanwhile
-func giving(said []string, done, whole, clever bool) string {
+func giving(said []string, done, whole, clever, alone bool) string {
 	news := strings.Join(said, "\n")
 	if done {
 		keep := "To keep it there, choose Install BytesOS on its own screen. For that, leave this page open. It closes by itself after half an hour."
@@ -76,10 +106,16 @@ func giving(said []string, done, whole, clever bool) string {
 		if !whole {
 			keep = "It cannot be installed from here at its own screen. Its home can do it."
 		}
+		if alone {
+			keep += " A home can reach it only when it is on a router or in a Wi-Fi later."
+		}
 		return sheet("BytesOS starts on the other computer", "All its disks are locked, and nothing on them was changed. It is there only until it is switched off.", keep, news, "Esc ends this.")
 	}
 	l := []string{"Put the other one on a network cable of the same router. Switch it on, open its start menu, often with F12, and choose the network.",
 		"The next computer that asks gets BytesOS, and no other one. Nothing on its disks is changed."}
+	if alone {
+		l[0] = "Switch the other one on, open its start menu, often with F12, and choose the network."
+	}
 	if news != "" {
 		l = append(l, news)
 	}

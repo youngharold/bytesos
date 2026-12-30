@@ -20,8 +20,11 @@ if not os.path.isdir("/shots"): os.mkdir("/shots")
 def made(kind, memory=1024):   # two different start programs: iPXE, and that of UEFI itself
     c = Computer(kind, memory=memory); c.nic = c.plain = {"old": "rtl8139,mac=52:54:00:12:34:61"}.get(kind, "virtio-net-pci,mac=52:54:00:12:34:62,romfile=")
     e = Seen(c, kind); c.extra = [] if kind == "old" else ["-device", "virtio-rng-pci"]; return c, e
+LAN = "br1" if sys.argv[1].startswith("direct-") else "br0"; run("/b/ip", "link", "add", "br1", "type", "bridge"); run("/b/ip", "link", "set", "br1", "up") # and one cable that goes nowhere else
 def plugged(c, first): # onto the cable of the house
-    c.nic = c.plain + (",bootindex=1" if first else ""); c.on(False); run("/b/brctl", "addif", "br0", c.lan); c.lan = "br0"
+    c.nic = c.plain + (",bootindex=1" if first else ""); c.on(False); run("/b/brctl", "addif", LAN, c.lan); c.lan = LAN
+def signal(c, on): # as when the computer at the other end of the cable is off
+    u = socket.socket(socket.AF_UNIX); u.connect(f"{c.d}/monitor"); u.sendall(f"set_link l {'on' if on else 'off'}\n".encode()); time.sleep(0.5); u.close()
 def installed(c, e, r, disk, name="", more=False): # at its own screen, as a person does it
     p = e.until(lambda p: e.colours(p) > 20, "start"); time.sleep(3); e.shot("start"); e.keys("i"); time.sleep(2); e.shot("which")
     e.keys(str(1 + [d["name"] for d in r["disks"]].index(disk["name"])) + "\n"); time.sleep(1); e.keys(name + "\n"); time.sleep(1); e.shot("sure"); e.keys("erase\n"); time.sleep(0.5); e.shot("busy"); t = time.time()
@@ -37,7 +40,7 @@ def ends(c): # all is well at the end
     q = subprocess.run(["grep", "-aoE", "BUG:|Oops|segfault|WARNING:.*|hung task", c.log], capture_output=True, text=True).stdout; want(not q, "the kernel has no complaint", q)
     c.off(); want(sums(f"{c.d}/nvme") == c.other, "its other disk is as it was")
 sata = lambda r: next(d for d in r["disks"] if d["kind"] != "NVMe SSD")
-what = sys.argv[1]; kind = what.removeprefix("next-").removeprefix("alone-").removeprefix("ai-")
+what = sys.argv[1]; kind = what.removeprefix("next-").removeprefix("alone-").removeprefix("direct-").removeprefix("ai-")
 if what == kind:             # home starts it
     c, e = made(kind); before = sums(f"{c.d}/sata"); log = open(f"{w}/start", "w+"); said = lambda: open(f"{w}/start").read()
     home = subprocess.Popen(["/w/build/plug/reach", "-key", f"{c.d}/home", "start", f"{w}/net.img"], stdout=log, stderr=subprocess.STDOUT); time.sleep(1)
@@ -83,10 +86,15 @@ elif what.startswith("ai-"): # home starts one from a stick with an AI, and that
     except Exception as x: ae.shot("giver-failed"); say("FAIL", str(x)[:900]); say("NOT PASSED"); os._exit(1)
     want(r["disks_locked"], "it starts the next one, with an older processor", r); e.until(nice(e), "start"); time.sleep(3); wakes(b, e, "and there the AI wakes as well")
     ae.shot("giver-end"); want(sums(f"{b.d}/sata") == before, "nothing on its disk is changed"); x = a.home("-on", me, "log")[1]; want("fetched the AI model" in x and "that this helper" not in x, "the first one knows that", x[-900:]); ends(b); ends(a)
-elif what.startswith("alone-"): # another computer does, and nobody of them has a home
+elif what.startswith(("alone-", "direct-")): # another computer does, and nobody of them has a home
     a, ae = made({"old": "new", "new": "old"}[kind]); a.on("bare"); r = a.report(); disk = sata(r); installed(a, ae, r, disk, "First one"); a.off(); plugged(a, False); r = a.report(); want(r.get("own_disk") == disk["name"], "one computer has BytesOS, and no home", r)
     b, e = made(kind); before = sums(f"{b.d}/sata")
-    def gives(name): ae.until(lambda p: ae.colours(p) > 20, "giver-start"); time.sleep(3); ae.keys("n"); time.sleep(15); ae.shot(f"giver-{name}")
+    def gives(name):
+        ae.until(lambda p: ae.colours(p) > 20, "giver-start"); time.sleep(3); straight = lambda: open(a.log, "rb").read().count(b"without a router"); n = straight()
+        if what == "direct-old": signal(a, False)
+        ae.keys("n"); time.sleep(15); ae.shot(f"giver-{name}"); t = time.time()
+        while LAN == "br1" and time.time() < t + 60 and straight() == n: time.sleep(3); ae.shot("giver-straight"); ae.keys("1\n")
+        if LAN == "br1": want(straight() > n, f"it asks whether the cable goes straight to the other one, {time.time() - t + 15:.0f} s"); time.sleep(8); ae.shot(f"giver-{name}"); signal(a, True)
     gives("waits"); plugged(b, True)
     try: r = b.report(240)
     except Exception as x: ae.shot("giver-failed"); say("FAIL", str(x)[:900]); say("NOT PASSED"); os._exit(1)

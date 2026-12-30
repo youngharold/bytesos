@@ -32,6 +32,7 @@ type way struct {
 	mu   sync.Mutex
 	open bool
 	have map[string]internet.Lease
+	not  map[string]bool // these cards belong to somebody else now
 	turn chan bool
 }
 
@@ -45,6 +46,26 @@ func (w *way) set(open bool) {
 	case w.turn <- true:
 	default:
 	}
+}
+
+// leave keeps the way out away from these cards, until it is called with none
+func (w *way) leave(cards []string) {
+	w.mu.Lock()
+	w.not = map[string]bool{}
+	for _, c := range cards {
+		w.not[c] = true
+	}
+	w.mu.Unlock()
+	select {
+	case w.turn <- true:
+	default:
+	}
+}
+
+func (w *way) mayUse(card string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.not[card]
 }
 
 func (w *way) wanted() bool {
@@ -97,7 +118,7 @@ func (w *way) run(air *air) {
 		in := map[string]string{}
 		if w.wanted() {
 			for _, c := range cards("/sys") {
-				if c.Name == "" || c.Kind == "plug" || c.Kind == "Wi-Fi" && !air.isUp(c.Name) || c.Kind != "Wi-Fi" && up(c.Name) != nil {
+				if c.Name == "" || !w.mayUse(c.Name) || c.Kind == "plug" || c.Kind == "Wi-Fi" && !air.isUp(c.Name) || c.Kind != "Wi-Fi" && up(c.Name) != nil {
 					continue
 				}
 				if text("/sys/class/net", c.Name, "carrier") == "1" {
