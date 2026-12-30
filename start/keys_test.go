@@ -78,11 +78,11 @@ func TestKeysHeard(t *testing.T) {
 			s.now = time.Now()
 			s.press(t, c, maker)
 			done("keys start " + key + " 30")
-			says("I am pressing its key", "Dell")
+			says("I press its key", "Dell")
 			write("tmp/keys.pid", "7\n")
 			s.now = s.now.Add(9 * time.Second)
 			s.readCable(root)
-			says("I am pressing its key")
+			says("I press its key")
 			heard(key + " 0 0 0") // it is off for a moment
 			heard(key + " 0 0 0")
 		}
@@ -90,7 +90,7 @@ func TestKeysHeard(t *testing.T) {
 		away()
 		heard("F12 1 0 9") // from somebody long ago
 		says("nobody on the cable", "Dell")
-		not("does not hear", "I am pressing")
+		not("does not hear", "I press its key")
 		if _, err := os.Stat(root + "/tmp/keys-heard"); err == nil {
 			t.Error("the old result stays")
 		}
@@ -102,7 +102,7 @@ func TestKeysHeard(t *testing.T) {
 		not("does not hear")
 		heard("Esc 1 0 3")
 		says("does not hear my keyboard", "Press Esc on its own keyboard", "Esc again", "Its maker", "I go on pressing")
-		not("I am pressing its key", "Enter", "ASUS", "A menu shows")
+		not("I press its key", "Enter", "ASUS", "A menu shows")
 		os.Remove(pid)
 		s.now = s.now.Add(time.Minute) // still, when we press no more
 		heard("Esc 1 0 11")
@@ -159,7 +159,7 @@ func TestKeysHeard(t *testing.T) {
 		s.press(t, c, "Its maker")
 		done("keys stop")
 		says("Dell")
-		not("It takes my keys", "does not hear", "I am pressing")
+		not("It takes my keys", "does not hear", "I press its key")
 		start("Dell", "F12")
 		heard("F12 4 2 0")
 		if says("F12 again"); s.keys.took != "F12" {
@@ -184,7 +184,7 @@ func TestKeysHeard(t *testing.T) {
 		// It stands still and starts anew. What our system has taken does not count
 		s.howFar.stage = 0
 		s.readCable(root)
-		not("It takes my keys", "I am pressing")
+		not("It takes my keys", "I press its key")
 
 		// The next computer: nothing of this one is left
 		away()
@@ -278,6 +278,42 @@ func TestKeysHeard(t *testing.T) {
 	}
 }
 
+// Somebody walks to the computer after the tap, or it is still on
+func TestWhenToSwitchOn(t *testing.T) {
+	c, err := newCanvas(1440, 2560, topLeft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range []struct {
+		name string
+		plug Plug
+		run  bool
+		says string
+		not  string
+	}{
+		{"it is off", Plug{Dark: true}, false, "Switch it on now", "It hears me"},
+		{"it is off and gives power", Plug{Power: true, Heard: true, Dark: true}, false, "Switch it on now", "It hears me"},
+		{"it begins", Plug{Power: true, Heard: true, Tries: 1}, false, "It hears me", "Switch it on now"},
+		{"it was on", Plug{Power: true, Heard: true, Tries: 1}, true, "Restart it", "Switch it on now"},
+		{"it was on, and takes keys", Plug{Power: true, Heard: true, Tries: 5, Taken: 4}, true, "If its old system runs there, restart it", "Your first key ends that"},
+		{"its menu", Plug{Power: true, Heard: true, Tries: 5, Taken: 4}, false, "Your first key ends that", "old system"},
+		{"its menu, and the time is over", Plug{Power: true, Heard: true, Tries: 9, Taken: 8, Waits: 5, Quiet: true}, false, "restart it: I press F12 again", "I still press"},
+		{"it took one, and the time is over", Plug{Power: true, Heard: true, Tries: 9, Taken: 1, Waits: 30, Quiet: true}, false, "restart it: I press its key again", "I press its key now"},
+		{"it takes none", Plug{Power: true, Heard: true, Tries: 3, Waits: 4}, false, "I go on pressing it", "restart it"},
+		{"it takes none, and the time is over", Plug{Power: true, Heard: true, Tries: 9, Waits: 40, Quiet: true}, false, "Press F12 on its own keyboard", "I go on pressing it"},
+	} {
+		s := sample(false)
+		s.now, s.root, s.way, s.computer = time.Now(), t.TempDir(), []visit{{page: "home"}, {page: "plug"}}, nil
+		s.plug = one.plug
+		s.plug.Ready, s.plug.Card, s.plug.Key, s.plug.Pressing = true, "plug0", "F12", true
+		s.keys, s.howFar = keying{maker: "Dell", key: "F12", at: s.now.Add(-4 * time.Minute), running: one.run, deaf: one.plug.Waits >= 3 && one.plug.Taken == 0}, howFar{}
+		if page := newWords(s, c); !strings.Contains(page, one.says) || strings.Contains(page, one.not) {
+			t.Errorf("%s: %s", one.name, page)
+		}
+		picture(t, s, c, "switch-"+strings.ReplaceAll(strings.ReplaceAll(one.name, ",", ""), " ", "-"))
+	}
+}
+
 // The cable comes out while the computer loads, and somebody begins once more: they are told at
 // once, and the key is pressed again without another question
 func TestCableOut(t *testing.T) {
@@ -300,8 +336,8 @@ func TestCableOut(t *testing.T) {
 		want  string // what is pressed
 		says  string
 	}{
-		{"it took our keys", keying{maker: "ASUS", key: "Esc", ended: true}, farLoads, "keys start Esc 30", "I am pressing its key"},
-		{"in our menu", keying{maker: "Dell", key: "F12", ended: true}, farMenu, "keys start F12 30", "I am pressing its key"},
+		{"it took our keys", keying{maker: "ASUS", key: "Esc", ended: true}, farLoads, "keys start Esc 30", "I press its key"},
+		{"in our menu", keying{maker: "Dell", key: "F12", ended: true}, farMenu, "keys start F12 30", "I press its key"},
 		{"it takes none", keying{maker: "ASUS", key: "Esc", own: "Esc", ended: true, deaf: true}, farLoads, "", "press Esc on its own keyboard"},
 		{"nobody chose a maker", keying{}, farLoads, "", "Tap its maker"},
 	} {
@@ -331,7 +367,7 @@ func TestCableOut(t *testing.T) {
 		picture(t, s, c, "far-cable")
 		s.press(t, c, "Once more")
 		s.mindKeys()
-		if page := newWords(s, c); strings.Contains(page, "The cable is out") || !strings.Contains(page, one.says) || strings.Contains(page, "I am pressing its key") != (one.want != "") {
+		if page := newWords(s, c); strings.Contains(page, "The cable is out") || !strings.Contains(page, one.says) || strings.Contains(page, "I press its key") != (one.want != "") {
 			t.Error(one.name, "and once more:", page)
 		}
 		pressed := func() string {

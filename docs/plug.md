@@ -63,6 +63,8 @@ While the computer starts, the phone presses keys only after a tap on its own sc
 
 **The company it keeps.** Some BIOS programs get confused by a thing that is a drive, a keyboard and a network card at once. They look only at the first part, or they give up. The phone notices when a computer keeps asking and never gets further, and becomes **only a drive**, the plainest thing there is. There is a button for it too: "I am not in its menu".
 
+**Nobody has to hurry.** After the tap on its maker the phone waits up to five minutes until the computer begins to talk to it, and only then presses the key, for half a minute. An old computer can count its memory first. If the computer was still on, the page asks to restart it, and the phone presses the key again then.
+
 **Does it hear the phone?** A BIOS that looks only at the first part finds the drive and never hears the keyboard. The phone sees whether anybody takes its keys. If nobody does for three seconds, its page says which key to press on the computer's own keyboard, and it stays with that when the old system starts and takes them. Only a person sees whether that is the old system or the menu of a slow BIOS, so there is a button for it: "A menu shows". If the BIOS does take them, the page has Up, Down and Enter, to choose BytesOS in the menu without a keyboard at the computer. In a simulated computer with UEFI that works. The phone lets go of the key as soon as the computer starts from it, and keeps in mind for the next one like it which key its BIOS took.
 
 Once BytesOS runs on the computer, it ejects the drive like a CD. That is the sign for the phone to be everything again, and the network card is there.

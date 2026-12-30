@@ -34,6 +34,7 @@ type Plug struct {
 	Taken int    // so often it has taken it
 	Waits int    // for so many seconds it has taken nothing
 	Dark  bool   // nobody has taken the phone since the key is pressed, or not any more
+	Quiet bool   // we have pressed it long enough, and go on only when the computer starts anew
 
 	Pressing bool // it goes on
 }
@@ -80,8 +81,9 @@ func readPlug(root string) (p Plug) {
 	}
 	p.Heard = p.Card != "" && any("sys/class/udc/*/state", "configured")
 	if b, err := os.ReadFile(filepath.Join(root, "tmp/keys-heard")); err == nil && p.Card != "" && !p.Alone {
-		got, _ := fmt.Sscan(string(b), &p.Key, &p.Tries, &p.Taken, &p.Waits)
-		p.Dark = got == 4 && p.Tries == 0 && p.Waits == 0
+		quiet := 0
+		got, _ := fmt.Sscan(string(b), &p.Key, &p.Tries, &p.Taken, &p.Waits, &quiet)
+		p.Dark, p.Quiet = got >= 4 && p.Tries == 0 && p.Waits == 0, quiet > 0
 	}
 	_, err = os.Stat(filepath.Join(root, "tmp/keys.pid"))
 	p.Pressing = err == nil && p.Card != ""
@@ -504,17 +506,30 @@ func (s *Screen) plugPage(c *canvas) {
 		}
 		y += (len(six)+n-1)/n*174 + 90
 		if deaf {
-			if presses {
+			if presses && !s.plug.Quiet {
 				write(grey, "I go on pressing it for a while, too.")
 			}
 		} else if hears {
 			if hint := s.farHint(); hint != "" {
 				write(paint["slow"], hint)
+			} else if presses && s.keys.running {
+				write(grey, "If its old system runs there, restart it: I press "+s.plug.Key+" then.")
+			} else if presses && s.plug.Quiet {
+				write(grey, "If no menu shows, restart it: I press "+s.plug.Key+" again then.")
 			} else if presses {
 				write(grey, "I still press "+s.plug.Key+". Your first key ends that.")
 			}
 		} else if presses {
-			write(paint["ok"], "3. Switch it on now. I am pressing its key for 30 seconds.")
+			switch there := s.plug.Heard && !s.plug.Dark; {
+			case there && s.keys.running:
+				write(paint["slow"], "3. It is on already. Restart it: I press its key then.")
+			case there && s.plug.Quiet:
+				write(white, "3. If a menu shows, choose BytesOS. If not, restart it: I press its key again then.")
+			case there:
+				write(paint["ok"], "3. It hears me. I press its key now.")
+			default:
+				write(paint["ok"], "3. Switch it on now. I press its key as soon as it hears me.")
+			}
 		} else if s.keys.own != "" { // it was deaf, and now it is switched off
 			write(paint["ok"], "3. Switch it on and press "+s.keys.own+" on its own keyboard at once, a few times. Choose BytesOS in its menu.")
 		} else {
