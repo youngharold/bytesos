@@ -123,6 +123,9 @@ func (s *Screen) readMine() (all []mine, err error) {
 // ours are all of them. They are read from the storage once.
 func (s *Screen) ours() []mine {
 	if f := &s.fleet; !f.read {
+		if _, err := os.Stat(filepath.Dir(s.mineFile())); err != nil {
+			return nil // the storage can be there later than the screen, and until then this is no empty list
+		}
 		all, err := s.readMine()
 		if err != nil {
 			log.Print("computers: ", err)
@@ -287,6 +290,7 @@ func (s *Screen) tied(do string) string {
 }
 
 func (s *Screen) forgetMine(name string) {
+	s.offers = nil // they go by names, and the next one can get this name
 	s.writeMine(slices.DeleteFunc(slices.Clone(s.ours()), func(m mine) bool { return m.Name == name }))
 	delete(s.fleet.seen, name)
 }

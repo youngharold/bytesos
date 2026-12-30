@@ -640,6 +640,38 @@ func TestApart(t *testing.T) {
 	}
 }
 
+// The screen can be there before the storage, and then nothing is known of the computers yet
+func TestLateStorage(t *testing.T) {
+	s, _ := ourPhone(t)
+	s.writeMine([]mine{{Name: aName(1), Label: "Dell"}, {Name: aName(2), Label: "HP"}})
+	os.WriteFile(filepath.Join(s.root, ownButtons), []byte(`[{"name":"Night","do":["stop HP","rest"]}]`), 0o600)
+	s.fleet, s.buttons = fleet{}, buttons{}
+	os.Rename(s.root+"/data", s.root+"/later")
+	s.every()
+	s.readButtons()
+	if _, _, err := s.adds(mine{Name: aName(3), Label: "Acer"}); err == nil {
+		t.Error("it is on a list that is not there")
+	}
+	os.RemoveAll(s.root + "/data")
+	os.Rename(s.root+"/later", s.root+"/data")
+	s.every()
+	s.readButtons()
+	if b := s.keptAs("Night"); b == nil || b.Do[0] != "stop "+aName(2)+" HP" {
+		t.Error("the button", b)
+	}
+	if _, _, err := s.adds(mine{Name: aName(3), Label: "Acer"}); err != nil {
+		t.Error(err)
+	}
+	s.fleet = fleet{}
+	if n := len(s.ours()); n != 3 {
+		t.Error(n, "computers are left")
+	}
+	s.offers = []string{"stop HP", "rest"}
+	if s.forgetMine(aName(2)); s.offers != nil {
+		t.Error("an offer for the one that has gone is still there")
+	}
+}
+
 // A button of the owner means that one computer, whatever happens to the names
 func TestButtonMeansOne(t *testing.T) {
 	s, _ := ourPhone(t)
