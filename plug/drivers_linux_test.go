@@ -15,7 +15,7 @@ import (
 // computer that has all this hardware, but a driver that cannot be loaded, or that misses its second half,
 // shows here. It runs as the first program of a virtual computer: tools/drivers-test.sh
 func TestAllDrivers(t *testing.T) {
-	if os.Getpid() != 1 {
+	if os.Getpid() != 1 || os.Args[0] != "/drivers.test" { // the first one in a container is not alone in a computer
 		t.Skip("only as the first program of a virtual computer")
 	}
 	defer syscall.Reboot(syscall.LINUX_REBOOT_CMD_RESTART)
