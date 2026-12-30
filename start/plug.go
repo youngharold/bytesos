@@ -29,6 +29,12 @@ type Plug struct {
 	Off   bool   // it is no plug any more, but may still be on that computer
 	Power bool   // something is on the cable
 	Why   string // why it did not work
+	Key   string // that opens its start menu, when we press it or have pressed it
+	Taken int    // so often the computer has taken it
+	Waits int    // for so many seconds it has taken nothing
+	Dark  bool   // nobody has taken the phone since the key is pressed, or not any more
+
+	Pressing bool // it goes on
 }
 
 // Computer is what the one on the cable says about itself.
@@ -72,6 +78,13 @@ func readPlug(root string) (p Plug) {
 		return false
 	}
 	p.Heard = p.Card != "" && any("sys/class/udc/*/state", "configured")
+	if b, err := os.ReadFile(filepath.Join(root, "tmp/keys-heard")); err == nil && p.Card != "" && !p.Alone {
+		n := 0
+		got, _ := fmt.Sscan(string(b), &p.Key, &n, &p.Taken, &p.Waits)
+		p.Dark = got == 4 && n == 0 && p.Waits == 0
+	}
+	_, err = os.Stat(filepath.Join(root, "tmp/keys.pid"))
+	p.Pressing = err == nil && p.Card != ""
 	// While the phone uses up its battery on purpose, the cable counts as off
 	p.Power = any("sys/class/power_supply/*/online", "1") || any("sys/class/power_supply/*/charge_behaviour", "auto inhibit-charge [force-discharge]")
 	return
@@ -239,15 +252,10 @@ var command = func(name string, arg ...string) {
 const onCable = "/tmp/computer.json"
 
 // learn keeps what worked with this computer, for the next one like it. The
-// key counts only when it was pressed for this start.
+// key counts only when its BIOS has taken it for this start.
 func (s *Screen) learn(c *Computer) {
-	key := ""
-	for _, m := range makers {
-		if m[0] == s.pressing {
-			key = m[1]
-		}
-	}
-	k, err := newCapsule(c.raw, key, time.Since(s.pressAt))
+	k, err := newCapsule(c.raw, s.keys.took, time.Since(s.keys.at))
+	s.keys.took = ""
 	if err == nil {
 		c.name = k.name()
 		if !s.learned || k.name() != s.last { // else the same one was only silent for a while
@@ -289,7 +297,7 @@ func (s *Screen) setPlug(how string) {
 	if how == "on" || how == "off" || how == "home" {
 		s.door.again()
 	}
-	s.computer, s.pressing, s.learned = nil, "", false
+	s.computer, s.keys, s.learned = nil, keying{}, false
 	if how == "on" {
 		s.changing = time.Time{}
 	}
@@ -332,10 +340,6 @@ func (s *Screen) plugPage(c *canvas) {
 	}
 	button := func(say string, do func(*Screen)) {
 		s.choice(c, rect{margin, c.h - 270, min(wide, 900), 150}, say, true, do)
-	}
-	pressing := s.pressing // for as long as keys does it
-	if s.now.Sub(s.pressAt) > 30*time.Second {
-		pressing = ""
 	}
 	moving := !s.switching.IsZero() && s.now.Sub(s.switching) < 6*time.Second
 	switch {
@@ -464,23 +468,55 @@ func (s *Screen) plugPage(c *canvas) {
 		s.change(c, "Be everything again", "all")
 	default:
 		y = s.head(c, "Start a computer", s.farSays(), grey) + 120
-		write(white, "1. Plug me into the computer while it is off.")
-		write(white, "2. Tap its maker. I press the key that opens its start menu.")
+		hears, deaf, presses := s.takesKeys(), s.keys.deaf && !s.keys.choose, s.presses() // then its menu may be there, and whoever has no keyboard chooses with ours
+		six := make([]option, 0, 6)
+		if hears {
+			write(white, "It takes my keys. When its start menu shows, choose BytesOS with these.")
+			for _, k := range []string{"Up", "Down", "Enter", "Esc"} {
+				six = append(six, option{k, false, func(s *Screen) { s.keys.ended = true; sendKeys("press", k) }})
+			}
+			key := s.plug.Key
+			six = append(six, option{key + " again", false, func(s *Screen) { s.pressAgain(key) }},
+				option{"Its maker", false, (*Screen).otherMaker})
+		} else if deaf {
+			// Some BIOSes look only at the first part of a thing, and that is our drive
+			write(paint["slow"], "It does not hear my keyboard. Press "+s.keys.key+" on its own keyboard, a few times, and choose BytesOS there. If its old system starts, switch it off and on and press "+s.keys.key+" at once.")
+			six = append(six, option{s.keys.key + " again", false, func(s *Screen) { s.pressAgain(s.keys.key) }},
+				option{"Its maker", false, (*Screen).otherMaker})
+			if s.plug.Taken >= 2 { // its old system, or a BIOS that began late. Only a person sees which
+				six = append(six, option{"A menu shows", false, func(s *Screen) { s.keys.deaf, s.keys.own = false, "" }})
+			}
+		} else {
+			write(white, "1. Plug me into the computer while it is off.")
+			write(white, "2. Tap its maker. I press the key that opens its start menu.")
+			for _, m := range makers {
+				six = append(six, option{m[0], presses && s.keys.maker == m[0], func(s *Screen) { s.pressKey(m[0], m[1]) }})
+			}
+		}
 		n := 6
 		if c.w < c.h {
 			n = 3
 		}
 		w := (wide - 24*(n-1)) / n
 		y -= 20
-		for i, m := range makers {
-			s.choice(c, rect{margin + i%n*(w+24), y + i/n*174, w, 150}, m[0], pressing == m[0], func(s *Screen) {
-				s.pressing, s.pressAt = m[0], s.now
-				go command("keys", "start", m[1], "30")
-			})
+		for i, o := range six {
+			s.choice(c, rect{margin + i%n*(w+24), y + i/n*174, w, 150}, o.say, o.on, o.do)
 		}
-		y += (len(makers)+n-1)/n*174 + 90
-		if pressing != "" {
+		y += (len(six)+n-1)/n*174 + 90
+		if deaf {
+			if presses {
+				write(grey, "I go on pressing it for a while, too.")
+			}
+		} else if hears {
+			if hint := s.farHint(); hint != "" {
+				write(paint["slow"], hint)
+			} else if presses {
+				write(grey, "I still press "+s.plug.Key+". Your first key ends that.")
+			}
+		} else if presses {
 			write(paint["ok"], "3. Switch it on now. I am pressing its key for 30 seconds.")
+		} else if s.keys.own != "" { // it was deaf, and now it is switched off
+			write(paint["ok"], "3. Switch it on and press "+s.keys.own+" on its own keyboard at once, a few times. Choose BytesOS in its menu.")
 		} else {
 			write(white, "3. Switch it on. If a menu shows, choose BytesOS.")
 			if hint := s.farHint(); hint != "" {
@@ -494,6 +530,13 @@ func (s *Screen) plugPage(c *canvas) {
 		}
 		s.change(c, "I am not in its menu", "alone")
 	}
+}
+
+// option is one of the buttons in a row.
+type option struct {
+	say string
+	on  bool
+	do  func(*Screen)
 }
 
 // change is the button between everything and only the drive. After a tap it is

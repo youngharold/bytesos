@@ -42,7 +42,7 @@ func TestCapsule(t *testing.T) {
 	}
 	// Nothing of one single machine or person, wherever a strange computer puts it
 	c, err = newCapsule([]byte(`{"maker":"pat@example.org","model":"XPS 13 9360 00:1a:2b:3c:4d:5e","bios":"A07 123456789012","year":"born 1970","start":"SECRET","cpu":"i5-3320M @ 2.60GHz",
-		"disks":[{"kind":"SECRET"},{"kind":"SSD"}],"network":[{"kind":"Wi-Fi","driver":"SECRET x","id":"00:1a:2b:3c:4d:5e"},{"kind":"SECRET"}],"missing":[{"kind":"SECRET","bus":"pci","id":"14e4:4315"},{"kind":"part on USB","bus":"usb","id":"0bda:8176"},{"kind":"Wi-Fi","bus":"SECRET","id":"14e4:4315"},{"kind":"Wi-Fi","bus":"usb","id":"00:1a:2b:3c:4d:5e"}]}`), "F12", 200*time.Second)
+		"disks":[{"kind":"SECRET"},{"kind":"SSD"}],"network":[{"kind":"Wi-Fi","driver":"SECRET x","id":"00:1a:2b:3c:4d:5e"},{"kind":"SECRET"}],"missing":[{"kind":"SECRET","bus":"pci","id":"14e4:4315"},{"kind":"part on USB","bus":"usb","id":"0bda:8176"},{"kind":"Wi-Fi","bus":"SECRET","id":"14e4:4315"},{"kind":"Wi-Fi","bus":"usb","id":"00:1a:2b:3c:4d:5e"}]}`), "F12", 11*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

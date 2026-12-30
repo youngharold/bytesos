@@ -55,6 +55,7 @@ func (s *Screen) readCable(root string) {
 	if s.helper.Card != "" {
 		s.plug.Off = false // this mark is there from the beginning, in case the helper ends badly
 	}
+	s.mindKeys()
 }
 
 // help is what the screen knows about helping. Only the goroutine of the screen

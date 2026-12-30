@@ -63,6 +63,8 @@ While the computer starts, the phone presses keys only after a tap on its own sc
 
 **The company it keeps.** Some BIOS programs get confused by a thing that is a drive, a keyboard and a network card at once. They look only at the first part, or they give up. The phone notices when a computer keeps asking and never gets further, and becomes **only a drive**, the plainest thing there is. There is a button for it too: "I am not in its menu".
 
+**Does it hear the phone?** A BIOS that looks only at the first part finds the drive and never hears the keyboard. The phone sees whether anybody takes its keys. If nobody does for three seconds, its page says which key to press on the computer's own keyboard, and it stays with that when the old system starts and takes them. Only a person sees whether that is the old system or the menu of a slow BIOS, so there is a button for it: "A menu shows". If the BIOS does take them, the page has Up, Down and Enter, to choose BytesOS in the menu without a keyboard at the computer. In a simulated computer with UEFI that works. The phone lets go of the key as soon as the computer starts from it, and keeps in mind for the next one like it which key its BIOS took.
+
 Once BytesOS runs on the computer, it ejects the drive like a CD. That is the sign for the phone to be everything again, and the network card is there.
 
 ### How far it has come
@@ -108,7 +110,7 @@ As soon as the computer talks to the phone over the cable it says itself how it 
 
 The second way is close to the start called "Failsafe" that openSUSE offered for many years. It also turns off what goes wrong most often on boards from 2005 to 2012. The third is close to the "failsafe" of Debian Live. From a stick there is no phone that notices anything: tap `2` or `3` while the computer starts.
 
-`tools/howfar-test.sh signs frozen driver falls late slow careful least` lets virtual computers stand still before the first sign and at a driver, or fall over there, and starts them once more. `tools/virtual.sh` in [Second Shift](https://github.com/youngharold/second-shift) runs the other side: the phone's own kernel and its script, in a virtual machine, with a computer that only pretends. They are made to stand still: no real board with a real fault has been tried yet.
+`tools/howfar-test.sh signs frozen driver falls late slow careful least` lets virtual computers stand still before the first sign and at a driver, or fall over there, and starts them once more. `tools/virtual.sh` in [Second Shift](https://github.com/youngharold/second-shift) runs the other side: the phone's own kernel and its script, in a virtual machine, with a computer that only pretends. With the word `whole@old`, `whole@new` or `whole@secure` it is a whole simulated computer, from its BIOS to BytesOS on its own disk, on the USB device that the phone's kernel really makes. They are made to stand still: no real board with a real fault has been tried yet.
 
 ## What happens
 1. The phone is told "be a plug". It shows itself to the computer as a USB drive with one small system on it, and shows a code.
@@ -513,7 +515,7 @@ A phone with BytesOS can do it alone: when it [puts BytesOS on a computer](#copy
 ## Limits known today
 - Some computers accept only Microsoft's own systems under Secure Boot, or have a password on their start menu. There you have to change the setting once by hand.
 - [The three ways to start](#when-it-stands-still) have only helped computers that we made stand still ourselves. Which real boards they help has to be tried.
-- Whether every BIOS accepts the phone as a keyboard in the first seconds has to be tried. Old ones are known to be picky.
+- Whether every BIOS accepts the phone as a keyboard in the first seconds has to be tried. Old ones are known to be picky. The two that we have in simulated computers already differ: OVMF, a UEFI, hears it, and SeaBIOS, an old BIOS, does not.
 - An installed computer that starts the new way (UEFI) gets a line "BytesOS" at the top of the start list that its BIOS keeps. The lines of others stay behind it. Without this line most would find the disk as well, by a file name that every BIOS should look for. How real ones behave we will see on the first ones.
 - Computers from before about 2012 start the old way (BIOS), later ones the new way (UEFI). The drive needs both.
 - Very old ones cannot start from USB at all, and those with a 32-bit processor need a kernel of their own. Neither is planned for the first version. A 32-bit computer says so on its screen and changes nothing.
@@ -556,7 +558,7 @@ Each one is finished when it has run and its result is written down.
 | 1 | The phone shows a drive and turns into a network card | another computer sees both, the bytes on the drive are right | works: another computer sees drive, keyboard and network card after 5 seconds, all files are right, writing is refused |
 | 2 | A small system for computers: kernel, first program, locked disks, a report | a virtual computer, started in the old way, the new way and with Secure Boot on | works: five virtual computers, the disks are the same before and after. The first report comes after 13 to 30 seconds |
 | 2a | Only a drive, for a picky BIOS, and everything again when BytesOS runs | a pretended picky BIOS, a virtual computer that gets nothing but the drive, and another real computer on the cable | works |
-| 2b | Starting without the BIOS menu: the file for Windows and Linux, the phone as a keyboard | a virtual computer first, then real ones of several makers | the phone presses keys, no BIOS has seen them yet |
+| 2b | Starting without the BIOS menu: the file for Windows and Linux, the phone as a keyboard | a virtual computer first, then real ones of several makers | the phone presses keys. In a [simulated computer](https://github.com/youngharold/second-shift/blob/main/tools/virtual-pc.py) with UEFI, also with Secure Boot, it opens the settings with them, and the buttons of its page, pressed by a test program, choose BytesOS there. Nobody touches the computer. The old BIOS there does not hear it. No real one has seen them yet |
 | 2c | BIOS settings: read all, copy, change one, change it back | the first Dell, HP or Lenovo we get | two settings work with pretended ones, see [above](#an-agent-that-knows-the-bios) |
 | 2d | The same by looking at the screen | the virtual computer first, its BIOS has a menu too | planned |
 | 3 | Code, yes, and the way from home through the phone | strangers, a second phone, another computer and somebody in between are refused; another BytesOS starts in the memory and has the same key | works with virtual computers, also with Secure Boot on |

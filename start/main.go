@@ -618,7 +618,6 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 				if err := o.tell(onCable); err != nil {
 					log.Print(err)
 				}
-				s.pressing = ""
 			}
 			s.computer = o
 			show()

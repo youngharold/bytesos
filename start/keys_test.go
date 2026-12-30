@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Whoever starts a computer sees whether it takes our keys, and what to do then.
+func TestKeysHeard(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, say string) {
+		f := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(f), 0o755)
+		if err := os.WriteFile(f, []byte(say), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	did := make(chan string, 9)
+	defer func(old func(string, ...string)) { command = old }(command)
+	var slow chan bool // the first one waits for it
+	command = func(n string, a ...string) {
+		if a[0] == "wait for the test" {
+			<-slow
+		}
+		if slices.Contains(a, "Down") { // takes longer, and still nothing may overtake it
+			time.Sleep(30 * time.Millisecond)
+		}
+		did <- n + " " + strings.Join(a, " ")
+	}
+	done := func(want ...string) {
+		t.Helper()
+		for _, w := range want {
+			select {
+			case got := <-did:
+				if got != w {
+					t.Errorf("%q instead of %q", got, w)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("nothing happens instead of ", w)
+			}
+		}
+		if len(did) > 0 {
+			t.Error("and then ", <-did)
+		}
+	}
+	write("data/plug/plug.img", "x")
+	write("tmp/plug-on", "plug0\n")
+	there, away := func() { write("sys/class/udc/usb/state", "configured\n") }, func() { write("sys/class/udc/usb/state", "not attached\n") }
+	pid := filepath.Join(root, "tmp/keys.pid")
+	for _, turn := range []int{topLeft, upright} {
+		s := sample(false)
+		s.now, s.root, s.way = time.Now(), root, []visit{{page: "home"}, {page: "plug"}}
+		c, err := newCanvas(1440, 2560, turn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := func(yes bool, words ...string) {
+			t.Helper()
+			page := newWords(s, c)
+			for _, w := range words {
+				if strings.Contains(page, w) != yes {
+					t.Errorf("%q: %v, in %q", w, !yes, page)
+				}
+			}
+		}
+		says, not := func(w ...string) { t.Helper(); all(true, w...) }, func(w ...string) { t.Helper(); all(false, w...) }
+		heard := func(line string) { write("tmp/keys-heard", line+"\n"); s.readCable(root) }
+		start := func(maker, key string) { // it is switched on, and the program that presses has begun
+			t.Helper()
+			s.now = time.Now()
+			s.press(t, c, maker)
+			done("keys start " + key + " 30")
+			says("I am pressing its key", "Dell")
+			write("tmp/keys.pid", "7\n")
+			s.now = s.now.Add(9 * time.Second)
+			s.readCable(root)
+			says("I am pressing its key")
+			heard(key + " 0 0 0") // it is off for a moment
+			heard(key + " 0 0 0")
+		}
+		os.Remove(pid)
+		away()
+		heard("F12 1 0 9") // from somebody long ago
+		says("nobody on the cable", "Dell")
+		not("does not hear", "I am pressing")
+		if _, err := os.Stat(root + "/tmp/keys-heard"); err == nil {
+			t.Error("the old result stays")
+		}
+
+		// It is there and takes nothing, like a BIOS that only looks at our drive
+		there()
+		start("ASUS", "Esc")
+		heard("Esc 1 0 2")
+		not("does not hear")
+		heard("Esc 1 0 3")
+		says("does not hear my keyboard", "Press Esc on its own keyboard", "Esc again", "Its maker", "I go on pressing")
+		not("I am pressing its key", "Enter", "ASUS", "A menu shows")
+		os.Remove(pid)
+		s.now = s.now.Add(time.Minute) // still, when we press no more
+		heard("Esc 1 0 11")
+		says("does not hear my keyboard")
+		// Then its old system starts and takes every key. That is no menu
+		s.howFar = howFar{stage: farLooked, at: s.now}
+		heard("Esc 5 4 0")
+		says("does not hear my keyboard")
+		not("It takes my keys", "Enter")
+		if s.keys.took != "" {
+			t.Error("the BIOS has not taken ", s.keys.took)
+		}
+		// Somebody switches it off, reads what to do, and it is the same on the next page
+		away()
+		s.readCable(root)
+		says("Switch it on and press Esc on its own keyboard at once")
+		not("does not hear")
+		there()
+		// This BIOS is only slow, and somebody sees its menu
+		heard("Esc 1 0 4")
+		says("does not hear")
+		heard("Esc 3 2 0")
+		s.press(t, c, "A menu shows")
+		s.readCable(root)
+		if says("It takes my keys", "Enter"); s.keys.took != "Esc" {
+			t.Error("not kept in mind: ", s.keys.took)
+		}
+		// Once more, and nothing of the last time is left
+		s.howFar = howFar{}
+		s.press(t, c, "Its maker")
+		done("keys stop")
+		start("ASUS", "Esc")
+		not("does not hear", "on its own keyboard")
+
+		// This one takes them, although it began late
+		heard("Esc 3 1 0")
+		not("It takes my keys")
+		heard("Esc 4 2 0")
+		says("It takes my keys", "Up", "Down", "Enter", "Esc again", "Its maker", "I still press Esc")
+		not("does not hear", "Dell")
+		os.Remove(pid) // Esc is pressed a few times only
+		s.readCable(root)
+		says("It takes my keys")
+		not("I still press")
+		// Nobody waits between two taps, and their order counts
+		var order []string
+		for _, k := range []string{"Down", "Down", "Enter", "Up", "Esc"} {
+			s.press(t, c, k)
+			order = append(order, "keys press "+k)
+		}
+		done(order...)
+		write("tmp/keys.pid", "7\n")
+		s.readCable(root)
+		s.press(t, c, "Its maker")
+		done("keys stop")
+		says("Dell")
+		not("It takes my keys", "does not hear", "I am pressing")
+		start("Dell", "F12")
+		heard("F12 4 2 0")
+		if says("F12 again"); s.keys.took != "F12" {
+			t.Error("not kept in mind: ", s.keys.took)
+		}
+		s.press(t, c, "F12 again")
+		done("keys start F12 30")
+		if s.keys.took != "" || s.keys.maker != "Dell" {
+			t.Error(s.keys)
+		}
+		heard("F12 4 2 0")
+
+		// It starts from us: our system would take every key
+		s.howFar.stage = farMenu
+		heard("F12 9 6 0")
+		done("keys stop")
+		os.Remove(pid)
+		s.readCable(root)
+		if done(); s.keys.took != "F12" || s.plug.Taken != 0 {
+			t.Error(s.keys, s.plug)
+		}
+		// It stands still and starts anew. What our system has taken does not count
+		s.howFar.stage = 0
+		s.readCable(root)
+		not("It takes my keys", "I am pressing")
+
+		// The next computer: nothing of this one is left
+		away()
+		if s.readCable(root); s.keys.took != "" || s.keys.deaf {
+			t.Error(s.keys)
+		}
+		// This screen has begun anew and finds a key that is still pressed
+		there()
+		s.keys = keying{}
+		write("tmp/keys.pid", "7\n")
+		heard("F12 2 0 4")
+		says("does not hear my keyboard", "Press F12 on")
+		s.howFar.stage = farLoads
+		s.readCable(root)
+		done("keys stop")
+		os.Remove(pid)
+		s.howFar.stage = 0
+
+		// Its old system still runs and takes keys. Then it starts anew, and its BIOS is deaf
+		s.keys = keying{}
+		s.readCable(root)
+		s.press(t, c, "Dell")
+		done("keys start F12 30")
+		heard("F12 4 4 0")
+		if s.keys.took != "" {
+			t.Error("an old system is no BIOS: ", s.keys.took)
+		}
+		heard("F12 0 0 0")
+		heard("F12 0 0 0")
+		heard("F12 3 2 0")
+		if s.keys.took != "F12" {
+			t.Error("after it was off, it is one")
+		}
+		heard("F12 1 0 3")
+		if s.keys.took != "" || !s.keys.deaf {
+			t.Error(s.keys)
+		}
+
+		// Somebody has tapped more than it takes. The rest does not reach our own menu
+		s.howFar.stage = 0
+		s.keys = keying{}
+		heard("F12 4 2 0")
+		wait := make(chan bool)
+		slow = wait
+		sendKeys("wait for the test")
+		for len(keyWork) > 0 {
+			time.Sleep(time.Millisecond)
+		}
+		for range 3 {
+			s.press(t, c, "Down")
+		}
+		write("tmp/keys.pid", "7\n")
+		s.howFar.stage = farMenu
+		s.readCable(root)
+		close(wait)
+		done("keys wait for the test", "keys stop")
+		os.Remove(pid)
+		s.howFar.stage = 0
+	}
+	write("tmp/plug-alone", "") // no keyboard then
+	write("tmp/keys-heard", "F12 2 2 0\n")
+	if p := readPlug(root); p.Taken != 0 || p.Key != "" {
+		t.Error(p)
+	}
+	write("tmp/keys-heard", "\x00rubbish")
+	os.Remove(root + "/tmp/plug-alone")
+	if p := readPlug(root); p.Taken != 0 || p.Waits != 0 {
+		t.Error(p)
+	}
+}
+
+// This is the page of the device for a whole simulated computer, see tools/virtual-pc.py in Second
+// Shift. Each line names buttons that somebody taps as fast as they can. It says what the page says.
+func TestKeysForReal(t *testing.T) {
+	root := os.Getenv("KEYS")
+	if root == "" {
+		t.Skip("no KEYS")
+	}
+	s := sample(false)
+	s.root, s.way, s.computer = root, []visit{{page: "home"}, {page: "plug"}}, nil
+	c, err := newCanvas(1440, 2560, topLeft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taps := make(chan string)
+	go func() {
+		for l := bufio.NewScanner(os.Stdin); l.Scan(); {
+			taps <- l.Text()
+		}
+	}()
+	f, began, was := follow(root, time.Second), time.Now(), ""
+	for {
+		if h := f.far.Load(); h != nil {
+			s.howFar = *h
+		}
+		s.now = time.Now()
+		s.readCable(root)
+		if now := newWords(s, c); now != was {
+			fmt.Printf("%.1f s: %s\n", time.Since(began).Seconds(), now)
+			was = now
+		}
+		select {
+		case l := <-taps:
+			for _, b := range strings.Fields(l) {
+				if !slices.ContainsFunc(s.places, func(p place) bool { return p.say == b }) {
+					fmt.Println("there is no button", b)
+					break
+				}
+				s.press(t, c, b)
+			}
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}

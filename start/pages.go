@@ -96,8 +96,7 @@ type Screen struct {
 	held      place        // what the finger went down on
 	heldOn    visit        // and on which page
 	told      *Wish        // the one the screen was switched on for
-	pressing  string       // the maker whose key is being pressed
-	pressAt   time.Time    // since when
+	keys      keying       // our keyboard at a computer that starts
 	learned   bool         // a capsule about the computer on the cable is kept
 	last      string       // about which one
 	described atomic.Value // the name of the computer whose description is kept

@@ -94,7 +94,7 @@ func newCapsule(b []byte, key string, after time.Duration) (*Capsule, error) {
 			c.Missing = append(c.Missing, m.Kind+" "+m.Bus+" "+m.ID)
 		}
 	}
-	if key != "" && after > 0 && after < 90*time.Second {
+	if key != "" && after > 0 && after < 10*time.Minute { // an old computer takes its time
 		c.Key, c.After = key, int(after.Seconds())
 	}
 	return c, nil

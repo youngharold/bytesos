@@ -152,7 +152,19 @@ func TestPages(t *testing.T) {
 		},
 		"plug-wait": func() *Screen {
 			s := sample(false)
-			s.plug, s.pressing, s.pressAt = Plug{Ready: true, Card: "plug0", Heard: true}, "Dell", s.now
+			s.plug, s.keys = Plug{Ready: true, Card: "plug0", Heard: true}, keying{maker: "Dell", key: "F12", at: s.now}
+			s.open(visit{page: "plug"})
+			return s
+		},
+		"plug-hears": func() *Screen { // its BIOS takes our keys
+			s := sample(false)
+			s.plug, s.keys = Plug{Ready: true, Card: "plug0", Heard: true, Key: "F12", Taken: 3, Pressing: true}, keying{maker: "Dell", key: "F12"}
+			s.open(visit{page: "plug"})
+			return s
+		},
+		"plug-deaf": func() *Screen {
+			s := sample(false)
+			s.plug, s.keys = Plug{Ready: true, Card: "plug0", Heard: true, Key: "F12", Waits: 4, Pressing: true}, keying{maker: "Dell", key: "F12", deaf: true}
 			s.open(visit{page: "plug"})
 			return s
 		},
@@ -624,7 +636,8 @@ func TestPlugRow(t *testing.T) {
 func TestLearn(t *testing.T) {
 	s := sample(false)
 	s.root = t.TempDir()
-	s.pressing, s.pressAt = "Dell", time.Now().Add(-9*time.Second)
+	s.plug, s.keys = Plug{Card: "plug0", Heard: true, Key: "F12", Taken: 2}, keying{key: "F12", at: time.Now().Add(-9 * time.Second)}
+	s.mindKeys()
 	c, err := readComputer(strings.NewReader(`{"rows":[["Computer","X"]],"maker":"Dell Inc.","model":"E1","bios":"A07","disks":[],"network":[]}`))
 	if err != nil {
 		t.Fatal(err)
