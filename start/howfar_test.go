@@ -289,10 +289,14 @@ func TestHowFar(t *testing.T) {
 	r = newReader(t)
 	r.reads(0, 1, "core", "menu").reads(0, .1, "system")
 	h := r.of.far
+	if h.left(h.began) != 0 {
+		t.Error("nobody can know that yet")
+	}
+	h.loads(h.percent, h.began.Add(63*time.Second)) // it still reads, and no whole percent has come since
 	if got := h.left(h.began.Add(63 * time.Second)); h.percent != 7 || got < 13*time.Minute || got > 14*time.Minute {
 		t.Error(h.percent, got)
 	}
-	if h.left(h.began) != 0 || (howFar{stage: farLoaded, percent: 100}).left(r.now) != 0 {
+	if (howFar{stage: farLoaded, percent: 100}).left(r.now) != 0 {
 		t.Error("nobody can know that")
 	}
 	r.of.look(nil, r.now) // nothing at all, and less than expected
@@ -390,6 +394,49 @@ func TestFollowForReal(t *testing.T) {
 	}
 }
 
+// The minutes that are left go down and not up again, when the cable is as fast all the time. It
+// reads in bites, and we look once in a second.
+func TestTimeLeft(t *testing.T) {
+	for _, all := range []time.Duration{70 * time.Second, 4 * time.Minute, 11 * time.Minute} {
+		at := time.Now()
+		h, was, last := howFar{stage: farLoads, began: at}, 99, 0*time.Second
+		for past := time.Second; past < all; past += time.Second {
+			if past%(3*time.Second) == 0 {
+				h.loads(int(past*100/all), at.Add(past))
+			}
+			d := h.left(at.Add(past))
+			if d == 0 {
+				continue
+			}
+			if off := d - (all - past); off > 40*time.Second || off < -40*time.Second {
+				t.Errorf("%v after %v of %v", d, past, all)
+			}
+			if now := int(d.Round(time.Minute).Minutes()); now > was {
+				t.Errorf("%d minutes after %d, when %v of %v are over", now, was, past, all)
+			} else {
+				was = now
+			}
+			last = d
+		}
+		if was > 1 || last > 10*time.Second {
+			t.Error("at the end it says ", last)
+		}
+	}
+	// It gets slower, for example at a hub: then it follows
+	at := time.Now()
+	h := howFar{stage: farLoads, began: at}
+	now := at
+	for p := 1; p <= 90; p++ {
+		if now = now.Add(time.Second); p > 30 {
+			now = now.Add(4 * time.Second)
+		}
+		h.loads(p, now)
+	}
+	if d := h.left(now); d < 20*time.Second || d > 80*time.Second {
+		t.Error("ten more of five seconds each, and it says ", d)
+	}
+}
+
 func TestFarPages(t *testing.T) {
 	at := time.Now()
 	for name, one := range map[string]struct {
@@ -400,8 +447,8 @@ func TestFarPages(t *testing.T) {
 		"looked":  {howFar{stage: farLooked}, time.Minute, "did not start from it"},
 		"menu":    {howFar{stage: farMenu}, time.Second, "Next it loads BytesOS"},
 		"32bit":   {howFar{stage: farMenu}, time.Minute, "32-bit"},
-		"loads":   {howFar{stage: farLoads, percent: 23, began: at.Add(-time.Minute)}, time.Second, "About 3 minutes to go"},
-		"stopped": {howFar{stage: farLoads, percent: 43, began: at.Add(-3 * time.Minute)}, time.Minute, "It stopped after 43 %."},
+		"loads":   {howFar{stage: farLoads, percent: 23, ends: at.Add(200 * time.Second)}, time.Second, "About 3 minutes to go"},
+		"stopped": {howFar{stage: farLoads, percent: 43, ends: at.Add(4 * time.Minute)}, time.Minute, "It stopped after 43 %."},
 		"starts":  {howFar{stage: farLoaded, percent: 100}, 15 * time.Second, "is starting it"},
 		"long":    {howFar{stage: farLoaded, percent: 100}, time.Minute, "is starting it"},
 		"silent":  {howFar{stage: farLoaded, percent: 100, now: cable.Way{Number: 1}, next: cable.Way{Number: 2}}, 5 * time.Minute, "I start it more carefully then"},

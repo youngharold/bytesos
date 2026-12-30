@@ -35,6 +35,7 @@ type howFar struct {
 	stage   int
 	percent int       // of the kernel and the system
 	began   time.Time // when it began with them
+	ends    time.Time // when it will have them, as far as anybody can tell
 	at      time.Time // the last time that it read anything
 	anew    time.Time // it was switched on once more
 	loaded  time.Time // since then it has all of BytesOS
@@ -59,10 +60,23 @@ func (h howFar) String() string {
 
 // left is how long the rest of it will take. Zero is: nobody knows
 func (h howFar) left(now time.Time) time.Duration {
-	if h.stage != farLoads || h.percent < 5 || now.Sub(h.began) < 5*time.Second {
+	if h.stage != farLoads || h.ends.IsZero() {
 		return 0
 	}
-	return now.Sub(h.began) * time.Duration(100-h.percent) / time.Duration(h.percent)
+	return max(h.ends.Sub(now), time.Second)
+}
+
+// loads is told each new percent. The end moves only a part of the way to each new guess, or the
+// minutes on the screen would go up and down.
+func (h *howFar) loads(percent int, now time.Time) {
+	if took := now.Sub(h.began); (percent > h.percent || h.ends.IsZero()) && percent >= 5 && took >= 5*time.Second {
+		guess := now.Add(took * time.Duration(100-percent) / time.Duration(percent))
+		if h.ends.IsZero() {
+			h.ends = guess
+		}
+		h.ends = h.ends.Add(guess.Sub(h.ends) / 4)
+	}
+	h.percent = percent
 }
 
 // stretch is some pages of the drive, one after the other
@@ -224,9 +238,10 @@ func (t *trail) look(in []byte, now time.Time) {
 		h.stage, h.percent = farLoaded, 100
 	case begun && (menu > 0 && there*100 >= of || there*10 >= of): // the menu is small, and can be gone too
 		if h.stage < farLoads {
-			h.began = now
+			h.began, h.ends, h.percent = now, time.Time{}, 0
 		}
-		h.stage, h.percent = farLoads, there*100/of
+		h.stage = farLoads
+		h.loads(there*100/of, now)
 	case begun && menu > 0:
 		h.stage = max(h.stage, farMenu)
 	case begun:
