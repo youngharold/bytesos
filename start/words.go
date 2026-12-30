@@ -65,9 +65,12 @@ func (s *Screen) typeKey(name string) {
 		s.signs = !s.signs
 		return
 	case "Done":
-		if s.writesFar() {
+		switch {
+		case s.writesFar():
 			s.farTyped()
-		} else {
+		case s.at().group == "tv":
+			s.tvTyped()
+		default:
 			s.lampTyped()
 		}
 		return
@@ -92,6 +95,10 @@ func (s *Screen) askTyped() {
 	}
 	if s.writesFar() {
 		s.farTyped()
+		return
+	}
+	if s.at().page == "words" && s.at().group == "tv" {
+		s.tvTyped()
 		return
 	}
 	if s.writesPlain() {
@@ -127,6 +134,12 @@ func (s *Screen) words(c *canvas) {
 			title, hint = "Its password", s.lamps.say
 		} else if v.check == "code" {
 			title, hint = "Its Matter code", "11 digits. Share the lamp once more in the app it is in now."
+		}
+	case "tv":
+		if title, hint, enter = "Its address", "Like 192.168.1.30", "Done"; v.check == "code" {
+			title, hint = "The code on the TV", "Six signs: 0 to 9, A to F"
+		} else if v.check == "name" {
+			title, hint = "Its name", "For example: Living room TV"
 		}
 	case "far":
 		for _, l := range farLines {

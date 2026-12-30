@@ -301,7 +301,7 @@ func (s *Screen) writesFar() bool { return s.at().page == "words" && s.at().grou
 
 // writesPlain says the same for every line that is no question: an address, a name or a password
 func (s *Screen) writesPlain() bool {
-	return s.writesFar() || s.at().page == "words" && s.at().group == "lamp"
+	return s.writesFar() || s.at().page == "words" && (s.at().group == "lamp" || s.at().group == "tv")
 }
 
 // notMixed keeps a password out of the line for questions

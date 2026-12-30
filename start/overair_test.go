@@ -554,6 +554,7 @@ func TestAirUse(t *testing.T) {
 		"I am working on another":          {func() { s.copy.busy = true }, func() { s.copy.busy = false }},
 		"I am working on another computer": {func() { s.fleet.hands = map[string]bool{"x": true} }, func() { s.fleet.hands = nil }},
 		"I am looking for a lamp":          {func() { s.lamps.busy = "x" }, func() { s.lamps.busy = "" }},
+		"I am speaking to a TV":            {func() { s.tvs.busy = "x" }, func() { s.tvs.busy = "" }},
 		"somebody has asked something":     {func() { s.asking = time.Now() }, func() { s.asking = time.Time{} }},
 	} {
 		p.touched = time.Now().Add(-time.Hour)

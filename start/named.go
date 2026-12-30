@@ -32,11 +32,80 @@ func wordsOf(text string) []string {
 
 // named says whether its owner has asked for this plug by its name, for now or for a moment
 func (s *Screen) named(b *bulb, off, timed bool) bool {
-	var names []string
+	return mentions(s.asked, b, off, timed, s.lamps.bulbs(), s.otherNames()...)
+}
+
+func (s *Screen) otherNames() (names []string) {
 	for _, m := range s.ours() {
 		names = append(names, m.Label)
 	}
-	return mentions(s.asked, b, off, timed, s.lamps.bulbs(), names...)
+	return append(names, s.tvWords()...)
+}
+
+// A TV has the same rule, because of "everything off but the TV". But people hardly say its whole name, so
+// "the TV" will do when there is only one, and with others when its room stands right beside that. And
+// because the word is in so many sentences ("TV time", "dark for the TV"), these are all that may stand
+// before and after it
+var (
+	tvIs     = strings.Fields("tv telly television")
+	beforeTV = strings.Fields("and but cut kill lamps lights off on out")
+	wantsIt  = strings.Fields("put switch turn want") // then on or off comes after it: "everything off, I want the TV" is no off
+	afterTV  = strings.Fields("all also and as every everything good in off on out plus the then too")
+)
+
+// namedTV says whether its owner has asked for this TV to go off or on
+func (s *Screen) namedTV(h *tvHome, off bool) bool {
+	names := s.tvs.names()
+	bare := bareNames(names)
+	all, one, room, calls := s.lamps.bulbs(), "", "", []string{h.Name}
+	for i, o := range s.tvs.all {
+		in := pick(bare[i] == names[i], "", bare[i])
+		if o != h {
+			all = append(all, &bulb{Name: o.Name, Room: in})
+			continue
+		}
+		one, room = bare[i], in
+	}
+	for _, w := range tvIs {
+		if calls = append(calls, one+" "+w, w+" in "+one, w+" in the "+one, w+" in my "+one); len(names) == 1 {
+			calls = append(calls, w)
+		}
+	}
+	said := wordsOf(s.asked)
+	return slices.ContainsFunc(calls, func(name string) bool {
+		return mentions(s.asked, &bulb{Name: name, Room: room}, off, false, all, s.otherNames()...) && besideTV(said, wordsOf(name), wordsOf(one), off)
+	})
+}
+
+// besideTV looks at the words around its name
+func besideTV(said, name, room []string, off bool) (ok bool) {
+	if !slices.ContainsFunc(said, func(w string) bool {
+		return w == "on" && !off || off && slices.Contains([]string{"cut", "kill", "off", "out"}, w)
+	}) {
+		return false
+	}
+	bare := func(w string) bool { return w != "the" && w != "my" }
+	for i := 0; i+len(name) <= len(said); i++ {
+		end := i + len(name)
+		if !slices.Equal(said[i:end-1], name[:len(name)-1]) || strings.TrimSuffix(said[end-1], "s") != strings.TrimSuffix(name[len(name)-1], "s") {
+			continue
+		}
+		before, after := slices.DeleteFunc(slices.Clone(said[:i]), func(w string) bool { return !bare(w) }), said[end:]
+		if n := len(before); n > 0 && !slices.Contains(beforeTV, before[n-1]) &&
+			!(slices.Contains(wantsIt, before[n-1]) && slices.ContainsFunc(after, func(w string) bool { return w == "on" || w == "off" })) {
+			return false
+		}
+		if len(after) > 0 && !slices.Contains(afterTV, after[0]) {
+			return false
+		}
+		if len(after) > 0 && after[0] == "in" { // in which room
+			if n := slices.IndexFunc(after[1:], bare); n < 0 || !slices.Contains(room, after[1+n]) {
+				return false
+			}
+		}
+		ok = true
+	}
+	return
 }
 
 func mentions(asked string, b *bulb, off, timed bool, all []*bulb, others ...string) bool {

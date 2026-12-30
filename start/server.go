@@ -122,6 +122,7 @@ func (s *Screen) recall() {
 	s.readLock()
 	s.readScreens()
 	s.readLights()
+	s.readTVs()
 	s.readTimes()
 	s.readButtons()
 	if s.recalled {

@@ -28,12 +28,13 @@ type act struct {
 
 	// Only for what comes to its end by itself, so that it can be one of several, see atonce.go
 	does  func(*Screen) ends
-	brief string // what stands below it in a list, when that is something else than on a button of its own
-	past  string // what stands there afterwards, when it is not just done
-	lamp  *bulb  // the one that it switches now
-	plug  *bulb  // the same for a plug, also when that is only at a set time
-	seeks bool   // it has to find a computer first
-	quiet bool   // the model does not hear of it: it is so already, or there are too many of them
+	brief string  // what stands below it in a list, when that is something else than on a button of its own
+	past  string  // what stands there afterwards, when it is not just done
+	lamp  *bulb   // the one that it switches now
+	plug  *bulb   // the same for a plug, also when that is only at a set time
+	tv    *tvHome // the one that this switches off or on
+	seeks bool    // it has to find a computer first
+	quiet bool    // the model does not hear of it: it is so already, or there are too many of them
 }
 
 const (
@@ -101,6 +102,7 @@ func (s *Screen) every() (all []act) {
 	}
 	if s.pc == nil {
 		s.canLight(&all, add, each)
+		s.canTV(&all, add, each)
 	}
 	add("screen", "Add another computer", "Its address and its password are needed", "show the screen of a computer that is not known here yet, so that the owner can see it and work there: this adds it to the list first; it must run already; never to start, repair or install one", func(s *Screen) { s.addFar(Far{}) })
 	for _, f := range s.conf.Screens {
@@ -296,7 +298,9 @@ func match(all []act, do string) (act, bool) {
 		i = slices.IndexFunc(all, func(a act) bool { return strings.EqualFold(a.do, do) })
 	}
 	if i < 0 {
-		i = slices.IndexFunc(all, func(a act) bool { return a.or != "" && strings.EqualFold(a.or, do) })
+		i = slices.IndexFunc(all, func(a act) bool {
+			return a.or != "" && slices.ContainsFunc(strings.Split(a.or, "\n"), func(or string) bool { return strings.EqualFold(or, do) })
+		})
 	}
 	if i >= 0 {
 		return all[i], true

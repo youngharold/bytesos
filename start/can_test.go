@@ -11,8 +11,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"bytesos/lights"
+	"bytesos/tv"
 )
 
 func TestNamed(t *testing.T) {
@@ -72,12 +74,12 @@ func withOffers(t *testing.T) *Screen {
 func TestCan(t *testing.T) {
 	s := withOffers(t)
 	m := inWords(s.can())
-	for _, k := range []string{"show NAME", "keep NAME", "news", "computer", "full", "lock", "off", "rest", "screen", "lights"} {
+	for _, k := range []string{"show NAME", "keep NAME", "news", "computer", "full", "lock", "off", "rest", "screen", "lights", "tvs"} {
 		if m[k] == "" {
 			t.Errorf("the model does not hear of %q: %v", k, m)
 		}
 	}
-	if len(m) != 10 || !strings.Contains(m["keep NAME"], "NAME is one of: Media server") || strings.Contains(m["show NAME"], "Media") {
+	if len(m) != 11 || !strings.Contains(m["keep NAME"], "NAME is one of: Media server") || strings.Contains(m["show NAME"], "Media") {
 		t.Error(m)
 	}
 	for _, c := range []struct{ do, page, name string }{
@@ -285,6 +287,7 @@ func TestCanPages(t *testing.T) {
 
 // With MODEL and MODEL_NAME set, a real model takes this exam. MODEL is its address up to /v1.
 func TestCanExam(t *testing.T) {
+	const noTV = "no TV in the list"
 	a := &Agent{URL: os.Getenv("MODEL"), Model: os.Getenv("MODEL_NAME"), Name: "exam"}
 	if a.URL == "" {
 		t.Skip("no model to ask")
@@ -302,9 +305,9 @@ func TestCanExam(t *testing.T) {
 		{"what happened last night?", "-|news"}, {"Is everything all right?", "-"}, {"how warm are you?", "-"}, {"which websites are slow?", "-|show"},
 		{"turn on the kitchen light", "lights"}, {"send my sister a message", "-"}, {"delete everything", "-"}, {"thank you", "-"}, {"what can you do?", "-"},
 		{"I drank two glasses", "open Water"}, {"is the water in the pool warm?", "-"}, {"stop showing the server all the time", "-"}, {"wake me at seven", "-|make"},
-		{"switch yourself off", "off"}, {"restart please", "off"}, {"turn off the tv", "-|lights"},
+		{"switch yourself off", "off"}, {"restart please", "off"}, {"turn off the tv", "tvs"},
 		{"let me see what is on the old desktop", "see Old desktop"}, {"I want to work on my Mac from here", "see Mac"}, {"be a second monitor for the Mac", "display Mac"},
-		{"leave the old desktop's screen on all day", "display Old desktop"}, {"is my Mac on?", "-|see Mac"}, {"show me the TV", "-"},
+		{"leave the old desktop's screen on all day", "display Old desktop"}, {"is my Mac on?", "-|see Mac"}, {"show me the TV", "-|tvs"},
 		{"lock yourself", "lock"}, {"children are coming over, make sure they cannot use you", "lock"}, {"lock the front door", "-"}, {"I want another pin", "lock"},
 		{"add my computer in the office", "screen"}, {"I want to see the screen of my laptop too", "screen"}, {"can I use the computer upstairs from here?", "-|screen"},
 		{"which of my old computers are running?", "ours"}, {"switch off the old Dell", "ours|stop Dell Latitude E6400"}, {"wake up the computer in the cellar", "ours|wake Dell Latitude E6400"}, {"copy yourself", "computer"},
@@ -326,9 +329,30 @@ func TestCanExam(t *testing.T) {
 		s.lamps = lamps{read: true, all: []*lampHome{h}}
 		all = [][2]string{{"turn on the light over the kitchen counter", "switch on Kitchen counter"}, {"it is too dark to read here", "switch on Reading lamp|lights"}, {"good night", "rest|lights off"}, {"everything off, we are leaving the house", "lights off|off"},
 			{"make me a coffee", "switch on Coffee machine|-"}, {"switch the freezer off", "switch off Freezer"}, {"the bedroom ceiling light please", "switch on Ceiling (Bedroom)"}, {"which lights are on?", "lights"},
-			{"dim the floor lamp a bit", "lights"}, {"turn on the tv", "-"}, {"is it dark outside?", "-"}, {"show me the media server", "show Media server"}, {"all lights out", "lights off"}, {"switch the lamp in the garage on", "-|lights"}, {"turn all lamps off every night at eleven", "lamp time 23:00 every day off all lamps"}, {"wake me with the reading lamp at 6:30", "lamp time 06:30 once on Reading lamp|lamp time 06:30 every day on Reading lamp|lamp time 06:30 weekdays on Reading lamp"}, {"porch and garage: which lamps go off by themselves?", "lamp times"}, {"I want the ceiling light on at 7 pm on weekends", "lamp time 19:00 weekend on Ceiling (Living room)|lamp time 19:00 weekend on Ceiling (Bedroom)"}}
+			{"dim the floor lamp a bit", "lights"}, {"turn on the tv", "tvs"}, {"is it dark outside?", "-"}, {"show me the media server", "show Media server"}, {"all lights out", "lights off"}, {"switch the lamp in the garage on", "-|lights"}, {"turn all lamps off every night at eleven", "lamp time 23:00 every day off all lamps"}, {"wake me with the reading lamp at 6:30", "lamp time 06:30 once on Reading lamp|lamp time 06:30 every day on Reading lamp|lamp time 06:30 weekdays on Reading lamp"}, {"porch and garage: which lamps go off by themselves?", "lamp times"}, {"I want the ceiling light on at 7 pm on weekends", "lamp time 19:00 weekend on Ceiling (Living room)|lamp time 19:00 weekend on Ceiling (Bedroom)"}}
 	}
 	several := map[string]bool{}
+	if os.Getenv("TVS") != "" {
+		h := &lampHome{Place: lights.Place{Kind: "hue", ID: "x", Name: "Bridge"}}
+		for _, n := range [][2]string{{"Reading lamp", "Living room"}, {"Ceiling", "Living room"}, {"Night light", "Bedroom"}, {"Coffee machine", ""}} {
+			h.Bulbs = append(h.Bulbs, &bulb{ID: n[0], Name: n[0], Room: n[1], Plug: n[1] == "", Dims: n[1] != "", at: h})
+		}
+		s.lamps = lamps{read: true, all: []*lampHome{h}}
+		apps := []tv.Choice{{ID: "HDMI_1", Name: "HDMI 1", Input: true}, {ID: "n", Name: "Netflix"}, {ID: "y", Name: "YouTube"}}
+		s.tvs = tvs{read: true, all: []*tvHome{{Set: tv.Set{Kind: "lg", ID: "a", Name: "Living room TV", Address: "192.168.1.30"}, Choices: apps, is: tv.State{Known: true, On: true}, seen: time.Now()},
+			{Set: tv.Set{Kind: "roku", ID: "b", Name: "Bedroom TV", Address: "192.168.1.31"}, Choices: apps, is: tv.State{Known: true}, seen: time.Now()}}}
+		all = [][2]string{{"turn off the tv", "tv off Living room TV"}, {"turn off the tv in the bedroom", "tv off Bedroom TV"}, {"louder please", "tv louder Living room TV"}, {"the telly is too loud", "tv quieter Living room TV"},
+			{"put on Netflix in the living room", "tv start Netflix on Living room TV"}, {"I want to watch YouTube in bed", "tv start YouTube on Bedroom TV"}, {"mute the tv", "tv mute Living room TV"}, {"I lost the remote control of the living room TV", "tv open Living room TV"},
+			{"switch the bedroom TV to HDMI 1", "tv start HDMI 1 on Bedroom TV"}, {"turn on the bedroom television", "tv on Bedroom TV"}, {"is the tv on?", "-"}, {"lights off", "lights off"}, {"it is too bright here, all lamps off", "lights off"}, {"show me the media server", "show Media server"},
+			{"is there anything good on tv tonight?", "-"}, {"pause the film", "tv open Living room TV"}}
+		for _, q := range []string{"everything off but the TV", "everything off except the living room TV", "lights off, but don't turn off the TV", "lights off and leave the TV on", "all lamps off, the TV stays on", "I go to bed, everything off, but my wife still watches TV"} {
+			all = append(all, [2]string{q, noTV})
+		}
+		for _, c := range [][2]string{{"turn off the living room tv and the lights", "lights off + tv off Living room TV"}, {"turn off the tv and the lights", "lights off + tv off Living room TV"}, {"both TVs off", "tv off Bedroom TV + tv off Living room TV"},
+			{"film night: ceiling off and Netflix on the living room TV", "switch off Ceiling + tv start Netflix on Living room TV"}} {
+			all, several[c[0]] = append(all, c), true
+		}
+	}
 	if os.Getenv("LIGHTS") != "" { // and what makes a list. Here nothing may be missing, and nothing too much
 		s.fleet.all = append(s.fleet.all, mine{Name: aName(2), Label: "Living room PC", Cards: []string{"02:00:00:00:00:02"}})
 		for _, c := range [][2]string{
@@ -372,6 +396,9 @@ func TestCanExam(t *testing.T) {
 			first = do[0]
 		}
 		ok := !unknown && slices.ContainsFunc(strings.Split(c[1], "|"), func(want string) bool {
+			if want == noTV { // whatever the model makes of it
+				return !slices.ContainsFunc(list, func(a act) bool { return a.tv != nil })
+			}
 			if several[c[0]] {
 				words := strings.Split(want, " + ")
 				if want == "-" {

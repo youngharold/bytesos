@@ -607,6 +607,9 @@ func (s *Screen) lightList(c *canvas, v *visit) {
 			c.text("body", margin+20, y, grey, t)
 		}
 		s.choice(c, rect{margin, y + 70, 760, 180}, "Look for them", false, func(s *Screen) { s.openLamps() })
+		if s.tvs.hidden {
+			s.choice(c, rect{margin, y + 290, 760, 180}, "The TVs", false, func(s *Screen) { s.open(s.theTVs()) })
+		}
 		return
 	}
 	if l.lost {
@@ -647,6 +650,13 @@ func (s *Screen) lightList(c *canvas, v *visit) {
 		s.places[len(s.places)-1].say = "Add or take away"
 		c.text("body", r.x+20, r.y+95, accent, "Add or take away")
 	})
+	if s.tvs.hidden {
+		all = append(all, func(r rect) {
+			s.touchable(c, r, func(s *Screen) { s.open(s.theTVs()) })
+			s.places[len(s.places)-1].say = "The TVs"
+			c.text("body", r.x+20, r.y+95, accent, "The TVs")
+		})
+	}
 	const high = 150
 	most := (c.h - margin/2 - y) / high
 	if len(all) > most {

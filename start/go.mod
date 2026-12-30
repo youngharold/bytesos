@@ -11,6 +11,7 @@ require (
 	bytesos/outside v0.0.0
 	bytesos/phone v0.0.0
 	bytesos/programs v0.0.0
+	bytesos/tv v0.0.0
 	bytesos/view v0.0.0
 )
 
@@ -25,6 +26,7 @@ replace (
 	bytesos/outside => ../outside
 	bytesos/phone => ../helper/phone
 	bytesos/programs => ../programs
+	bytesos/tv => ../tv
 	bytesos/view => ../view
 	go.starlark.net => ../programs/starlark-go
 )

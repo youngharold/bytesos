@@ -70,6 +70,7 @@ type Screen struct {
 	around   []view.Near // those that say that they are here
 	nears    chan []view.Near
 	lamps    lamps
+	tvs      tvs
 	seeking  bool
 	sought   time.Time
 	typing   bool // one line of it
@@ -252,6 +253,18 @@ func (s *Screen) draw(c *canvas) {
 		s.lampHomes(c, v)
 	case "pair":
 		s.pairPage(c)
+	case "tvs":
+		s.tvList(c, v)
+	case "tv":
+		s.tvPage(c, v)
+	case "tvapps":
+		s.tvApps(c, v)
+	case "tvadd":
+		s.tvAdd(c, v)
+	case "tvyes":
+		s.tvYes(c)
+	case "tvset":
+		s.tvSet(c, v)
 	case "times":
 		s.timeList(c)
 	case "time":
@@ -444,6 +457,10 @@ func (s *Screen) rows(c *canvas, x, y, w, h int) {
 	}
 	if len(s.buttons.all) > 0 && len(all) < 12 { // "Ask" must not go because of it
 		all = slices.Insert(all, len(all)-1, row{s.theButtons(), func(r rect) { s.buttonsRow(c, r) }})
+	}
+	if s.tvs.hidden = s.pc == nil && len(all) >= 12; s.pc == nil && !s.tvs.hidden { // else the page "Lights" leads to them
+		at := slices.IndexFunc(all, func(r row) bool { return r.do.page == "lights" }) + 1
+		all = slices.Insert(all, at, row{s.theTVs(), func(r rect) { s.tvsRow(c, r) }})
 	}
 	all = all[:min(len(all), 12)] // more pages come when somebody needs them
 	lines := min(len(all), 6)     // the last ones stand beside each other when there are more

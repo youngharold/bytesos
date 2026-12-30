@@ -68,6 +68,7 @@ The order is in the [roadmap](docs/roadmap.md).
 - [Small programs that an AI writes for you](docs/programs.md)
 - [The screen of another computer](docs/display.md), or one more display for it
 - [Lights and plugs](docs/lights.md) over your own network, without a company in between
+- [TVs](docs/tv.md) of the house: off, on, louder and apps, so far only tested with pretended ones
 - [A lock](docs/lock.md) for a device that lies in the kitchen
 - [Roadmap](docs/roadmap.md)
 - [Small models on the device itself](docs/small-models.md): what an old phone can do, measured

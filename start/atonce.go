@@ -101,7 +101,7 @@ func (s *Screen) together() (list, over []act, alone []deed) {
 	var each []deed
 	for _, do := range s.offers {
 		if a, ok := match(all, do); ok {
-			if each = append(each, a.deed); a.does != nil && (a.plug == nil || s.named(a.plug, strings.Contains(a.do, " off "), strings.HasPrefix(a.do, "lamp time "))) {
+			if each = append(each, a.deed); a.does != nil && (a.plug == nil || s.named(a.plug, strings.Contains(a.do, " off "), strings.HasPrefix(a.do, "lamp time "))) && (a.tv == nil || s.namedTV(a.tv, strings.HasPrefix(a.do, "tv off "))) {
 				list = append(list, a)
 			} else {
 				alone = append(alone, a.deed)

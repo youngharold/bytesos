@@ -271,6 +271,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		s.tendOnce()
 		s.tendOurs()
 		s.tendLights()
+		s.tendTVs()
 		s.now = time.Now()
 		from := time.Now()
 		s.draw(c)
@@ -314,7 +315,12 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		if !s.resting {
 			usual = often
 		}
-		if s.looksAt("lights") {
+		if s.tvs.join != nil { // somebody looks for the remote control of the TV
+			rest = max(rest, 2*sayYes)
+		}
+		if s.looksAt("tvyes") {
+			usual = 2 * time.Second
+		} else if s.looksAt("lights") || s.looksAt("tvs") || s.looksAt("tv") {
 			usual = askLamps
 		} else if s.lamps.tries() {
 			usual = min(usual, triesEach)

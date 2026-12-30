@@ -374,6 +374,8 @@ func (s *Screen) needed(now, touched time.Time) string {
 		return "I am switching something"
 	case s.lamps.busy != "":
 		return "I am looking for a lamp"
+	case s.tvs.works():
+		return "I am speaking to a TV"
 	case !s.asking.IsZero():
 		return "somebody has asked something"
 	case s.resting:
