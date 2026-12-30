@@ -103,9 +103,16 @@ type given struct {
 // giving is the page meanwhile
 func giving(said []string, done, whole, clever, alone bool) string {
 	runs := slices.Contains(said, cable.ItRuns)
-	news := strings.Join(slices.DeleteFunc(slices.Clone(said), func(s string) bool { return s == cable.ItRuns }), "\n")
+	said = slices.DeleteFunc(slices.Clone(said), func(s string) bool { return s == cable.ItRuns })
+	if done {
+		said = said[max(0, len(said)-2):] // an old screen has 25 lines
+	}
+	news := strings.Join(said, "\n")
 	if done {
 		title, still := "BytesOS starts on the other computer", "If it stands still, switch it off and on, and choose the network again. Then it starts in another way."
+		if strings.Contains(news, cable.NothingMore) {
+			title, still = "BytesOS did not start on the other computer", ""
+		}
 		if runs {
 			title, still = "BytesOS runs on the other computer", ""
 		}

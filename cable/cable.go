@@ -297,7 +297,7 @@ func (s *starter) again(card net.HardwareAddr) (yes bool) {
 		return false
 	}
 	if s.given = s.way.Number >= Ways; s.given {
-		s.tell(fmt.Sprintf("%s has come back again without a word from BytesOS. It gets nothing more. BytesOS cannot start on it yet, or does not know its network card. Its screen says which.", card))
+		s.tell(fmt.Sprintf("%s has come back again without a word from BytesOS. "+NothingMore+" BytesOS cannot start on it yet, or does not know its network card. Its screen says which.", card))
 		return false
 	}
 	s.way.Number++
@@ -322,8 +322,8 @@ func (s *starter) itRuns() {
 	}
 }
 
-// ItRuns is said to a person then
-const ItRuns = "BytesOS runs there."
+// These two are said to a person
+const ItRuns, NothingMore = "BytesOS runs there.", "It gets nothing more."
 
 // Mark is the word in the start line that is another one each time. Without it a computer that was started
 // before could still say that it runs, and we would take it for the next one
