@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,7 @@ type living struct {
 	power   chan bool
 	house   atomic.Int32 // how often the watcher was asked
 	now     atomic.Pointer[look]
+	w, h    int
 }
 
 // look is how things were when the last picture was sent
@@ -30,9 +32,11 @@ type look struct {
 	middle                                       uint32 // its colour
 }
 
-func live(t *testing.T, d *desk, how func(*Screen)) *living {
+func live(t *testing.T, d *desk, how func(*Screen)) *living { return liveOn(t, d, 360, 640, how) }
+
+func liveOn(t *testing.T, d *desk, wide, high int, how func(*Screen)) *living {
 	t.Helper()
-	l := &living{touches: make(chan finger), turns: make(chan string), power: make(chan bool)}
+	l := &living{touches: make(chan finger), turns: make(chan string), power: make(chan bool), w: wide, h: high}
 	l.now.Store(&look{})
 	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		l.house.Add(1)
@@ -44,8 +48,8 @@ func live(t *testing.T, d *desk, how func(*Screen)) *living {
 	if how != nil {
 		how(s)
 	}
-	c, _ := newCanvas(360, 640, topLeft)
-	p := &panel{w: 360, h: 640, old: make([]uint32, 360*640), seen: func(c *canvas, _ [][2]int) {
+	c, _ := newCanvas(wide, high, topLeft)
+	p := &panel{w: wide, h: high, old: make([]uint32, wide*high), seen: func(c *canvas, _ [][2]int) {
 		n := &look{resting: s.resting, dark: s.dark, locked: s.locked, shut: s.shut(), middle: c.pix[c.base+320*c.sx+180*c.sy]}
 		if g := s.window; g != nil {
 			n.open, n.seen, n.whole, n.bar, n.stays = true, g.seen(), g.whole, g.drawn, g.stays
@@ -70,9 +74,9 @@ func live(t *testing.T, d *desk, how func(*Screen)) *living {
 
 // touch is a finger on this place of the picture, as somebody sees it
 func (l *living) touch(kind string, x, y int, two bool) {
-	c, _ := newCanvas(360, 640, topLeft)
+	c, _ := newCanvas(l.w, l.h, topLeft)
 	at := c.base + x*c.sx + y*c.sy
-	l.touches <- finger{kind: kind, x: at % 360, y: at / 360, two: two}
+	l.touches <- finger{kind: kind, x: at % l.w, y: at / l.w, two: two}
 }
 
 // is waits until this is so
@@ -336,4 +340,42 @@ func TestLiveLockIsCalm(t *testing.T) {
 	if n := l.house.Load() - before; n > 2 {
 		t.Errorf("%d questions to the house in one second", n)
 	}
+}
+
+// A finger on "Do all 3", and the main loop does the rest while nobody touches anything
+func TestLiveAtOnce(t *testing.T) {
+	h := pretendHouse(t)
+	from, _ := allAdded(t, h)
+	h.set(func() { h.relays[0] = true })
+	var at rect
+	l := liveOn(t, newDesk(t, 640, 360), 1440, 2560, func(s *Screen) {
+		b, _ := os.ReadFile(filepath.Join(from.root, ownLights))
+		os.WriteFile(filepath.Join(s.root, ownLights), b, 0o600)
+		s.recall()
+		s.conf.Agent, s.way = from.conf.Agent, []visit{{page: "home"}, {page: "ask"}}
+		s.asked, s.offers = "the coffee machine on, lights off, and dark", []string{"rest", "switch on Coffee machine", "lights off"}
+		c, _ := newCanvas(1440, 2560, topLeft)
+		s.now = time.Now()
+		s.draw(c)
+		for _, p := range s.places {
+			if p.say == "Do all 3" {
+				at = p.rect
+			}
+		}
+	})
+	if at.w == 0 {
+		t.Fatal("no button")
+	}
+	time.Sleep(800 * time.Millisecond)            // the first touches count only after a moment
+	if l.now.Load().resting || len(h.all()) > 1 { // the bridge was asked for its key
+		t.Fatal("it does not wait for a press", h.all())
+	}
+	l.touch("down", at.x+at.w/2, at.y+at.h/2, false)
+	l.touch("up", at.x+at.w/2, at.y+at.h/2, false)
+	l.is(t, "the screen rests at the end", 3*time.Second, func(n *look) bool { return n.resting && n.dark })
+	h.set(func() {
+		if !h.relays[0] || !h.relays[1] || h.shelf["on"] != false || h.hue[hueID+"0"]["on"] != false {
+			t.Error(h.relays, h.shelf, h.hue)
+		}
+	})
 }

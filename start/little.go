@@ -652,6 +652,8 @@ func (s *Screen) typedWords(q string) (ok bool) {
 	case v.group == "field":
 		s.back()
 		s.step(keep.Deed{Do: "tap", ID: v.check, Said: q})
+	case v.group == "button":
+		s.buttonTyped(q)
 	}
 	s.typed = ""
 	return true

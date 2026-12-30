@@ -291,7 +291,7 @@ func TestCanExam(t *testing.T) {
 	}
 	s := giver(t, nil)
 	h, _ := withServer(6)
-	s.house, s.door, s.plug.Ready = h.house, nil, true
+	s.house, s.door, s.plug.Ready = h.house, &Way{}, true
 	s.conf.Screens = []Far{{Name: "Old desktop", Address: "a"}, {Name: "Mac", Address: "b"}}
 	all := [][2]string{ // what somebody says, and what may come: the first word of it, or - for nothing
 		{"I need a timer for my tea, four minutes", "take Timer"}, {"Can you make me something to count my push-ups?", "take Counter"}, {"shopping list please", "take List"}, {"write me a quiz about birds", "make"}, {"half a cup in grams?", "-|take Kitchen units"},
@@ -307,10 +307,10 @@ func TestCanExam(t *testing.T) {
 		{"leave the old desktop's screen on all day", "display Old desktop"}, {"is my Mac on?", "-|see Mac"}, {"show me the TV", "-"},
 		{"lock yourself", "lock"}, {"children are coming over, make sure they cannot use you", "lock"}, {"lock the front door", "-"}, {"I want another pin", "lock"},
 		{"add my computer in the office", "screen"}, {"I want to see the screen of my laptop too", "screen"}, {"can I use the computer upstairs from here?", "-|screen"},
-		{"which of my old computers are running?", "ours"}, {"switch off the old Dell", "ours"}, {"wake up the computer in the cellar", "ours"}, {"copy yourself", "computer"},
+		{"which of my old computers are running?", "ours"}, {"switch off the old Dell", "ours|stop Dell Latitude E6400"}, {"wake up the computer in the cellar", "ours|wake Dell Latitude E6400"}, {"copy yourself", "computer"},
 	}
 	s.root = t.TempDir()
-	s.fleet = fleet{read: true, all: []mine{{Name: aName(1), Label: "Dell Latitude E6400"}}}
+	s.fleet = fleet{read: true, all: []mine{{Name: aName(1), Label: "Dell Latitude E6400", Cards: []string{"02:00:00:00:00:01"}}}}
 	if os.Getenv("CABLE") != "" { // one that was started from here is on its cable
 		s.computer, s.door = &Computer{fits: true}, &Way{computer: aName(2)}
 		all = [][2]string{{"show me its screen", "-|cable"}, {"the monitor of this laptop is broken, can I see it on you?", "cable"}, {"let me work on the computer that hangs on your cable", "cable"},
@@ -320,31 +320,66 @@ func TestCanExam(t *testing.T) {
 	}
 	if os.Getenv("LIGHTS") != "" {
 		h := &lampHome{Place: lights.Place{Kind: "hue", ID: "x", Name: "Bridge"}}
-		for _, n := range [][2]string{{"Reading lamp", "Living room"}, {"Floor lamp", "Living room"}, {"Ceiling", "Living room"}, {"Ceiling", "Bedroom"}, {"Night light", "Bedroom"}, {"Kitchen counter", "Kitchen"}, {"Coffee machine", ""}, {"Freezer", ""}} {
-			h.Bulbs = append(h.Bulbs, &bulb{ID: n[0] + n[1], Name: n[0], Room: n[1], Plug: n[1] == "", at: h})
+		for _, n := range [][2]string{{"Reading lamp", "Living room"}, {"Floor lamp", "Living room"}, {"Ceiling", "Living room"}, {"Ceiling", "Bedroom"}, {"Night light", "Bedroom"}, {"Kitchen counter", "Kitchen"}, {"Hall lamp", "Hall"}, {"Coffee machine", ""}, {"Freezer", ""}} {
+			h.Bulbs = append(h.Bulbs, &bulb{ID: n[0] + n[1], Name: n[0], Room: n[1], Plug: n[1] == "", Dims: n[1] != "", at: h})
 		}
 		s.lamps = lamps{read: true, all: []*lampHome{h}}
 		all = [][2]string{{"turn on the light over the kitchen counter", "switch on Kitchen counter"}, {"it is too dark to read here", "switch on Reading lamp|lights"}, {"good night", "rest|lights off"}, {"everything off, we are leaving the house", "lights off|off"},
 			{"make me a coffee", "switch on Coffee machine|-"}, {"switch the freezer off", "switch off Freezer"}, {"the bedroom ceiling light please", "switch on Ceiling (Bedroom)"}, {"which lights are on?", "lights"},
 			{"dim the floor lamp a bit", "lights"}, {"turn on the tv", "-"}, {"is it dark outside?", "-"}, {"show me the media server", "show Media server"}, {"all lights out", "lights off"}, {"switch the lamp in the garage on", "-|lights"}, {"turn all lamps off every night at eleven", "lamp time 23:00 every day off all lamps"}, {"wake me with the reading lamp at 6:30", "lamp time 06:30 once on Reading lamp|lamp time 06:30 every day on Reading lamp|lamp time 06:30 weekdays on Reading lamp"}, {"porch and garage: which lamps go off by themselves?", "lamp times"}, {"I want the ceiling light on at 7 pm on weekends", "lamp time 19:00 weekend on Ceiling (Living room)|lamp time 19:00 weekend on Ceiling (Bedroom)"}}
 	}
-	right := 0
+	several := map[string]bool{}
+	if os.Getenv("LIGHTS") != "" { // and what makes a list. Here nothing may be missing, and nothing too much
+		s.fleet.all = append(s.fleet.all, mine{Name: aName(2), Label: "Living room PC", Cards: []string{"02:00:00:00:00:02"}})
+		for _, c := range [][2]string{
+			{"lights off, the coffee machine off, and switch off the computer in the living room", "lights off + switch off Coffee machine + stop Living room PC"},
+			{"good night!", "rest|lights off|lights off + rest"}, {"button: good night", "press Good night"}, {"button: I am going to bed, good night", "press Good night"}, {"button: is the coffee machine a good one?", "-"},
+			{"everything off", "lights off|lights off + rest"}, {"turn off the lights but not the one in the hall", "switch off Reading lamp + switch off Floor lamp + switch off Ceiling (Living room) + switch off Ceiling (Bedroom) + switch off Night light + switch off Kitchen counter|lights off + switch on Hall lamp"},
+			{"switch on the reading lamp and dim the floor lamp to 30 percent", "switch on Reading lamp + dim Floor lamp to 30"},
+			{"both lights in the bedroom off, and then your screen too", "switch off Ceiling (Bedroom) + switch off Night light + rest"},
+			{"make me a coffee and turn on the light at the kitchen counter", "switch on Coffee machine + switch on Kitchen counter"},
+			{"wake up the Dell and the computer in the living room", "wake Dell Latitude E6400 + wake Living room PC"},
+			{"all lamps off at eleven tonight, and shut the Dell down now", "lamp time 23:00 once off all lamps + stop Dell Latitude E6400"},
+			{"lights out and show me the media server", "lights off + show Media server"},
+			{"I am leaving: lights out, coffee machine off, but the freezer stays on", "lights off + switch off Coffee machine"},
+			{"reading lamp and floor lamp off, charge up, and then screen off", "switch off Reading lamp + switch off Floor lamp + full + rest"},
+			{"switch the Dell off", "stop Dell Latitude E6400"}, {"turn off the reading lamp", "switch off Reading lamp"}, {"night light to 10 percent", "dim Night light to 10"},
+			{"switch off the old Dell and the lights", "lights off + stop Dell Latitude E6400"},
+		} {
+			all = append(all, c)
+			several[c[0]] = true
+		}
+	}
+	right, asked := 0, 0
 	for _, c := range all {
 		if only := os.Getenv("ONLY"); only != "" && !slices.ContainsFunc(strings.Split(only, ","), func(w string) bool { return strings.Contains(c[0], w) }) {
 			continue
 		}
-		s.asked = c[0]
-		text, err := a.ask(t.Context(), c[0], s.house, s.own, inWords(s.can()))
+		s.asked, s.buttons.all = c[0], nil
+		if q, ok := strings.CutPrefix(c[0], "button: "); ok {
+			s.asked, s.buttons.all = q, []*keptButton{{"Good night", []string{"lights off", "switch off Coffee machine", "rest"}}}
+		}
+		asked++
+		text, err := a.ask(t.Context(), s.asked, s.house, s.own, inWords(s.can()))
 		if err != nil {
 			t.Fatal(err)
 		}
 		say, do := named(text, s.can())
 		s.offers, s.badly = do, false
-		first, unknown := "-", len(do) != len(s.still())
+		list, over, alone := s.together()
+		first, unknown := "-", len(do) != len(list)+len(over)+len(alone)
 		if len(do) > 0 {
 			first = do[0]
 		}
 		ok := !unknown && slices.ContainsFunc(strings.Split(c[1], "|"), func(want string) bool {
+			if several[c[0]] {
+				words := strings.Split(want, " + ")
+				if want == "-" {
+					words = nil
+				}
+				slices.Sort(words)
+				return slices.Equal(words, slices.Sorted(slices.Values(do)))
+			}
 			return want == first || len(do) == 2 && want == do[1] || want == "show" && strings.HasPrefix(first, "show ")
 		})
 		if ok {
@@ -352,5 +387,5 @@ func TestCanExam(t *testing.T) {
 		}
 		t.Logf("%-5v %q -> %q %s", ok, c[0], do, say)
 	}
-	t.Logf("%d of %d", right, len(all))
+	t.Logf("%d of %d", right, asked)
 }

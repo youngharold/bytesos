@@ -49,6 +49,7 @@ func (s *Screen) theirs() *mine {
 // askTheirs sends a question to the AI on one of the own computers
 func (s *Screen) askTheirs(m *mine, q string) {
 	seen, on := s.fleet.seen[m.Name]
+	s.once.leave()
 	s.asked, s.answer, s.badly, s.far, s.typed, s.offers, s.whom = q, "", false, false, "", nil, m.Name
 	if !on || s.door == nil {
 		s.answer, s.badly = "It does not answer. Is it on?", true

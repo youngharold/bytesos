@@ -307,6 +307,8 @@ func (s *Screen) plugRow(c *canvas, r rect) {
 	switch {
 	case s.computer != nil:
 		say, k = "runs BytesOS", paint["ok"]
+	case s.howFar.stage >= farMenu:
+		say = s.farSays()
 	case s.plug.Card != "":
 		say = "waiting"
 	case s.plug.Off:
@@ -439,24 +441,27 @@ func (s *Screen) plugPage(c *canvas) {
 		if len(s.ours()) > 0 {
 			s.second(c, "Your computers", func(s *Screen) { s.open(visit{page: "ours"}) })
 		}
-	case s.plug.Alone:
-		say := "nobody on the cable"
-		if s.plug.Heard {
-			say = "a computer sees me"
+	case s.howFar.stage >= farMenu:
+		y = s.head(c, "Start a computer", s.farSays(), grey) + 120
+		s.howFarPage(c, &y, write)
+		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
+		if s.farStopped() {
+			s.second(c, "Once more", func(s *Screen) { s.farAnew() })
 		}
-		y = s.head(c, "Start a computer", say, grey) + 120
+	case s.plug.Alone:
+		y = s.head(c, "Start a computer", s.farSays(), grey) + 120
 		write(white, "I am only a drive now, because some computers take nothing else.")
 		write(white, "1. Switch the computer off, wait five seconds, switch it on.")
 		write(white, "2. If its old system starts, do it once more and press the key for its start menu yourself: F12 on most, F9 on HP, Esc on ASUS. Choose BytesOS there.")
-		write(grey, "When BytesOS runs, I am everything again by myself.")
+		if hint := s.farHint(); hint != "" {
+			write(paint["slow"], hint)
+		} else {
+			write(grey, "When BytesOS runs, I am everything again by myself.")
+		}
 		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
 		s.change(c, "Be everything again", "all")
 	default:
-		say := "nobody on the cable"
-		if s.plug.Heard {
-			say = "a computer sees me"
-		}
-		y = s.head(c, "Start a computer", say, grey) + 120
+		y = s.head(c, "Start a computer", s.farSays(), grey) + 120
 		write(white, "1. Plug me into the computer while it is off.")
 		write(white, "2. Tap its maker. I press the key that opens its start menu.")
 		n := 6
@@ -476,6 +481,9 @@ func (s *Screen) plugPage(c *canvas) {
 			write(paint["ok"], "3. Switch it on now. I am pressing its key for 30 seconds.")
 		} else {
 			write(white, "3. Switch it on. If a menu shows, choose BytesOS.")
+			if hint := s.farHint(); hint != "" {
+				write(paint["slow"], hint)
+			}
 		}
 		button("Stop being the plug", func(s *Screen) { s.setPlug("off") })
 		if _, _, open := s.door.state(); open { // it was here a moment ago
@@ -500,7 +508,7 @@ func (s *Screen) change(c *canvas, say, to string) {
 	s.second(c, say, func(s *Screen) { s.changing = s.now; s.setPlug(to) })
 }
 
-func pick(first bool, a, b int) int {
+func pick[T any](first bool, a, b T) T {
 	if first {
 		return a
 	}

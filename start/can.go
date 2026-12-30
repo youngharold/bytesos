@@ -21,9 +21,19 @@ type act struct {
 	deed                          // do is what the model says to name it
 	why  string                   // and when it should
 	of   string                   // many that differ only in a name: what stands for all of them
+	or   string                   // another way to name it, that a model takes now and then
 	also bool                     // the house has two of this name, so this one has another here
 	run  func(*Screen)            // after the press
 	fill func(string) (act, bool) // the rest of the line says more than a name: what the owner wants there
+
+	// Only for what comes to its end by itself, so that it can be one of several, see atonce.go
+	does  func(*Screen) ends
+	brief string // what stands below it in a list, when that is something else than on a button of its own
+	past  string // what stands there afterwards, when it is not just done
+	lamp  *bulb  // the one that it switches now
+	plug  *bulb  // the same for a plug, also when that is only at a set time
+	seeks bool   // it has to find a computer first
+	quiet bool   // the model does not hear of it: it is so already, or there are too many of them
 }
 
 const (
@@ -31,7 +41,12 @@ const (
 	mostWishes = 400 // letters of a question that becomes a program
 )
 
-func (s *Screen) can() (all []act) {
+// can is what the model hears of, and can name
+func (s *Screen) can() []act {
+	return slices.DeleteFunc(s.every(), func(a act) bool { return a.quiet })
+}
+
+func (s *Screen) every() (all []act) {
 	add := func(do, title, small, why string, run func(*Screen)) {
 		all = append(all, act{deed: deed{do, title, small}, why: why, run: run})
 	}
@@ -106,13 +121,13 @@ func (s *Screen) can() (all []act) {
 	}
 	number := func(s *Screen) { s.pad = pad{}; s.open(visit{page: "lock"}) }
 	if s.lock == nil {
-		add("lock", "Lock this device", "Set a number first", "lock this device with a number, so that children or guests cannot use it", number)
+		add("lock", "Lock this device", "Set a number first", "lock this device with a number (a PIN), or set that number, so that children or guests cannot use it", number)
 	} else {
 		add("lock", "Lock this device", "Your number opens it again", "lock this device now, so that children or guests cannot use it", func(s *Screen) {
 			s.dark = true
 			s.sleep()
 		})
-		add("number", "Another number", "Or none any more", "change the number that opens this device, or take the lock away", number)
+		add("number", "Another number", "Or none any more", "change the number (the PIN) that opens this device, or take the lock away", number)
 	}
 	if s.plug.Ready {
 		add("computer", "Start a computer", "Plug me into an old one", "start a computer from this device over a cable, any one, also when it does not start by itself any more: to find out what is wrong, to repair its Windows, to save its files or to put BytesOS on it (copy yourself: this is where that begins); not for seeing the screen of one that runs", func(s *Screen) { s.open(visit{page: "plug"}) })
@@ -120,13 +135,14 @@ func (s *Screen) can() (all []act) {
 	if s.copies() && !s.copy.done {
 		add("copy", "Put BytesOS on it", "The computer on my cable", "copy yourself: install BytesOS on the disk of the computer that hangs on the cable now, so that it starts and works alone afterwards; what is on that disk is lost, and a person has to say yes first", func(s *Screen) { s.beginCopy() })
 	}
-	if all := s.ours(); len(all) > 0 {
+	if ours := s.ours(); len(ours) > 0 {
 		var names []string
-		for _, m := range all[:min(len(all), 6)] {
+		for _, m := range ours[:min(len(ours), 6)] {
 			l := []rune(m.Label)
 			names = append(names, string(l[:min(len(l), 40)]))
 		}
-		add("ours", "Your computers", "Which ones are on", "see the computers in the house that run BytesOS from their own disk ("+strings.Join(names, ", ")+"): which of these are on, what is in them, switch one of them off, or wake one up that is off", func(s *Screen) { s.open(visit{page: "ours"}) })
+		add("ours", "Your computers", "Which ones are on", "see the computers in the house that run BytesOS from their own disk ("+strings.Join(names, ", ")+"): which of these are on, and what is in them", func(s *Screen) { s.open(visit{page: "ours"}) })
+		s.canOurs(&all, each)
 	}
 	if s.computer != nil && s.door != nil {
 		add("cable", "Show its screen", "The computer on my cable", "show the screen of the computer that was started from this device and hangs on its cable now, to look at it or to work there, also when its own screen is broken", func(s *Screen) { s.open(visit{page: "view", check: theCable}) })
@@ -139,14 +155,41 @@ func (s *Screen) can() (all []act) {
 				s.setCare(o.Limit, ready)
 			}
 		}
-		if o.Ready {
-			add("half", "Rest the battery at half", "Best while the device stays on its cable", "keep the battery at half, because the device stays on its cable", care(false))
-		} else {
-			add("full", "Charge the battery", "Up to its limit, for carrying the device around", "charge the battery up to its limit and not above it, because the owner wants to carry the device around", care(true))
+		saved := func(ready bool) func(*Screen) ends {
+			return func(s *Screen) ends {
+				if s.cared.After(s.once.began) {
+					return endsNow(meanwhile)
+				}
+				was := s.cared
+				s.setCare(o.Limit, ready)
+				s.cared = was // this was the list itself
+				return endsNow(pick(s.unsaved, "that could not be saved", ""))
+			}
 		}
+		add("half", "Rest the battery at half", "Best while the device stays on its cable", "keep the battery at half, because the device stays on its cable", care(false))
+		half := &all[len(all)-1]
+		half.does, half.quiet = saved(false), !o.Ready
+		add("full", "Charge the battery", "Up to its limit, for carrying the device around", "charge the battery up to its limit and not above it, because the owner wants to carry the device around", care(true))
+		full := &all[len(all)-1]
+		full.does, full.quiet = saved(true), o.Ready
 	}
 	add("off", "Switch off or start again", "I ask once more", "open the page on which the owner can switch this device itself off or start it again; never for a light or another thing", func(s *Screen) { s.open(visit{page: "off", group: "asked"}) })
-	add("rest", "Rest the screen", "", "make the screen dark now", func(s *Screen) { s.dark = true; s.sleep() })
+	dark := func(s *Screen) { s.dark = true; s.sleep() }
+	add(theRest, "Rest the screen", "", "make the screen dark now, also when the owner says good night", dark)
+	all[len(all)-1].does = func(s *Screen) ends {
+		if !s.resting && (s.at().page != s.once.page || s.once.left) { // somebody has gone on, and may be writing
+			return endsNow(stillHere)
+		}
+		dark(s)
+		return endsNow("")
+	}
+	for _, b := range s.buttons.all {
+		each("press", b.Name, "Your button \""+b.Name+"\"", titles(all, b.Do), "a button that the owner has made for several things at once. When the owner says its name, or nearly that, write this line and no other", func(s *Screen) {
+			s.buttons.sure = ""
+			s.open(visit{page: "button", check: b.Name})
+		})
+		all[len(all)-1].or = b.Name
+	}
 	return
 }
 
@@ -155,15 +198,14 @@ func (s *Screen) can() (all []act) {
 func inWords(all []act) map[string]string {
 	m, names, twice := map[string]string{}, map[string][]string{}, []string{}
 	for _, a := range all {
+		n := strings.TrimPrefix(a.do, strings.TrimSuffix(a.of, "NAME"))
 		if a.fill != nil {
 			m[a.of] = a.why
 		} else if a.of == "" {
 			m[a.do] = a.why
 		} else if m[a.of] = a.why; !strings.HasPrefix(a.of, "show ") {
-			_, n, _ := strings.Cut(a.do, " ")
 			names[a.of] = append(names[a.of], n)
 		} else if a.also {
-			_, n, _ := strings.Cut(a.do, " ")
 			twice = append(twice, n)
 		}
 	}
@@ -173,13 +215,41 @@ func inWords(all []act) map[string]string {
 	for k, n := range names {
 		m[k] += "; NAME is one of: " + strings.Join(n, ", ")
 	}
+	if rooms := inRooms(all); rooms != "" { // the names once, and where these lamps are
+		m["switch off NAME"], _, _ = strings.Cut(m["switch off NAME"], "; NAME is one of: ")
+		m["switch off NAME"] += "; NAME as for switch on. " + rooms
+	}
 	return m
+}
+
+// inRooms says where the lamps are, and what is a plug: "the bedroom off" means these, and no plug
+func inRooms(all []act) string {
+	var rooms []string
+	names := map[string][]string{}
+	for _, a := range all {
+		if a.of != "switch on NAME" || a.lamp == nil || a.lamp.Room == "" && !a.lamp.Plug {
+			continue
+		}
+		room := "In " + a.lamp.Room + " are: "
+		if a.lamp.Plug {
+			room = "Plugs are: "
+		}
+		if !slices.Contains(rooms, room) {
+			rooms = append(rooms, room)
+		}
+		names[room] = append(names[room], strings.TrimPrefix(a.do, "switch on "))
+	}
+	for i, r := range rooms {
+		rooms[i] = r + strings.Join(names[r], ", ")
+	}
+	return strings.Join(rooms, ". ")
 }
 
 // named takes the lines out of an answer that begin with DO and name one of these things. All
 // other lines stay, because "DO NOT switch the server off" is something to read.
 func named(answer string, all []act) (text string, do []string) {
 	var rest []string
+	together := 0
 	for l := range strings.Lines(answer) {
 		k, ok := strings.CutPrefix(strings.TrimLeft(l, " \t`*-"), "DO")
 		if !ok || k == "" || !strings.ContainsRune(" :`*\n\r", rune(k[0])) {
@@ -192,9 +262,14 @@ func named(answer string, all []act) (text string, do []string) {
 		}
 		if !ok {
 			rest = append(rest, l)
-		} else if len(do) < mostOffers && !slices.Contains(do, a.do) {
-			do = append(do, a.do)
+		} else if !slices.Contains(do, a.do) {
+			if do = append(do, a.do); a.does != nil {
+				together++
+			}
 		}
+	}
+	if together < 2 { // that is no list
+		do = do[:min(len(do), mostOffers)]
 	}
 	if len(do) == 1 && strings.HasPrefix(do[0], "take ") { // a ready one may not be what somebody had in mind
 		if a, ok := match(all, "make"); ok {
@@ -220,6 +295,9 @@ func match(all []act, do string) (act, bool) {
 	if i < 0 {
 		i = slices.IndexFunc(all, func(a act) bool { return strings.EqualFold(a.do, do) })
 	}
+	if i < 0 {
+		i = slices.IndexFunc(all, func(a act) bool { return a.or != "" && strings.EqualFold(a.or, do) })
+	}
 	if i >= 0 {
 		return all[i], true
 	}
@@ -234,23 +312,21 @@ func match(all []act, do string) (act, bool) {
 // find is what a name means now. Something can have gone since it was said.
 func (s *Screen) find(do string) (act, bool) { return match(s.can(), do) }
 
-// still are the offers that can be done now
-func (s *Screen) still() (all []deed) {
+// still are the offers with a button of their own that can be done now
+func (s *Screen) still() []deed {
 	if s.pc != nil {
 		return s.pc.still()
 	}
-	for _, do := range s.offers {
-		if a, ok := s.find(do); ok {
-			all = append(all, a.deed)
-		}
-	}
-	return
+	_, _, alone := s.together()
+	return alone
 }
 
-// do is the press on an offer. The question is settled then, and the way back leads home.
+// do is the press on an offer. The question is settled then, unless there is a list as well. The way back leads home.
 func (s *Screen) do(name string) {
 	if a, ok := s.find(name); ok {
-		s.again()
+		if list, _, _ := s.together(); len(list) == 0 && !s.once.here() {
+			s.again()
+		}
 		s.way = s.way[:1]
 		a.run(s)
 	}

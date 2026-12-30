@@ -186,6 +186,7 @@ func (s *Screen) again() {
 	if s.pc != nil {
 		s.pc.offers, s.pc.sure = nil, false
 	}
+	s.once.leave()
 }
 
 // drop takes the offers away when somebody leaves them. An Enter much later is no yes to them.

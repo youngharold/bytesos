@@ -240,8 +240,9 @@ func (s *Screen) tendTimes(now time.Time) {
 		if w := b.timed; w != nil && !b.sends && now.After(w.until) {
 			b.timed = nil
 		} else if w != nil && !b.sends && now.Sub(b.settled) >= triesEach {
+			touched := b.touched // nobody has wanted anything new
 			s.setBulb(b, w.on, 0)
-			b.timed = w
+			b.timed, b.touched = w, touched
 		}
 	}
 }
@@ -300,7 +301,14 @@ func timeSaid(said string, all []*bulb, names []string, list act) (act, bool) {
 		return list, true
 	}
 	do := fmt.Sprintf("lamp time %02d:%02d %s %s %s", hour, minute, days, strings.ToLower(w[5]), name)
-	return act{deed: deed{do, d.clock() + "  " + d.what(), d.days() + ". You look at it once more and keep it"}, run: func(s *Screen) {
+	brief, plug := d.days(), (*bulb)(nil)
+	if d.Place == "" {
+		brief += ". Plugs are left as they are"
+	} else if i := slices.IndexFunc(all, func(b *bulb) bool { return b.Plug && b.ID == d.Lamp && b.at.Place.ID == d.Place }); i >= 0 {
+		plug = all[i]
+		brief += ". It is a plug: what hangs on it goes " + pick(d.On, "on", "off")
+	}
+	return act{deed: deed{do, d.clock() + "  " + d.what(), d.days() + ". Look at it and keep it"}, brief: brief, plug: plug, past: "set", does: func(s *Screen) ends { return s.sets(d) }, run: func(s *Screen) {
 		s.open(visit{page: "lights"})
 		s.openList("times")
 		if len(s.lamps.times) < mostSet {

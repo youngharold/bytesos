@@ -4,6 +4,7 @@ go 1.25
 
 require (
 	bytesos/ai v0.0.0
+	bytesos/cable v0.0.0
 	bytesos/door v0.0.0
 	bytesos/lights v0.0.0
 	bytesos/matter v0.0.0
@@ -17,6 +18,7 @@ require go.starlark.net v0.0.0 // indirect
 
 replace (
 	bytesos/ai => ../ai
+	bytesos/cable => ../cable
 	bytesos/door => ../door
 	bytesos/lights => ../lights
 	bytesos/matter => ../matter

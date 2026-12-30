@@ -2,9 +2,11 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Your own words for the model, with keys on the screen. A phone has no others, and
@@ -75,7 +77,7 @@ func (s *Screen) typeKey(name string) {
 	case "Space":
 		name = " "
 	}
-	if len(s.typed) < mostTyped {
+	if len(s.typed) < mostTyped && (!s.names() || utf8.RuneCountInString(s.typed) < mostName) {
 		s.typed += name
 		s.readable = true
 	}
@@ -118,6 +120,8 @@ func (s *Screen) words(c *canvas) {
 		}
 	case "field":
 		title, hint, enter = s.fieldName(v.check), "Type it here", "Enter"
+	case "button":
+		title, hint, enter = "Its name", cmp.Or(s.buttons.say, "For example: Good night"), "Enter"
 	case "lamp":
 		if title, hint, enter = "Its address", "Like 192.168.1.30", "Done"; v.check == "password" {
 			title, hint = "Its password", s.lamps.say

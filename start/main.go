@@ -268,6 +268,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		s.tendEars()
 		s.tendWindow()
 		s.tendNear()
+		s.tendOnce()
 		s.tendOurs()
 		s.tendLights()
 		s.now = time.Now()
@@ -342,7 +343,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 		if alone {
 			sooner(touched.Add(rest))
 		}
-		if !s.asking.IsZero() || s.at().page == "making" && !s.resting && s.making.busy() {
+		if !s.asking.IsZero() || s.once.busy() || s.at().page == "making" && !s.resting && s.making.busy() {
 			sooner(worked.Add(time.Second))
 		}
 		if ticks {
@@ -554,6 +555,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 			if s.readCable(root); s.plug.Card != before.Card || s.plug.Off != before.Off || s.helper.Card != card {
 				s.switching = time.Time{}
 			}
+			s.tendHowFar()
 			s.tend()
 			s.loose = s.plug.Off && (s.loose || !s.plug.Power)
 			s.tendCopy(s.plug.Card == "")
@@ -593,6 +595,9 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 					continue
 				}
 				log.Print("the computer is gone")
+				if time.Since(s.howFar.anew) > 15*time.Second { // else it has begun again already
+					s.farAnew()
+				}
 				s.gone = time.Now()
 				os.Remove(onCable)
 			} else {

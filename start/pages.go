@@ -39,7 +39,7 @@ type place struct {
 }
 
 type visit struct {
-	page  string // home, group, check, device, battery, plug, log, ask, words, and the pages of help
+	page  string // home, group, check, device, battery, plug, log, ask, words, button, and the pages of help
 	group string
 	check string
 	shift int    // the first line to show
@@ -48,6 +48,8 @@ type visit struct {
 
 // Screen is everything the start screen knows. One goroutine owns it.
 type Screen struct {
+	howFar   howFar    // how far a computer has come that starts from here
+	follower *follower // that finds it out
 	conf     Config
 	root     string // where the files of the system are
 	unsaved  bool   // the last change of a setting did not work
@@ -121,6 +123,9 @@ type Screen struct {
 	badly    bool     // the answer is an error
 	by       string   // who answered
 	question chan string
+	cared    time.Time // the last time that somebody has set the battery
+	once     *atOnce   // several things with one press, see atonce.go
+	buttons  buttons   // such lists that somebody has kept
 
 	letter   letter      // to the model outside, see outside.go
 	outgoing chan string // the text of it, after the yes
@@ -158,7 +163,7 @@ func (s *Screen) hold(x, y int) {
 
 func (s *Screen) release(x, y int) {
 	s.pressed = nil
-	if p := s.under(x, y); p.do != nil && p.rect == s.held.rect && p.say == s.held.say && *s.at() == s.heldOn {
+	if p := s.under(x, y); p.do != nil && p.rect == s.held.rect && p.say == s.held.say && p.id == s.held.id && *s.at() == s.heldOn {
 		p.do(s)
 	}
 	s.held = place{}
@@ -253,6 +258,10 @@ func (s *Screen) draw(c *canvas) {
 		s.timePage(c)
 	case "timelamp":
 		s.timeLamp(c)
+	case "buttons":
+		s.buttonList(c)
+	case "button":
+		s.buttonPage(c, v)
 	case "ask":
 		s.ask(c)
 	case "words":
@@ -433,6 +442,9 @@ func (s *Screen) rows(c *canvas, x, y, w, h int) {
 	if s.conf.asks() != nil || s.conf.Outside != nil {
 		all = append(all, row{visit{page: "ask"}, func(r rect) { s.askRow(c, r) }})
 	}
+	if len(s.buttons.all) > 0 && len(all) < 12 { // "Ask" must not go because of it
+		all = slices.Insert(all, len(all)-1, row{s.theButtons(), func(r rect) { s.buttonsRow(c, r) }})
+	}
 	all = all[:min(len(all), 12)] // more pages come when somebody needs them
 	lines := min(len(all), 6)     // the last ones stand beside each other when there are more
 	each := min(h/lines, 340)
@@ -527,6 +539,10 @@ func (s *Screen) askRow(c *canvas, r rect) {
 	case s.whom != "": // that was about a computer, and its own AI
 	case !s.asking.IsZero():
 		say = "thinking…"
+	case s.once.here() && s.once.busy():
+		say = "at work"
+	case s.once.here():
+		say = "done"
 	case s.answer != "" && !s.badly:
 		if say = "has answered"; r.w < 800 {
 			say = "answered"
@@ -752,6 +768,7 @@ func (s *Screen) battery(c *canvas) {
 }
 
 func (s *Screen) setCare(limit int, ready bool) {
+	s.cared = time.Now()
 	err := writeCare(s.root, limit, ready)
 	if err != nil {
 		log.Print("battery setting: ", err)
@@ -867,6 +884,13 @@ func (s *Screen) ask(c *canvas) {
 	}
 	c.text("body", margin, y+80, grey, c.cut("body", s.asked, c.w-2*margin))
 	y += 230
+	if s.pc == nil && its == nil && s.asking.IsZero() && !s.badly && !s.far {
+		if list, over, alone := s.together(); len(list) > 0 || s.once.here() {
+			s.askList(c, y, list, over, alone)
+			s.askFoot(c)
+			return
+		}
+	}
 	var can []deed
 	if s.pc != nil {
 		can = s.pc.still()
@@ -960,7 +984,12 @@ func (s *Screen) ask(c *canvas) {
 		}
 		c.text("title", margin, y, grey, say)
 	}
-	if its == nil {
+	s.askFoot(c)
+}
+
+// askFoot is what can come after an answer
+func (s *Screen) askFoot(c *canvas) {
+	if s.theirs() == nil {
 		s.stronger(c)
 	}
 	r := rect{margin - 40, c.h - 220, 900, 170}
@@ -1005,6 +1034,7 @@ func (s *Screen) put(q string) {
 	}
 	select {
 	case s.question <- q:
+		s.once.leave()
 		s.asked, s.answer, s.badly, s.far, s.asking, s.typed, s.offers = q, "", false, false, s.now, "", nil
 	default:
 	}

@@ -11,7 +11,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -68,6 +70,7 @@ type bulb struct {
 	settled time.Time
 	bad     string
 	timed   *timedWish // it is to do that by itself, see times.go
+	touched time.Time  // since then somebody wants something else of it than a list that is at work, see atonce.go
 	at      *lampHome
 }
 
@@ -297,7 +300,7 @@ func (h *lampHome) saw(n lampNews, began time.Time) (changed bool) {
 
 // setBulb switches one of them. Of many touches only the last one counts
 func (s *Screen) setBulb(b *bulb, on bool, level int) {
-	b.want, b.bad, b.timed = &bulbWish{on, level}, "", nil
+	b.want, b.bad, b.timed, b.touched = &bulbWish{on, level}, "", nil, time.Now()
 	if b.sends {
 		return
 	}
@@ -336,9 +339,9 @@ func (s *Screen) setBulb(b *bulb, on bool, level int) {
 				}
 			}
 			if *b.want != w {
-				timed := b.timed
+				timed, touched := b.timed, b.touched
 				s.setBulb(b, b.want.on, b.want.level)
-				b.timed = timed
+				b.timed, b.touched = timed, touched
 				return
 			}
 			if b.want = nil; err != nil {
@@ -499,7 +502,7 @@ func (s *Screen) removeLamps(id string) {
 func (s *Screen) newLamps() {
 	s.offers = slices.DeleteFunc(s.offers, func(do string) bool {
 		do = strings.ToLower(do)
-		return strings.HasPrefix(do, "switch ") || strings.HasPrefix(do, "lamp time ")
+		return strings.HasPrefix(do, "switch ") || strings.HasPrefix(do, "dim ") || strings.HasPrefix(do, "lamp time ")
 	})
 }
 
@@ -902,41 +905,78 @@ func (s *Screen) canLight(acts *[]act, add func(do, title, small, why string, ru
 		})
 		return
 	}
-	add("lights", "Show the lights", "", "show all lamps and plugs of the house and which are on, or make one of them brighter or darker", func(s *Screen) { s.open(visit{page: "lights"}) })
-	add("lights off", "Switch all lights off", "Not what hangs on a plug", "switch all lamps of the house off at once, only when the owner means all of them", func(s *Screen) {
+	last := func() *act { return &(*acts)[len(*acts)-1] }
+	show := func(s *Screen) { s.open(visit{page: "lights"}) }
+	add("lights", "Show the lights", "", "show all lamps and plugs of the house and which are on, or make one of them brighter or darker", show)
+	add("lights off", "Switch all lights off", "Not what hangs on a plug", "switch all lamps of the house off at once, only when the owner means all of them. Everything off means this, and no plug", func(s *Screen) {
 		s.open(visit{page: "lights"})
 		s.darkness()
 	})
+	last().does = (*Screen).goDark
 	names := labels(all)
 	add("lamp times", "Lamps at set times", "On or off by themselves", "open the list of what the lamps do by themselves at set times, to see, change or end it", func(s *Screen) {
 		s.open(visit{page: "lights"})
 		s.openList("times")
 	})
-	add("lamp time", "", "", `a lamp shall go on or off by itself later or regularly. Say it in this form: a time from 00:00 to 23:59, then "every day", "weekdays", "weekend" or "once", then on or off, then the name of one lamp or "all lamps", which can only go off. For example: lamp time 22:30 every day off all lamps. It opens the page with that filled in, and the owner looks at it and keeps it there; it is not set before that`, nil)
+	add("lamp time", "", "", `a lamp shall go on or off by itself later or regularly. Say it in this form: a time from 00:00 to 23:59, then "every day", "weekdays", "weekend" or "once", then on or off, then the name of one lamp or "all lamps", which can only go off. For example: lamp time 22:30 every day off all lamps. It counts only after the owner has said yes to it`, nil)
 	at := len(*acts) - 1
 	(*acts)[at].title, (*acts)[at].small, (*acts)[at].run = (*acts)[at-1].title, (*acts)[at-1].small, (*acts)[at-1].run
 	(*acts)[at].of, (*acts)[at].fill = "lamp time HH:MM DAYS on|off NAME", func(said string) (act, bool) { return timeSaid(said, all, names, (*acts)[at-1]) }
-	for i, b := range all[:min(len(all), 60)] {
-		name, small := names[i], b.Room
+	// bright is one with this brightness, or with the one that it had
+	bright := func(b *bulb, on bool, level int) (func(*Screen), func(*Screen) ends) {
+		return func(s *Screen) { show(s); s.setBulb(b, on, level) }, func(s *Screen) ends { return s.switches(b, on, level) }
+	}
+	for i, b := range all {
+		name := names[i]
 		if name == "" {
 			continue
 		}
-		each("switch on", name, "Switch on "+name, small, "switch one lamp or plug of the house on", func(s *Screen) {
-			s.open(visit{page: "lights"})
-			s.setBulb(b, true, 0)
-		})
-		each("switch off", name, "Switch off "+name, small, "switch one lamp or plug of the house off", func(s *Screen) {
-			s.open(visit{page: "lights"})
-			s.setBulb(b, false, 0)
-		})
+		for _, on := range []bool{true, false} {
+			way, small := pick(on, "on", "off"), b.Room
+			if b.Plug {
+				small = "A plug: what hangs on it goes " + way
+			}
+			run, does := bright(b, on, 0)
+			why := "switch one lamp or plug of the house on"
+			if !on {
+				why = "switch one of them off, and a plug only when the owner has named it"
+			}
+			each("switch "+way, name, "Switch "+way+" "+name, small, why, run)
+			a := last()
+			a.or, a.does, a.lamp, a.quiet = way+" "+name, does, b, i >= mostHeard
+			if b.Plug {
+				a.plug = b
+			}
+		}
+	}
+	add("dim", "Show the lights", "", "make one lamp brighter or darker, only when the owner says a number, else use lights. N is from 1 to 100, and NAME is one of the lamps, but no plug", show)
+	last().of, last().fill = "dim NAME to N", func(said string) (act, bool) {
+		w := saidBright.FindStringSubmatch(said)
+		if w == nil {
+			return act{}, false
+		}
+		level, _ := strconv.Atoi(w[2])
+		i := slices.IndexFunc(names, func(n string) bool { return n != "" && strings.EqualFold(n, w[1]) })
+		if i < 0 || !all[i].Dims || all[i].Plug || level < 1 || level > 100 {
+			return act{}, false
+		}
+		run, does := bright(all[i], true, level)
+		return act{deed: deed{fmt.Sprintf("dim %s to %d", names[i], level), fmt.Sprintf("%s to %d %%", names[i], level), all[i].Room}, run: run, does: does, lamp: all[i]}, true
 	}
 }
 
-// darkness is lightsOff for somebody who has not looked at them before: nobody knows yet which are on
-func (s *Screen) darkness() {
+const mostHeard = 60 // lamps of which the model hears
+
+var saidBright = regexp.MustCompile(`(?i)^(.+) to (?:N )?(\d{1,3}) ?(?:%|percent)?$`)
+
+// darkness is lightsOff for somebody who has not looked at them before: nobody knows yet which are on.
+// It says which ones it has told
+func (s *Screen) darkness(but ...*bulb) (all []*bulb) {
 	for _, b := range s.lamps.bulbs() {
-		if !b.Plug {
+		if !b.Plug && !slices.Contains(but, b) {
 			s.setBulb(b, false, 0)
+			all = append(all, b)
 		}
 	}
+	return
 }

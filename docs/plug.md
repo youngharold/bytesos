@@ -65,6 +65,21 @@ While the computer starts, the phone presses keys only after a tap on its own sc
 
 Once BytesOS runs on the computer, it ejects the drive like a CD. That is the sign for the phone to be everything again, and the network card is there.
 
+### How far it has come
+
+Between "a computer sees me" and "it runs BytesOS" a computer says nothing. But it reads, and always in the same order: the beginning of the drive, the start program, its menu, the kernel, the system. The phone sees which parts of its drive lie in its memory because they have just been read, and throws them out again, so that a second start shows as well. Nothing on the computer is needed for this, and nothing about the computer is kept.
+
+So the page shows how much is loaded, and when nothing goes on any more it says where it stopped and what helps:
+
+| It has read | The page says |
+| --- | --- |
+| the beginning, and perhaps the start program | it looked at the drive and started something else. Some old Linux systems read as much of every new drive, so this row cannot tell the two apart |
+| the menu, and nothing after it | the start program runs and loads nothing. This is what a 32-bit processor looks like |
+| part of the kernel and the system | it stopped after so many percent: try another port or another cable |
+| all of it, but it does not answer for three minutes | look at its own screen |
+
+`tools/howfar-test.sh` proves it with the real start programs: virtual computers with an old BIOS, a new one, Secure Boot, a 32-bit processor, one that is switched on twice, one whose cable is pulled out, and a Linux that only looks. It has not been tried with a real computer yet.
+
 ## What happens
 1. The phone is told "be a plug". It shows itself to the computer as a USB drive with one small system on it, and shows a code.
 2. The computer starts from USB. The whole system goes into its memory. From here on it does not need the drive any more, and its own disks are locked against writing.

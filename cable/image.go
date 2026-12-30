@@ -83,14 +83,23 @@ func (i *image) read(c uint32, size int64) ([]byte, error) {
 }
 
 func (i *image) file(path string) ([]byte, error) {
+	at, size, err := i.find(path)
+	if err != nil {
+		return nil, err
+	}
+	return i.read(at, size)
+}
+
+// find says where a file begins, and how long it is
+func (i *image) find(path string) (uint32, int64, error) {
 	at, size := i.root, int64(-1)
 	for _, want := range strings.Split(strings.ToUpper(path), "/") {
 		if size >= 0 {
-			return nil, fmt.Errorf("there is no %s on this drive", path)
+			return 0, 0, fmt.Errorf("there is no %s on this drive", path)
 		}
 		dir, err := i.read(at, -1)
 		if err != nil {
-			return nil, err
+			return 0, 0, err
 		}
 		found := false
 		for ; len(dir) >= 32 && dir[0] != 0; dir = dir[32:] {
@@ -111,13 +120,63 @@ func (i *image) file(path string) ([]byte, error) {
 			break
 		}
 		if !found {
-			return nil, fmt.Errorf("there is no %s on this drive. Is it an old one?", path)
+			return 0, 0, fmt.Errorf("there is no %s on this drive. Is it an old one?", path)
 		}
 	}
 	if size < 0 || size > mostOfFile {
+		return 0, 0, notOurs
+	}
+	return at, size, nil
+}
+
+// Span is a piece of the drive, in bytes from its beginning
+type Span struct{ From, To int64 }
+
+// Where says in which places of the drive a file lies
+func Where(f io.ReaderAt, path string) (all []Span, err error) {
+	i, err := openImage(f)
+	if err != nil {
+		return nil, err
+	}
+	c, size, err := i.find(path)
+	if err != nil {
+		return nil, err
+	}
+	table := make([]byte, int64(i.many)*4)
+	if _, err := f.ReadAt(table, i.fat); err != nil {
 		return nil, notOurs
 	}
-	return i.read(at, size)
+	for n := uint32(0); size > 0; n++ {
+		if c < 2 || c >= i.many || n >= i.many {
+			return nil, errors.New("a file on this drive has no end")
+		}
+		from := i.at + int64(c-2)*i.size
+		to := from + min(size, i.size)
+		if k := len(all) - 1; k >= 0 && all[k].To == from {
+			all[k].To = to
+		} else {
+			all = append(all, Span{from, to})
+		}
+		size -= i.size
+		c = binary.LittleEndian.Uint32(table[4*c:]) & 0xfffffff
+	}
+	return all, nil
+}
+
+// Beginning is where the start program for old computers lies, in front of the partition
+func Beginning(f io.ReaderAt) (Span, error) {
+	if _, err := openImage(f); err != nil {
+		return Span{}, err
+	}
+	b := make([]byte, 1<<20) // the partition begins there
+	if _, err := f.ReadAt(b, 0); err != nil {
+		return Span{}, notOurs
+	}
+	n := len(bytes.TrimRight(b, "\x00"))
+	if n <= 512 {
+		return Span{}, notOurs
+	}
+	return Span{0, int64(n)}, nil
 }
 
 // top are the names of the files that lie in no folder

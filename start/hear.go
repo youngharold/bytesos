@@ -155,6 +155,9 @@ func (s *Screen) hears(h heard) {
 		for len(string(text)) > mostTyped {
 			text = text[:len(text)-1]
 		}
+		if s.names() {
+			text = text[:min(len(text), mostName)]
+		}
 		s.typed, s.big = string(text), false
 	case h.err == nil || errors.As(h.err, &ended) && ended.ExitCode() == nobodySpoke:
 		s.deaf = noSpeech

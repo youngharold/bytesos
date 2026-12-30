@@ -356,7 +356,7 @@ func (w *Way) visitAs(ctx context.Context, name, at, method, what string) (said 
 // looksForOurs says whether somebody wants to know now how they are
 func (s *Screen) looksForOurs() bool {
 	p := s.at().page
-	return !s.resting && !s.shut() && (p == "ours" || p == "our" || p == "to" || p == "copy" && s.copy.done)
+	return s.once.seeks() || !s.resting && !s.shut() && (p == "ours" || p == "our" || p == "to" || p == "copy" && s.copy.done)
 }
 
 func (s *Screen) tendOurs() {
@@ -625,6 +625,59 @@ func (s *Screen) callOurs(name string) {
 func (s *Screen) shoutFor(name string) {
 	if m := s.our(name); m != nil {
 		go shout(s.root, s.plug.Card, slices.Clone(m.Cards))
+	}
+}
+
+// labelled are names that mean one of them each
+func labelled(all []mine) []string {
+	out, many := make([]string, len(all)), map[string]int{}
+	for i, m := range all {
+		l := []rune(m.Label)
+		out[i] = strings.TrimSpace(string(l[:min(len(l), 40)]))
+		many[strings.ToLower(out[i])]++
+	}
+	for i, m := range all {
+		if many[strings.ToLower(out[i])] > 1 || out[i] == "" {
+			out[i] = strings.TrimSpace(out[i] + " (" + m.Name[:10] + ")")
+		}
+	}
+	return out
+}
+
+const mostCalled = 12 // of which the model hears
+
+// canOurs is what can be done with one of them without its page, see can.go. There is nothing for all of them
+func (s *Screen) canOurs(acts *[]act, each func(what, name, title, small, why string, run func(*Screen))) {
+	if s.door == nil {
+		return
+	}
+	all := s.ours()
+	for i, name := range labelled(all) {
+		m := all[i]
+		// Alone it does the same, and shows the page of that computer meanwhile
+		one := func(do string) func(*Screen) {
+			return func(s *Screen) {
+				s.fleet.sure = ""
+				if s.open(visit{page: "our", check: m.Name}); s.once.busy() {
+					s.fleet.tell(m.Name, "I am still at another list, so I did nothing here.", false)
+					return
+				}
+				s.doAll(m.Name, []string{do})
+			}
+		}
+		last := func() *act {
+			a := &(*acts)[len(*acts)-1]
+			a.quiet = i < len(all)-mostCalled // the newest ones are the last
+			return a
+		}
+		each("stop", name, "Switch off "+name, "Its programs end", "switch off one of the owner's computers that run BytesOS, only when the owner means this computer", one("stop "+name))
+		a := last()
+		a.or, a.does, a.past, a.seeks = "switch off "+name, func(s *Screen) ends { return s.switchesOff(m.Name) }, "goes off", true
+		if len(m.Cards) > 0 {
+			each("wake", name, "Call "+name+" awake", "It takes a minute or two to start", "switch on one of these computers that is off", one("wake "+name))
+			a := last()
+			a.or, a.does, a.past = "switch on "+name, func(s *Screen) ends { return s.wakes(m.Name) }, "called"
+		}
 	}
 }
 

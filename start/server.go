@@ -123,6 +123,7 @@ func (s *Screen) recall() {
 	s.readScreens()
 	s.readLights()
 	s.readTimes()
+	s.readButtons()
 	if s.recalled {
 		return
 	}

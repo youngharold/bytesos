@@ -306,7 +306,7 @@ func (s *Screen) writesPlain() bool {
 
 // notMixed keeps a password out of the line for questions
 func (s *Screen) notMixed() {
-	if s.typing && !s.writesPlain() {
+	if s.typing && !s.writesPlain() && !s.names() {
 		s.typing, s.typed = false, ""
 	}
 	if s.draft != nil && !slices.ContainsFunc(s.way, func(v visit) bool { return v.page == "far" }) {

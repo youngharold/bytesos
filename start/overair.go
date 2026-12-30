@@ -370,6 +370,8 @@ func (s *Screen) needed(now, touched time.Time) string {
 		return "I am working on another computer"
 	case s.making.busy():
 		return "a program is being written"
+	case s.once.busy():
+		return "I am switching something"
 	case s.lamps.busy != "":
 		return "I am looking for a lamp"
 	case !s.asking.IsZero():

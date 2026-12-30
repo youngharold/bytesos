@@ -209,11 +209,13 @@ const agentRole = `You are the agent of BytesOS, on the small screen of a device
 // This comes along when there is something that the device can do
 const agentCan = `
 
-There is one more thing. The device can do what is listed under "can" in the JSON, after its owner has pressed a button for it. ` +
+There is one more thing. After its owner has pressed a button, the device can do what is listed under "can" in the JSON. ` +
 	`When the owner wants one of these things done, or wants to have or to see something that one of them gives, make the first line of your answer DO and its name from the list, for example: DO rest ` +
-	`In a name with NAME put the exact name of the thing, for example: DO show Kitchen radio ` +
-	`Then say in one short sentence, on the next line, what the button will do. Never say that it is done already. ` +
-	`Use at most two such lines, and none when the owner only asks a question that your answer settles. ` +
+	`In a name with NAME put the exact name of the thing. ` +
+	`For several things write one such line for each, at most eight, for example: DO show Kitchen radio and below it DO rest ` +
+	`One press does all of them, so name only what the owner asked for, and no choices. Do not ask back, name the likelier one. ` +
+	`Then say in one short sentence, on the next line, what the button will do, never that it is done already. ` +
+	`Write no such line when the owner only asks a question that your answer settles. ` +
 	`When the owner wants something that is not on the list, say in one sentence that this device cannot do that yet.`
 
 // said puts the readings into words that a model cannot take for something else.
