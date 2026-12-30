@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -199,5 +201,59 @@ func TestOwn(t *testing.T) {
 	p.b[40] ^= 1
 	if _, err := getOwn(p, 0); err == nil {
 		t.Error("took a damaged one")
+	}
+}
+
+// Whoever looks at this disk from another drive has to see what it is before they erase it,
+// and everything else that is on it as well
+func TestHasOwn(t *testing.T) {
+	const real = 5 << 20
+	image := drive(3000)
+	copy(image[firstPart*sector+82:], "FAT32   ")
+	p := &platter{b: make([]byte, real), safe: make([]byte, real), left: -1, r: rand.New(rand.NewSource(1))}
+	if err := install(bigEnough{p}, real+smallest, bytes.NewReader(image), int64(len(image)), Own{Key: "me"}); err != nil {
+		t.Fatal(err)
+	}
+	at, err := keepsAt(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		change func(b []byte)
+		parts  int
+		want   string
+	}{
+		"as it was put there": {func([]byte) {}, 2, "BytesOS"},
+		"only the first record": {func(b []byte) {
+			copy(b[at:], recordMark)
+			clear(b[at+place : at+2*place])
+		}, 2, "BytesOS"},
+		"only the second record": {func(b []byte) {
+			copy(b[at+place:], recordMark)
+			clear(b[at : at+place])
+		}, 2, "BytesOS"},
+		"no record":               {func(b []byte) { clear(b[at : at+2*place]) }, 2, "start area or FAT"},
+		"not our number":          {func(b []byte) { b[markAt]++ }, 2, "start area or FAT"},
+		"files of somebody":       {func(b []byte) { copy(b[firstPart*sector:], "\xeb\x52\x90NTFS    ") }, 2, "BytesOS, Windows"},
+		"files in a third one":    {func(b []byte) { copy(b[:], "\xeb\x52\x90NTFS    ") }, 3, "start area or FAT, Windows"},
+		"the table leads nowhere": {func(b []byte) { copy(b[tableAt+16+8:], "\xff\xff\xff\xff") }, 2, "start area or FAT"},
+	} {
+		dir := t.TempDir()
+		b := bytes.Clone(p.b)
+		c.change(b)
+		for i, what := range [][]byte{b, b[firstPart*sector : len(image)], b[at:], b}[:c.parts+1] {
+			n := "sda" + string("\x00123"[i])
+			if i == 0 {
+				n = "sda"
+			} else if err := os.MkdirAll(filepath.Join(dir, "sys", n), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, n), what, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := contents(dir, "sda", filepath.Join(dir, "sys")); got != c.want {
+			t.Errorf("%s: %q and not %q", name, got, c.want)
+		}
 	}
 }

@@ -190,6 +190,21 @@ func ownOf(d io.ReaderAt) (Own, error) {
 	return getOwn(d, at)
 }
 
+// hasOwn says whether BytesOS is on the disk, and looks at nothing but two marks for that
+func hasOwn(d io.ReaderAt) bool {
+	at, err := keepsAt(d)
+	if err != nil {
+		return false
+	}
+	b := make([]byte, sector)
+	for i := range int64(2) {
+		if _, err := d.ReadAt(b, at+i*place); err == nil && bytes.HasPrefix(b, recordMark) {
+			return true
+		}
+	}
+	return false
+}
+
 // keepsAt is the place on the disk for what this computer keeps
 func keepsAt(d io.ReaderAt) (int64, error) {
 	first := make([]byte, sector)

@@ -424,6 +424,21 @@ func TestCopyGoesWrong(t *testing.T) {
 			t.Error(all)
 		}
 	})
+	t.Run("it has it already", func(t *testing.T) {
+		s, _, _ := copyPhone(t, "")
+		s.beginCopy()
+		s.comes(t)
+		for on, want := range map[string]string{"BytesOS": "it forgets its home", "Windows": "save them first", "BytesOS, Windows": "save them first"} {
+			s.copy.disks[0].Contents = on
+			s.copy.asked, s.copy.at = &s.copy.disks[0], time.Now()
+			if say := newWords(s, c); !strings.Contains(say, want) || !strings.Contains(say, "On it now: "+on+".") {
+				t.Error(on, say)
+			}
+			if on == "BytesOS" {
+				picture(t, s, c, "copy-again")
+			}
+		}
+	})
 	for name, say := range map[string]func(http.ResponseWriter){
 		"it says no":         func(w http.ResponseWriter) { http.Error(w, "the disk gives back something else", 500) },
 		"a strange name":     func(w http.ResponseWriter) { io.WriteString(w, "me\n") },

@@ -559,7 +559,9 @@ func (s *Screen) copyPage(c *canvas) {
 		} else if k.stays != "" {
 			write(grey, "My small AI stays here: "+strings.TrimRight(k.stays, ". ")+".")
 		}
-		if d.Contents != "" {
+		if d.Contents == "BytesOS" { // see contents in ../plug/look.go
+			write(grey, "BytesOS was put on it before. If you go on, it forgets its home, if it has one, and the small programs on it.")
+		} else if d.Contents != "" {
 			write(grey, "To keep files from it, save them first: \"Its screen\", and there \"Save its files\".")
 		}
 		s.choice(c, main, "No, leave it", true, func(s *Screen) {

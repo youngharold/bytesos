@@ -331,6 +331,14 @@ func contents(dev, n, b string) string {
 			}
 		}
 	}
+	if len(parts) == 2 { // so many it has with BytesOS, and one of them starts the computer
+		if f, err := os.Open(filepath.Join(dev, n)); err == nil {
+			if hasOwn(f) {
+				found = append([]string{"BytesOS"}, slices.DeleteFunc(found, func(s string) bool { return s == "start area or FAT" })...)
+			}
+			f.Close()
+		}
+	}
 	return strings.Join(found, ", ")
 }
 
