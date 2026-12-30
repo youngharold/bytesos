@@ -110,6 +110,9 @@ func (s *Screen) matter(first bool) (*matterHouse, error) {
 		}
 	}
 	root, cable := s.root, s.plug.Card
+	if c, is := line.(*matter.Controller); is {
+		c.Road = newRoads(root, cable).find
+	}
 	l.matter = &matterHouse{matterLine: line, ready: func() { houseCards(root, cable) }, seen: map[string]matter.Light{}}
 	return l.matter, nil
 }

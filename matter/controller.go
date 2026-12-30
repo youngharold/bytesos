@@ -40,10 +40,15 @@ type Device struct {
 // Controller holds the lines to all devices of one Fabric. All its functions
 // can be used at the same time.
 type Controller struct {
-	m     *membership
-	link  *link
-	find  mdns.Client
-	look  time.Duration // how long to search for a device
+	m    *membership
+	link *link
+	find mdns.Client
+	look time.Duration // how long to search for a device
+
+	// Road, when it is set, is asked before a new line to a device is opened. Some devices are in a small
+	// network of their own, and somebody has to know the way there. It has to be set before the first use.
+	Road func(ctx context.Context, to []netip.Addr)
+
 	mu    sync.Mutex
 	lines map[uint64]*lineTo
 }
@@ -197,8 +202,20 @@ func (c *Controller) session(ctx context.Context, node uint64) (*session, error)
 		}
 		where = l.last
 	}
+	c.road(ctx, where)
 	l.s, err = c.link.openCase(ctx, c.m, where.to, where.timing, node)
 	return l.s, err
+}
+
+func (c *Controller) road(ctx context.Context, where place) {
+	if c.Road == nil {
+		return
+	}
+	var to []netip.Addr
+	for _, a := range where.to {
+		to = append(to, a.Addr())
+	}
+	c.Road(ctx, to)
 }
 
 // lost says that nobody at the other end has heard a message, so that the

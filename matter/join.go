@@ -127,6 +127,7 @@ func (c *Controller) pick(ctx context.Context, found <-chan mdns.Service, passco
 			running++
 			go func() {
 				where := placeOf(s)
+				c.road(ctx, where)
 				line, err := c.link.pase(ctx, where.to, where.timing, passcode)
 				results <- attempt{line, where, err}
 			}()
