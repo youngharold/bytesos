@@ -318,9 +318,12 @@ func (s *starter) itRuns() {
 	defer s.mu.Unlock()
 	if !s.runs {
 		s.runs = true
-		s.tell("BytesOS runs there.")
+		s.tell(ItRuns)
 	}
 }
+
+// ItRuns is said to a person then
+const ItRuns = "BytesOS runs there."
 
 // Mark is the word in the start line that is another one each time. Without it a computer that was started
 // before could still say that it runs, and we would take it for the next one

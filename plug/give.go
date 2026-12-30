@@ -102,19 +102,25 @@ type given struct {
 
 // giving is the page meanwhile
 func giving(said []string, done, whole, clever, alone bool) string {
-	news := strings.Join(said, "\n")
+	runs := slices.Contains(said, cable.ItRuns)
+	news := strings.Join(slices.DeleteFunc(slices.Clone(said), func(s string) bool { return s == cable.ItRuns }), "\n")
 	if done {
+		title, still := "BytesOS starts on the other computer", "If it stands still, switch it off and on, and choose the network again. Then it starts in another way."
+		if runs {
+			title, still = "BytesOS runs on the other computer", ""
+		}
 		keep := "To keep it there, choose Install BytesOS on its own screen. For that, leave this page open. It closes by itself after half an hour."
 		if clever {
 			keep = "The AI of this computer can go there too. Wake it there, or choose Install BytesOS on its own screen. For that, leave this page open. It closes by itself after half an hour."
 		}
 		if !whole {
-			keep = "It cannot be installed from here at its own screen. Its home can do it."
+			keep, still = "It cannot be installed from here at its own screen. Its home can do it.", ""
 		}
 		if alone {
 			keep += " A home can reach it only when it is on a router or in a Wi-Fi later."
 		}
-		return sheet("BytesOS starts on the other computer", "All its disks are locked, and nothing on them was changed. It is there only until it is switched off.", keep, news, "Esc ends this.")
+		l := []string{"All its disks are locked, and nothing on them was changed. It is there only until it is switched off.", keep, still, news, "Esc ends this."}
+		return sheet(title, slices.DeleteFunc(l, func(s string) bool { return s == "" })...)
 	}
 	l := []string{"Put the other one on a network cable of the same router. Switch it on, open its start menu, often with F12, and choose the network.",
 		"The next computer that asks gets BytesOS, and no other one. Nothing on its disks is changed."}

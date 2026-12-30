@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"bytesos/cable"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -88,6 +89,21 @@ func TestGivingPages(t *testing.T) {
 		if n := strings.Count(p, "\n"); n > 24 || strings.Contains(p, "\n\n\n") {
 			t.Errorf("%d lines:\n%s", n, p)
 		}
+	}
+	card := "52:54:00:12:34:56"
+	back := []string{card + " asks for a system. It gets BytesOS.", card + " has come back without a word from BytesOS. This time it starts in a careful way.",
+		card + " has come back without a word from BytesOS. This time it starts with as little as possible, which is slow.",
+		card + " has come back again without a word from BytesOS. It gets nothing more. BytesOS cannot start on it yet, or does not know its network card. Its screen says which."}
+	p := giving(back, true, true, true, true)
+	if n := strings.Count(p, "\n"); n > 24 || !strings.Contains(p, "stands still") || !strings.Contains(p, "BytesOS starts on") {
+		t.Errorf("%d lines:\n%s", n, p)
+	}
+	p = giving(append(back[1:3:3], cable.ItRuns), true, true, true, true)
+	if n := strings.Count(p, "\n"); n > 24 || strings.Contains(p, "stands still") || !strings.Contains(p, "BytesOS runs on") || strings.Contains(p, cable.ItRuns) || strings.Contains(p, "\n\n\n") {
+		t.Errorf("%d lines:\n%s", n, p)
+	}
+	if p = giving(nil, true, false, false, false); strings.Contains(p, "stands still") || strings.Contains(p, "\n\n\n") {
+		t.Error("it would get nothing:", p)
 	}
 	if got := startWord("quiet plug.net plug.from=fe80::1/2/3 x", "plug.from="); got != "fe80::1/2/3" || startWord("a b", "plug.from=") != "" {
 		t.Error(got)

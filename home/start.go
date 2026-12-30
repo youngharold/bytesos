@@ -42,7 +42,7 @@ func startOne(out io.Writer, name, drive string, only net.HardwareAddr) error {
 			if ai != "" {
 				also = ", and it can fetch its AI"
 			}
-			fmt.Fprintf(out, "For half an hour it can also be put on a disk at its own screen%s. Ctrl+C ends that.\n", also)
+			fmt.Fprintf(out, "For half an hour it can also be put on a disk at its own screen%s. Ctrl+C ends that.\nIf it stands still, switch it off and on, and choose the network again. Then it starts in another way.\n", also)
 		}
 	}}.Start(context.Background())
 }
