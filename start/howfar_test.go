@@ -534,9 +534,14 @@ func TestFarPages(t *testing.T) {
 				if one.far.stage < farMenu {
 					continue
 				}
-				if got := newWords(s, c); strings.Contains(got, `ap "Once more"`) && strings.Count(got, "Once more") < 2 {
-					t.Errorf("%s: it speaks of a button that is not there", name)
+				read := s.howFar.at
+				for _, s.howFar.at = range []time.Time{read, at.Add(-time.Second)} { // something is read now and then, and still it does not go on
+					if got := newWords(s, c); strings.Contains(got, `ap "Once more"`) != (strings.Count(got, "Once more") > 1) {
+						t.Errorf("%s: it speaks of a button that is not there", name)
+					}
 				}
+				s.howFar.at = read
+				s.draw(c)
 				if stopped := name != "menu" && name != "loads" && name != "starts" && name != "runs"; stopped != slices.ContainsFunc(s.places, func(p place) bool { return p.say == "Once more" }) {
 					t.Errorf("%s: one can try once more: %v", name, !stopped)
 				} else if !stopped {

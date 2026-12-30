@@ -631,19 +631,32 @@ func (s *Screen) farAnew() {
 		s.follower.anew.Store(true)
 		s.follower.far.Store(nil)
 	}
-	if k := s.keys; k.maker != "" && k.key != "" && !k.deaf { // it is the same computer, so it needs the same key
+}
+
+// farOnceMore: a person begins anew with the same computer, so it needs the same key. Not if it took
+// none: then somebody has to press it on its own keyboard, and the page says so
+func (s *Screen) farOnceMore() {
+	s.farAnew()
+	if k := s.keys; k.maker != "" && k.key != "" && !k.deaf && k.own == "" && !s.plug.Alone {
 		s.pressKey(k.maker, k.key)
 	}
 }
 
 // farOut: while it loads, it cannot do without the cable. Afterwards it has everything
 func (s *Screen) farOut() bool {
-	return (s.howFar.stage == farMenu || s.howFar.stage == farLoads) && !s.plug.Power && !s.plug.Heard
+	return (s.howFar.stage == farMenu || s.howFar.stage == farLoads) && s.keys.gone >= 2
 }
 
 // farSays is one line for the top of the page and for the start page
 func (s *Screen) farSays() string {
-	switch h := s.howFar; h.stage {
+	h := s.howFar
+	switch {
+	case s.farOut():
+		return "nobody on the cable"
+	case h.stage == farLoads && s.now.Sub(h.at) >= farQuiet:
+		return fmt.Sprintf("it stopped at %d %%", h.percent)
+	}
+	switch h.stage {
 	case farLooked, farHalf:
 		return "it looked at me"
 	case farMenu:
@@ -667,8 +680,13 @@ const (
 	farSilent = 3 * time.Minute  // so long an old computer may take to unpack and begin
 )
 
-// howFarPage is there while the computer starts from this phone, in place of what to do for that
-func (s *Screen) howFarPage(c *canvas, y *int, write func(rgb, string)) {
+// howFarPage is there while the computer starts from this phone, in place of what to do for that.
+// asks: it speaks of "Once more", so that button has to be there
+func (s *Screen) howFarPage(c *canvas, y *int, say func(rgb, string)) (asks bool) {
+	write := func(k rgb, t string) {
+		asks = asks || strings.Contains(t, `"Once more"`)
+		say(k, t)
+	}
 	h, quiet := s.howFar, s.now.Sub(s.howFar.at)
 	switch h.stage {
 	case farRuns:
@@ -732,6 +750,7 @@ func (s *Screen) howFarPage(c *canvas, y *int, write func(rgb, string)) {
 		write(paint["down"], fmt.Sprintf("It stopped after %d %%.", h.percent))
 		write(white, "Switch it off, wait five seconds, and try another of its USB ports or another cable. Tap \"Once more\" before you switch it on.")
 	}
+	return asks
 }
 
 // farNext says what a new start does differently

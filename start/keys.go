@@ -20,6 +20,7 @@ type keying struct {
 	took       string    // the key that it has taken
 	running    bool      // it was on when somebody tapped: then its old system takes the keys
 	dark       int       // so often in a row nobody was there
+	gone       int       // and so often nothing was on the cable
 	choose     bool      // somebody wants to see the makers again
 }
 
@@ -79,6 +80,9 @@ func (s *Screen) takesKeys() bool { return s.plug.Taken >= 2 && !s.keys.deaf && 
 // mindKeys looks after our keyboard each time the state of the cable is read.
 func (s *Screen) mindKeys() {
 	k := &s.keys
+	if k.gone++; s.plug.Power || s.plug.Heard {
+		k.gone = 0
+	}
 	switch {
 	case s.plug.Card == "" || s.plug.Alone || !s.plug.Power && !s.plug.Heard: // nobody there, or the next one
 		k.deaf, k.took, k.choose, k.running = false, "", false, false

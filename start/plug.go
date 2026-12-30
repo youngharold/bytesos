@@ -449,17 +449,10 @@ func (s *Screen) plugPage(c *canvas) {
 		}
 	case s.howFar.stage >= farMenu:
 		y = s.head(c, "Start a computer", s.farSays(), grey) + 120
-		s.howFarPage(c, &y, write)
-		stop, anew := func(s *Screen) { s.setPlug("off") }, func(s *Screen) { s.farAnew() }
-		switch {
-		case s.farStopped() && (s.howFar.stage == farLoads || s.farOut()): // there is nothing else to do
-			button("Once more", anew)
-			s.second(c, "Stop being the plug", stop)
-		case s.farStopped():
-			button("Stop being the plug", stop)
-			s.second(c, "Once more", anew)
-		default:
-			button("Stop being the plug", stop)
+		asks := s.howFarPage(c, &y, write)
+		s.choice(c, rect{margin, c.h - 270, min(wide, 900), 150}, "Stop being the plug", !asks, func(s *Screen) { s.setPlug("off") })
+		if asks || s.farStopped() { // always in its own place: a late tap must not stop the plug
+			s.choice(c, c.second(), "Once more", asks, func(s *Screen) { s.farOnceMore() })
 		}
 	case s.plug.Alone:
 		y = s.head(c, "Start a computer", s.farSays(), grey) + 120
@@ -570,9 +563,12 @@ func pick[T any](first bool, a, b T) T {
 // second is a button for what is needed less often, next to the first one or
 // above it
 func (s *Screen) second(c *canvas, say string, do func(*Screen)) {
-	r := rect{margin + 924, c.h - 270, min(c.w-2*margin-924, 900), 150}
+	s.choice(c, c.second(), say, false, do)
+}
+
+func (c *canvas) second() rect {
 	if c.w < c.h {
-		r = rect{margin, c.h - 450, min(c.w-2*margin, 900), 150}
+		return rect{margin, c.h - 450, min(c.w-2*margin, 900), 150}
 	}
-	s.choice(c, r, say, false, do)
+	return rect{margin + 924, c.h - 270, min(c.w-2*margin-924, 900), 150}
 }
