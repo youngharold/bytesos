@@ -70,9 +70,13 @@ func (s *store) read(name string) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
-// need gives the files that the drive has not, for these drivers and all that they need
+// need gives the files that the drive has not, for these drivers and all that they need. What is on the drive
+// has all it needs there
 func (s *store) need(names []string) (files []string) {
 	for todo := slices.Clone(names); len(todo) > 0; todo = todo[1:] {
+		if s.own.File[todo[0]] != "" {
+			continue
+		}
 		for _, f := range s.all.Order(todo[0]) {
 			if n := drivers.Name(f); s.own.File[n] == "" && !slices.Contains(files, f) {
 				files, todo = append(files, f), append(todo, n)
@@ -131,14 +135,24 @@ type there struct {
 	wait time.Duration
 }
 
-func (t there) lacks() (all []lack, err error) {
+// report gives what the computer lacks, and whether BytesOS is on one of its disks
+func (t there) report() (lacks []lack, installed bool, err error) {
 	var b strings.Builder
 	if err := t.ask("GET", "/report", nil, 0, &b); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var r struct{ Missing []lack }
-	err = json.Unmarshal([]byte(b.String()), &r)
-	return r.Missing, err
+	var r struct {
+		Missing []lack
+		OwnDisk string `json:"own_disk"`
+	}
+	if err := json.Unmarshal([]byte(b.String()), &r); err != nil {
+		return nil, false, err
+	}
+	r.Missing = r.Missing[:min(len(r.Missing), 8)] // it never says more, see ../plug/missing.go
+	for i, l := range r.Missing {
+		r.Missing[i].Kind, r.Missing[i].ID, r.Missing[i].Alias = l.Kind[:min(len(l.Kind), 40)], l.ID[:min(len(l.ID), 20)], l.Alias[:min(len(l.Alias), 200)]
+	}
+	return r.Missing, r.OwnDisk != "", nil
 }
 
 // runs says how long it runs already
@@ -152,68 +166,41 @@ func (t there) runs() (time.Duration, error) {
 	return time.Duration(s * float64(time.Second)), err
 }
 
-// bring gives a computer the drivers that it lacks. With keep they stay on its disk
-func bring(t there, file string, keep bool, out io.Writer) error {
-	s, err := openStore(file)
-	if err != nil {
-		return err
+// brought are the drivers in use there that the drive has not: home has brought them before
+func (t there) brought(s *store) (names []string, err error) {
+	var b strings.Builder
+	if err := t.ask("GET", "/file?path=/proc/modules", nil, 0, &b); err != nil {
+		return nil, err
 	}
-	defer s.zip.Close()
-	lacks, err := t.lacks()
-	if err != nil {
-		return err
-	}
-	if len(lacks) == 0 {
-		fmt.Fprintln(out, "Nothing is lacking there: every part that BytesOS can use has its driver.")
-		return nil
-	}
-	var names []string
-	var hope []lack
-	for _, l := range lacks {
-		its := s.all.For(l.Alias)
-		switch files := s.need(its); {
-		case l.Alias == "":
-			fmt.Fprintf(out, "%s: the BytesOS there is too old to say more about it. Update that first.\n", l)
-		case len(its) == 0:
-			fmt.Fprintf(out, "%s: Linux has no driver for it that could help here.\n", l)
-		case l.File && len(files) == 0:
-			fmt.Fprintf(out, "%s: its driver %s is there already, so it needs something else.%s\n", l, its[0], s.hint(its))
-		default:
-			fmt.Fprintf(out, "%s: its driver is %s.\n", l, strings.Join(its, " or "))
-			names, hope = append(names, its...), append(hope, l)
-		}
-	}
-	if len(hope) == 0 {
-		return errors.New("there is nothing that home could bring")
-	}
-	var modules strings.Builder // what home has brought before must not be gone afterwards
-	if err := t.ask("GET", "/file?path=/proc/modules", nil, 0, &modules); err != nil {
-		return err
-	}
-	for l := range strings.Lines(modules.String()) {
-		if n, _, _ := strings.Cut(l, " "); s.own.File[n] == "" && s.all.File[n] != "" && !slices.Contains(names, n) {
+	for l := range strings.Lines(b.String()) {
+		if n, _, _ := strings.Cut(l, " "); s.own.File[n] == "" && s.all.File[n] != "" {
 			names = append(names, n)
 		}
 	}
+	return
+}
+
+// start sends a BytesOS with these drivers, waits until it runs, and gives what the computer lacks then
+func (t there) start(s *store, names []string, hope []lack, keep bool) (lacks []lack, err error) {
 	more, err := s.addition(s.need(names))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	dir, err := os.MkdirTemp("", "bytesos")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.RemoveAll(dir)
 	for _, n := range []string{"kernel", "system"} {
 		b, err := s.read(n)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if n == "system" { // each part of it begins at a multiple of four
 			b = append(append(b, make([]byte, (4-len(b)%4)%4)...), more...)
 		}
 		if err := os.WriteFile(filepath.Join(dir, n), b, 0o600); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	v := url.Values{}
@@ -221,45 +208,123 @@ func bring(t there, file string, keep bool, out io.Writer) error {
 		v.Set("keep", "1")
 	}
 	if err := t.send("/system", v, [][2]string{{"kernel", filepath.Join(dir, "kernel")}, {"system", filepath.Join(dir, "system")}}, io.Discard); err != nil {
-		return err
+		return nil, err
 	}
 	sent := time.Now()
-	fmt.Fprintf(out, "It has them, %d KB, and starts again.\n", len(more)>>10)
-	again, end := false, sent.Add(100*t.wait)
-	for time.Now().Before(end) {
+	again, good, silent := false, 0, 0
+	for end := sent.Add(100 * t.wait); time.Now().Before(end); {
 		time.Sleep(t.wait)
 		t.look()
-		if up, err := t.runs(); err != nil || up > time.Since(sent) { // that is still the one before
+		up, err := t.runs()
+		if err == nil && up > time.Since(sent) { // that is still the one before
 			continue
 		}
-		if !again { // from now on it has a while to find its parts
-			again, end = true, time.Now().Add(10*t.wait)
+		var now []lack
+		if err == nil {
+			if !again { // from here on it has a while to find its parts
+				again, end = true, time.Now().Add(10*t.wait)
+			}
+			now, _, err = t.report()
 		}
-		if lacks, err = t.lacks(); err != nil {
+		if err != nil { // a driver can also take the computer down, some time after the start
+			silent++
 			continue
 		}
-		if !slices.ContainsFunc(hope, func(l lack) bool { return still(lacks, l) }) {
-			break
+		lacks, good, silent = now, good+1, 0
+		if good > 1 && !slices.ContainsFunc(hope, func(l lack) bool { return still(lacks, l) }) {
+			return lacks, nil
 		}
 	}
 	if !again {
-		return errors.New("it does not answer. When it is switched off and on again, the BytesOS before starts")
+		return nil, errors.New("it does not answer. When it is switched off and on again, the BytesOS before starts")
 	}
-	bad := 0
-	for _, l := range hope {
-		if still(lacks, l) {
-			bad++
-			fmt.Fprintf(out, "%s: still not used.%s\n", l, s.hint(s.all.For(l.Alias)))
-		} else {
-			fmt.Fprintf(out, "%s: it works now.\n", l)
+	if good == 0 || silent > 2 {
+		return nil, errors.New("it started with them, and then it did not answer any more. When it is switched off and on again, the BytesOS before starts")
+	}
+	return lacks, nil
+}
+
+// bring gives a computer the drivers that it lacks, and always tries them in its memory first. With keep those
+// that helped stay on its disk, and those from before as well
+func bring(t there, file string, keep bool, out io.Writer) error {
+	s, err := openStore(file)
+	if err != nil {
+		return err
+	}
+	defer s.zip.Close()
+	lacks, installed, err := t.report()
+	if err != nil {
+		return err
+	}
+	if keep && !installed {
+		return errors.New("BytesOS is not on a disk of this computer, so nothing can stay there. It works without the word keep")
+	}
+	before, err := t.brought(s)
+	if err != nil {
+		return err
+	}
+	var hope []lack
+	for _, l := range lacks {
+		its := s.all.For(l.Alias)
+		switch {
+		case l.Alias == "":
+			fmt.Fprintf(out, "%s: the BytesOS there is too old to say more about it. Update that first.\n", l)
+		case len(its) == 0:
+			fmt.Fprintf(out, "%s: Linux has no driver for it that could help here.\n", l)
+		case l.File && len(s.need(its)) == 0:
+			fmt.Fprintf(out, "%s: its driver %s is there already, so it needs something else.%s\n", l, its[0], s.hint(its))
+		default:
+			fmt.Fprintf(out, "%s: its driver is %s.\n", l, strings.Join(its, " or "))
+			hope = append(hope, l)
 		}
 	}
-	if bad == len(hope) {
-		return errors.New("what home brought has not helped")
+	if len(lacks) == 0 {
+		fmt.Fprintln(out, "Nothing is lacking there: every part that BytesOS can use has its driver.")
 	}
-	if !keep {
-		fmt.Fprintln(out, "That lasts until it is switched off. To keep it, when BytesOS is on its disk, say the same again with keep at the end.")
+	names := slices.Clone(before)
+	if len(hope) > 0 {
+		for _, l := range hope {
+			names = append(names, s.all.For(l.Alias)...)
+		}
+		fmt.Fprintln(out, "It gets them now and starts again.")
+		if lacks, err = t.start(s, names, hope, false); err != nil {
+			return err
+		}
+		names = slices.Clone(before)
+		var works []lack
+		for _, l := range hope {
+			if still(lacks, l) {
+				fmt.Fprintf(out, "%s: still not used.%s\n", l, s.hint(s.all.For(l.Alias)))
+				continue
+			}
+			fmt.Fprintf(out, "%s: it works now.\n", l)
+			works, names = append(works, l), append(names, s.all.For(l.Alias)...)
+		}
+		if hope = works; len(works) == 0 {
+			return errors.New("what home brought has not helped")
+		}
+		if !keep {
+			fmt.Fprintln(out, "That lasts until it is switched off. To keep it, when BytesOS is on its disk, say the same again with keep at the end.")
+			return nil
+		}
 	}
+	switch {
+	case len(names) > 0 && keep:
+	case len(lacks) == 0:
+		return nil
+	default:
+		return errors.New("there is nothing that home could bring")
+	}
+	fmt.Fprintln(out, "Now it goes onto the disk, and the computer starts from there.")
+	if lacks, err = t.start(s, names, hope, true); err != nil {
+		return err
+	}
+	for _, l := range hope {
+		if still(lacks, l) {
+			return fmt.Errorf("%s: from the disk it does not work", l)
+		}
+	}
+	fmt.Fprintln(out, "It stays.")
 	return nil
 }
 

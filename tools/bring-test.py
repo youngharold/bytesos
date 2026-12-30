@@ -40,7 +40,8 @@ def test(kind):
     for _ in range(20):
         if c.home("-on", me, "hello")[1] == "BytesOS": break
         time.sleep(1)
-    said = c.home("-on", me, "drivers", STORE, "keep", wait=400); assert said[0] == 0 and "it works now." in said[1], said
+    said = c.home("-on", me, "drivers", STORE, wait=300); assert said[0] == 0 and "it works now." in said[1], said    # first without a promise
+    said = c.home("-on", me, "drivers", STORE, "keep", wait=300); assert said[0] == 0 and "It stays." in said[1], said     # and that can stay
     time.sleep(5); c.off(); c.on(False)           # the power is gone, and it comes back with the driver
     for _ in range(100):
         x = c.home("-on", me, "report")
