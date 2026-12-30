@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -38,6 +39,9 @@ type mine struct {
 	Cards []string `json:"cards,omitempty"` // its network cards, to call it when it is off
 	Off   bool     `json:"off,omitempty"`   // it was switched off from here
 	Moved bool     `json:"moved,omitempty"` // its last network card belongs to another one now
+
+	Kind   string `json:"kind,omitempty"`   // its model, when there is more than one of it
+	Number int    `json:"number,omitempty"` // and which one it is then
 }
 
 // sight is what one of them has just said
@@ -183,21 +187,78 @@ func (s *Screen) remember(m mine) error {
 	return s.writeMine(all)
 }
 
-// another is what the next one is called. Many a house has two of the same model, and the second one
-// gets a number that it keeps
-func another(label string, all []mine) string {
-	has := func(l string) bool {
-		return slices.ContainsFunc(all, func(m mine) bool { return strings.EqualFold(strings.TrimSpace(m.Label), l) })
-	}
-	if label = strings.TrimSpace(label); label == "" || !has(label) {
-		return label
-	}
-	r := []rune(label)
-	for n := 2; ; n++ { // see labelled, which takes no more than 40 letters
-		if l := fmt.Sprintf("%s %d", strings.TrimSpace(string(r[:min(len(r), 36)])), n); !has(l) {
-			return l
+func (m mine) kind() string { return cmp.Or(m.Kind, strings.TrimSpace(m.Label)) }
+
+// apart gives a new one a name that means no other. As soon as there are two of one model, all of them
+// get a number and keep it: "the Dell" must not be the first one when there is a second. A name that is
+// taken, because a button of the owner still says it, is left out
+func apart(m mine, all []mine, taken func(string) bool) (mine, []mine) {
+	kind, n, same := m.kind(), 0, false
+	for _, o := range all {
+		if strings.EqualFold(o.kind(), kind) {
+			same, n = true, max(n, o.Number)
 		}
 	}
+	if !same || kind == "" {
+		return m, all
+	}
+	r := []rune(kind)
+	next := func(m *mine) {
+		for m.Kind = kind; ; {
+			n++ // see labelled, which takes no more than 40 letters
+			l := fmt.Sprintf("%s %d", strings.TrimSpace(string(r[:min(len(r), 36)])), n)
+			if !taken(l) && !slices.ContainsFunc(all, func(o mine) bool { return strings.EqualFold(o.Label, l) }) {
+				m.Label, m.Number = l, n
+				return
+			}
+		}
+	}
+	all = slices.Clone(all)
+	for i := range all {
+		if o := &all[i]; o.Number == 0 && strings.EqualFold(o.kind(), kind) {
+			next(o)
+		}
+	}
+	next(&m)
+	return m, all
+}
+
+// adds writes down a new one. It says what that one is called, and the one before it, when that has
+// got a new name as well. The buttons of the owner go on meaning the same computers
+func (s *Screen) adds(m mine) (called, other string, err error) {
+	before := s.ours()
+	s.readButtons()
+	says := func(name string) func(string) bool {
+		return func(do string) bool {
+			return strings.EqualFold(do, "stop "+name) || strings.EqualFold(do, "wake "+name)
+		}
+	}
+	m, all := apart(m, before, func(l string) bool {
+		return slices.ContainsFunc(s.buttons.all, func(b *keptButton) bool { return slices.ContainsFunc(b.Do, says(l)) })
+	})
+	if s.fleet.all = all; s.remember(m) != nil {
+		s.fleet.all = before
+		return "", "", errors.New("it is not on the list")
+	}
+	changed := false
+	was, is := labelled(before), labelled(all)
+	for i := range was {
+		if was[i] == is[i] {
+			continue
+		}
+		other = is[i]
+		for _, b := range s.buttons.all {
+			for j, do := range b.Do {
+				if says(was[i])(do) {
+					b.Do[j], changed = do[:len("stop ")]+is[i], true
+				}
+			}
+		}
+	}
+	if changed {
+		s.writeButtons()
+	}
+	return m.Label, other, nil
 }
 
 func (s *Screen) forgetMine(name string) {

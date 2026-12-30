@@ -257,6 +257,7 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 	s.nears = make(chan []view.Near, 1)
 	house, answers := make(chan news, 1), make(chan reply, 1)
 	found, finding, missed := make(chan *Computer, 1), false, 0
+	var sameWhy syscall.Errno // only the one that looks for a computer has this, and there is only one at a time
 	asking := false
 	look := func() {
 		if !asking {
@@ -578,10 +579,12 @@ func run(s *Screen, p *panel, c *canvas, touches <-chan finger, turns <-chan str
 				finding = true
 				go func(card string) {
 					c, err := findComputer(card)
-					// While no computer is there, the card has no address yet
-					if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) && !errors.Is(err, syscall.ENETUNREACH) && !errors.Is(err, syscall.EADDRNOTAVAIL) {
+					// While no computer is there, the card has no address, and this comes every two seconds
+					var why syscall.Errno
+					if errors.As(err, &why); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) && (why == 0 || why != sameWhy) {
 						log.Print("cable: ", err)
 					}
+					sameWhy = why
 					found <- c
 				}(s.plug.Card)
 			}

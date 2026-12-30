@@ -585,23 +585,102 @@ func TestGiveHomeLost(t *testing.T) {
 	}
 }
 
-func TestAnother(t *testing.T) {
+func TestApart(t *testing.T) {
 	long := strings.Repeat("ä", 60)
-	var all []mine
-	for i, l := range [][2]string{{"Dell OptiPlex 755", "Dell OptiPlex 755"}, {" dell optiplex 755", "dell optiplex 755 2"}, {"Dell OptiPlex 755", "Dell OptiPlex 755 3"}, {"HP", "HP"}, {"", ""}, {"", ""}, {long, long}, {long, long[:72] + " 2"}, {long, long[:72] + " 3"}} {
-		got := another(l[0], all)
-		if got != l[1] {
-			t.Errorf("%q is called %q and not %q", l[0], got, l[1])
+	cut := string([]rune(long)[:36])
+	s := &Screen{root: t.TempDir()}
+	os.MkdirAll(s.root+"/data/settings", 0o755)
+	list := func() (l []string) {
+		for _, m := range s.ours() {
+			l = append(l, m.Label)
 		}
-		all = append(all, mine{Name: aName(byte(i + 1)), Label: got})
+		return
 	}
-	all = slices.Delete(all, 1, 2) // the third one keeps its number, and the next one takes the free place
-	if got := another("Dell OptiPlex 755", all); got != "Dell OptiPlex 755 2" {
-		t.Error("after one has gone:", got)
-	}
-	for i, l := range labelled(all) {
-		if strings.Contains(l, "(") && all[i].Label != "" {
-			t.Errorf("%q is still not one of them alone: %q", all[i].Label, l)
+	id := byte(0)
+	add := func(label, called, other string) {
+		t.Helper()
+		id++
+		if c, o, err := s.adds(mine{Name: aName(id), Label: label}); err != nil || c != called || o != other {
+			t.Errorf("%q is called %q and the other one %q, not %q and %q, %v", label, c, o, called, other, err)
 		}
+	}
+	add("Dell", "Dell", "")
+	add("Dell 755", "Dell 755", "") // another model, whatever it is called
+	s.buttons = buttons{read: true, all: []*keptButton{{"Night", []string{"lights off", "stop Dell", "stop dell 755"}}}}
+	add(" dell", "dell 2", "dell 1")
+	if do := s.buttons.all[0].Do; !slices.Equal(do, []string{"lights off", "stop dell 1", "stop dell 755"}) {
+		t.Error("the button means another computer now:", do)
+	}
+	if b, err := os.ReadFile(filepath.Join(s.root, ownButtons)); err != nil || !strings.Contains(string(b), "stop dell 1") {
+		t.Error("and it is not written down:", string(b), err)
+	}
+	add("Dell", "Dell 3", "")
+	add(long, long, "")
+	add(long, cut+" 2", cut+" 1")
+	s.buttons.all = append(s.buttons.all, &keptButton{"Work", []string{"wake Dell 3"}})
+	s.forgetMine(aName(4))
+	add("Dell", "Dell 4", "") // a button still says the name of the one that has gone
+	s.buttons.all = nil
+	s.forgetMine(aName(1))
+	s.forgetMine(aName(3))
+	add("Dell", "Dell 5", "")
+	add("", "", "")
+	s.fleet = fleet{} // as after a new start
+	add("dell", "dell 6", "")
+	if l := list(); !slices.Equal(l, []string{"Dell 755", cut + " 1", cut + " 2", "Dell 4", "Dell 5", "", "dell 6"}) {
+		t.Errorf("%q", l)
+	}
+	for i, l := range labelled(s.ours()) {
+		if strings.Contains(l, "(") && s.ours()[i].Label != "" {
+			t.Errorf("%q does not mean one of them", l)
+		}
+	}
+	// A list from before there were numbers
+	s.writeMine([]mine{{Name: aName(20), Label: "HP"}, {Name: aName(21), Label: "HP"}})
+	s.buttons.all = []*keptButton{{"Off", []string{"stop HP (" + aName(21)[:10] + ")"}}}
+	id = 30
+	add("HP", "HP 3", "HP 2")
+	if do := s.buttons.all[0].Do[0]; do != "stop HP 2" {
+		t.Error("the button means another computer now:", do)
+	}
+	// Nothing changes when it cannot be written
+	os.RemoveAll(s.root)
+	if _, _, err := s.adds(mine{Name: aName(40), Label: "Dell 755"}); err == nil || slices.Contains(list(), "Dell 755 1") {
+		t.Error("the names have changed, but not in the storage:", list(), err)
+	}
+}
+
+// With two of one model, a wish that does not say which means neither
+func TestWhichDell(t *testing.T) {
+	s, _ := ourPhone(t)
+	s.writeMine(nil)
+	s.adds(mine{Name: aName(1), Label: "Dell"})
+	if _, ok := s.find("stop Dell"); !ok {
+		t.Error("the only one cannot be switched off")
+	}
+	s.adds(mine{Name: aName(2), Label: "Dell"})
+	for do, want := range map[string]bool{"stop Dell": false, "switch off Dell": false, "stop Dell 1": true, "stop Dell 2": true} {
+		if a, ok := s.find(do); ok != want {
+			t.Errorf("%q: %v %q", do, ok, a.title)
+		}
+	}
+	freezer := &bulb{Name: "Freezer", Plug: true}
+	for asked, want := range map[string]bool{"the freezer off": true, "the freezer off at 2": false, "the Dell and the freezer off": true} {
+		if got := mentions(asked, freezer, true, false, []*bulb{freezer}, s.otherNames()...); got != want {
+			t.Errorf("%q: %v", asked, got)
+		}
+	}
+	c, _ := newCanvas(1440, 2560, topLeft)
+	s.way = []visit{{page: "home"}, {page: "plug"}, {page: "copy"}}
+	for name, k := range map[string]copying{
+		"two":  {who: "x", name: aName(2), done: true, label: "Dell", called: "Dell 2", other: "Dell 1", joined: "joined", minded: "yes"},
+		"many": {who: "x", name: aName(2), done: true, label: "Dell", called: "Dell 3"},
+		"one":  {who: "x", name: aName(2), done: true, label: "Dell", called: "Dell"},
+	} {
+		s.copy = k
+		if w := newWords(s, c); strings.Contains(w, `"Dell 1" from now on`) != (name == "two") || strings.Contains(w, "I know more of this kind") != (name == "many") {
+			t.Error(name, w)
+		}
+		picture(t, s, c, "done-"+name)
 	}
 }

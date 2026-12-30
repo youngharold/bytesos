@@ -496,7 +496,7 @@ func (s *Screen) plugPage(c *canvas) {
 			}
 		}
 		n := pick(c.w < c.h, 3, 6)
-		if deaf { // fewer, with more to say
+		if deaf && !hears { // fewer, with more to say
 			n = pick(c.w < c.h, 2, 4)
 		}
 		w := (wide - 24*(n-1)) / n

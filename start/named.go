@@ -114,8 +114,8 @@ func mentions(asked string, b *bulb, off, timed bool, all []*bulb, others ...str
 	for _, o := range append(slices.Clone(all), b) {
 		things, rooms = append(things, wordsOf(o.Name)...), append(rooms, wordsOf(o.Room)...)
 	}
-	for _, o := range others {
-		things = append(things, wordsOf(o)...)
+	for _, o := range others { // but not the 2 of "Dell 2": in "the freezer off at 2" it is a time
+		things = append(things, slices.DeleteFunc(wordsOf(o), func(w string) bool { return len(w) < 3 && strings.Trim(w, "0123456789") == "" })...)
 	}
 	for i, w := range said {
 		digits := strings.Trim(w, "0123456789") == ""
