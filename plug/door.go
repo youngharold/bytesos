@@ -96,7 +96,7 @@ type doorway struct {
 func (d *doorway) lets(k ed25519.PublicKey) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return (d.phone == nil || d.phone.Equal(k) || d.isFriend(k)) && !d.sent[string(k)]
+	return (d.phone == nil || d.phone.Equal(k) || d.isFriend(k) || d.isHub(k)) && !d.sent[string(k)]
 }
 
 // mine is the key of this door, nil as long as it has none
@@ -408,6 +408,7 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 	}
 	if d.work != nil {
 		d.work.handle(mux, &d.busy)
+		d.handlePool(mux)
 	} else if d.bring != nil {
 		d.hand(mux)
 	}
@@ -416,6 +417,14 @@ func (d *doorway) handler(report, log func() []byte, all func(io.Writer) error) 
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := door.Other(r.TLS)
+		if d.isHub(who) { // one way is open to it, and nothing else, see pool.go
+			if r.Method+" "+r.URL.Path != "GET "+carryPath || d.over != nil && d.over() {
+				http.Error(w, "only its home may do that", http.StatusForbidden)
+				return
+			}
+			d.carry(w, r)
+			return
+		}
 		friend := d.isFriend(who)
 		if !friend && !d.first(who) {
 			http.Error(w, "another phone was here first", http.StatusForbidden)

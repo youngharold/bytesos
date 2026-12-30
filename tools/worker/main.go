@@ -5,6 +5,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net"
@@ -46,6 +47,15 @@ func main() {
 				w.(http.Flusher).Flush()
 				time.Sleep(700 * time.Millisecond)
 			}
+		})
+		http.HandleFunc("/sum", func(w http.ResponseWriter, r *http.Request) { // of a large file that it has
+			h := sha256.New()
+			f, err := os.Open("/job/big")
+			if err == nil {
+				_, err = io.Copy(h, f)
+				f.Close()
+			}
+			fmt.Fprintf(w, "%x %v", h.Sum(nil), err)
 		})
 		fmt.Println("I listen")
 		fmt.Println(http.Serve(l, nil))
@@ -119,11 +129,15 @@ func thief() {
 		fmt.Println("OPEN? it cannot see what came along")
 	}
 	read := func(f string) error { _, err := os.ReadFile(f); return err }
-	for _, f := range []string{"/proc/meminfo", "/proc/cpuinfo", "/proc/cmdline", "/proc/kallsyms", "/proc/sys/kernel/hostname", "/proc/mounts", "/sys/block", "/dev/sda", "/dev/mem", "/dev/kmsg", "/old/init", "/init", "/run/work", "/etc/passwd"} {
+	for _, f := range []string{"/proc/meminfo", "/proc/cpuinfo", "/proc/cmdline", "/proc/kallsyms", "/proc/sys/kernel/hostname", "/proc/mounts", "/sys/block", "/dev/sda", "/dev/mem", "/dev/kmsg", "/old/init", "/init", "/run/work", "/etc/passwd", "/dev/loop0", "/dev/loop-control", "/run/work/stays"} {
 		try("reading "+f, read(f))
 	}
-	for _, f := range []string{"/x", "/job/x", "/dev/x", "/proc/x", "/proc/sysrq-trigger", "/job/worker"} {
+	for _, f := range []string{"/x", "/job/x", "/dev/x", "/proc/x", "/proc/sysrq-trigger", "/job/worker", "/job/big"} {
 		try("writing "+f, os.WriteFile(f, []byte("x"), 0o755))
+	}
+	var fs syscall.Statfs_t
+	if syscall.Statfs("/job/big", &fs) == nil { // of which kind, and what is not allowed there
+		fmt.Printf("the large file: %x %x\n", uint32(fs.Type), fs.Flags&15)
 	}
 	all, _ := filepath.Glob("/proc/[0-9]*")
 	if len(all) != 1 {

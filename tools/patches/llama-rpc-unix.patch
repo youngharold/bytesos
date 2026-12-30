@@ -1,0 +1,102 @@
+Let the RPC transport of llama.cpp speak through a UNIX socket.
+
+A host that begins with "/" is the path of a socket, and the port is ignored:
+    ggml-rpc-server -H /talk/part.sock
+    llama-server --rpc /talk/part.sock:1
+The programs that calculate a part of a model then need no network of their own. What
+carries their words to another device is the door of BytesOS, which knows whom it lets in.
+Made for llama.cpp v1.2.0, under its license (MIT).
+
+--- a/ggml/src/ggml-rpc/transport.cpp
++++ b/ggml/src/ggml-rpc/transport.cpp
+@@ -11,6 +11,7 @@
+ #else
+ #  include <arpa/inet.h>
+ #  include <sys/socket.h>
++#  include <sys/un.h>
+ #  include <sys/types.h>
+ #  include <netinet/in.h>
+ #  include <netinet/tcp.h>
+@@ -989,9 +990,35 @@
+ #else
+     return sockfd >= 0;
+ #endif
++}
++
++// A host that is a path names a UNIX socket, and the port is ignored. Then only programs on this machine that
++// may open that file can speak to the server, and something with keys carries it to other machines
++static bool is_path(const char * host) {
++    return host[0] == '/';
++}
++
++#ifndef _WIN32
++static bool unix_address(const char * path, struct sockaddr_un & addr) {
++    memset(&addr, 0, sizeof(addr));
++    addr.sun_family = AF_UNIX;
++    if (strlen(path) >= sizeof(addr.sun_path)) {
++        LOG_ERROR("Path too long: %s\n", path);
++        return false;
++    }
++    strcpy(addr.sun_path, path);
++    return true;
+ }
++#endif
+ 
+ static bool set_no_delay(sockfd_t sockfd) {
++#ifndef _WIN32
++    struct sockaddr_storage own;
++    socklen_t own_size = sizeof(own);
++    if (getsockname(sockfd, (struct sockaddr *) &own, &own_size) == 0 && own.ss_family == AF_UNIX) {
++        return true;
++    }
++#endif
+     int flag = 1;
+     // set TCP_NODELAY to disable Nagle's algorithm
+     int ret = setsockopt(sockfd, IPPROTO_TCP, TCP_NODELAY, (char *)&flag, sizeof(int));
+@@ -1018,6 +1045,25 @@
+ }
+ 
+ socket_ptr socket_t::create_server(const char * host, int port) {
++#ifndef _WIN32
++    if (is_path(host)) {
++        struct sockaddr_un addr;
++        if (!unix_address(host, addr)) {
++            return nullptr;
++        }
++        auto fd = socket(AF_UNIX, SOCK_STREAM, 0);
++        if (!is_valid_fd(fd)) {
++            return nullptr;
++        }
++        auto server = socket_ptr(new socket_t(std::make_unique<impl>(fd)));
++        unlink(host);
++        if (bind(fd, (struct sockaddr *) &addr, sizeof(addr)) < 0 || listen(fd, 1) < 0) {
++            LOG_ERROR("Cannot listen on %s: %s\n", host, strerror(errno));
++            return nullptr;
++        }
++        return server;
++    }
++#endif
+     auto sockfd = socket(AF_INET, SOCK_STREAM, 0);
+     if (!is_valid_fd(sockfd)) {
+         return nullptr;
+@@ -1046,6 +1092,20 @@
+ }
+ 
+ socket_ptr socket_t::connect(const char * host, int port) {
++#ifndef _WIN32
++    if (is_path(host)) {
++        struct sockaddr_un addr;
++        if (!unix_address(host, addr)) {
++            return nullptr;
++        }
++        auto fd = socket(AF_UNIX, SOCK_STREAM, 0);
++        if (!is_valid_fd(fd)) {
++            return nullptr;
++        }
++        auto client = socket_ptr(new socket_t(std::make_unique<impl>(fd)));
++        return ::connect(fd, (struct sockaddr *) &addr, sizeof(addr)) < 0 ? nullptr : client;
++    }
++#endif
+     auto sockfd = socket(AF_INET, SOCK_STREAM, 0);
+     if (!is_valid_fd(sockfd)) {
+         return nullptr;

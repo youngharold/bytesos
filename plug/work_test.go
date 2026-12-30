@@ -37,7 +37,13 @@ func shopOf(t *testing.T, begin func(name string, says io.Writer) (func() error,
 			return new(net.Dialer).DialContext(ctx, "unix", socket)
 		}}
 	s.begin = func(name string, _ Job, in inside, says io.Writer) (func() error, func(), error) {
+		os.RemoveAll(filepath.Join(in.Dir, "talk"))
 		os.MkdirAll(filepath.Join(in.Dir, "talk"), 0o700)
+		if in.open != nil {
+			if err := in.open(filepath.Join(in.Dir, "talk"), in.User); err != nil {
+				return nil, nil, err
+			}
+		}
 		return begin(name, says)
 	}
 	mux := http.NewServeMux()

@@ -101,12 +101,12 @@ func putPart(d disk, p lies, sum, file string) error {
 	}
 	defer f.Close()
 	b := make([]byte, 1<<20)
-	for at := int64(0); at < p.Size; at += int64(len(b)) {
+	for at := int64(0); at < p.Size; at += int64(len(b)) { // whole blocks, see stays.go
 		n := min(int64(len(b)), p.Size-at)
 		if _, err := io.ReadFull(f, b[:n]); err != nil {
 			return err
 		}
-		whole := (n + sector - 1) / sector * sector
+		whole := wholeBlocks(n)
 		clear(b[n:whole])
 		if _, err := d.WriteAt(b[:whole], p.At+at); err != nil {
 			return err
@@ -173,6 +173,13 @@ func (s *workshop) store(name string, w *work) error {
 		}
 		if err := s.change(func(d disk, k Kept, from, to int64) (Kept, error) {
 			k.Tries = 0 // home is here, so this start is a good one
+			s.mu.Lock()
+			x := s.staying(sum)
+			s.mu.Unlock()
+			if x != nil { // it was read through already
+				mine[sum] = x.lies
+				return k, nil
+			}
 			if p, ok := k.Parts[sum]; ok && p.good(d, sum) {
 				mine[sum] = p
 				return k, nil
@@ -183,10 +190,10 @@ func (s *workshop) store(name string, w *work) error {
 				return k, err
 			}
 			// What the list on the disk uses is not touched before the new one is written
-			held := Kept{Parts: maps.Clone(k.Parts)}
+			held := s.taken(k)
 			maps.Copy(held.Parts, mine)
 			p := lies{Size: i.Size()}
-			if p.At, err = held.room(p.Size, from, to); err != nil {
+			if p.At, err = held.room(wholeBlocks(p.Size), from, to); err != nil {
 				return k, err
 			}
 			if err := putPart(d, p, sum, file); err != nil {
@@ -306,7 +313,11 @@ func (s *workshop) goOn(wait string) {
 	defer s.news()
 	var k Kept
 	// Only to look, so that the disk stays locked when there is nothing to do
-	if err := s.read(func(d io.ReaderAt, size, keep int64) (err error) { k, err = s.keptBy(d, size, keep); return }); err != nil {
+	if err := s.read(func(d io.ReaderAt, size, keep int64) (err error) {
+		s.knowHub(d, keep)
+		k, err = s.keptBy(d, size, keep)
+		return
+	}); err != nil {
 		s.tell("the jobs on the disk cannot be read: %v", err)
 		s.mu.Lock()
 		s.unread = err.Error()
@@ -334,17 +345,30 @@ func (s *workshop) goOn(wait string) {
 	if wait != "" {
 		return
 	}
-	for _, name := range names {
-		if !s.waits(name) {
-			continue
+	// Right after a start less memory is free than a minute later. What had room before must not
+	// stay away for that, so whoever finds none is asked again for two minutes
+	for round := 1; len(names) > 0; round++ {
+		var later []string
+		for _, name := range names {
+			if !s.waits(name) {
+				continue
+			}
+			err := s.back(k, name)
+			if none := noRoom(""); errors.As(err, &none) && round < 40 && s.waits(name) {
+				later = append(later, name)
+				continue
+			}
+			reason := ""
+			if err != nil {
+				reason = err.Error()
+				s.tell("%s does not go on: %v", name, err)
+			}
+			if s.waits(name) {
+				s.why(name, reason)
+			}
 		}
-		reason := ""
-		if err := s.back(k, name); err != nil {
-			reason = err.Error()
-			s.tell("%s does not go on: %v", name, err)
-		}
-		if s.waits(name) {
-			s.why(name, reason)
+		if names = later; len(names) > 0 {
+			time.Sleep(3 * cmp.Or(s.pause, time.Second))
 		}
 	}
 	time.AfterFunc(lasts, s.settled)
@@ -362,6 +386,16 @@ func (s *workshop) back(k Kept, name string) error {
 			}
 			if s.has(sum) {
 				continue
+			}
+			// A large one stays where it is, if this kernel can show it from there
+			if p.Size >= staySize && sum != j.Files[j.Run[0]] && p.clean(d, size, keep) {
+				if err := s.show(sum, p, nil); err == nil {
+					continue
+				} else if j.FilesMB > 0 || err == errDamaged {
+					return fmt.Errorf("a file on its disk: %w", err)
+				} else if s.lay != nil {
+					s.tell("%v", err)
+				}
 			}
 			if err := s.take(sum, p.Size, struct{ io.Reader }{io.NewSectionReader(d, p.At, p.Size)}); err != nil {
 				return fmt.Errorf("a file on its disk: %w", err)

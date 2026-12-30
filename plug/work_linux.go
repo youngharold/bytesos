@@ -97,7 +97,9 @@ func dialDoor(ctx context.Context, socket string) (net.Conn, error) {
 
 func usedBy(name string) (int, float64) {
 	g := filepath.Join(groups, "work", name)
-	return number(g, "memory.current") >> 20, float64(field(g+"/cpu.stat", "usage_usec")) / 1e6
+	// Not the pages of files: the kernel takes them back when somebody else wants the memory
+	files := field(g+"/memory.stat", "active_file") + field(g+"/memory.stat", "inactive_file")
+	return max(0, number(g, "memory.current")-files) >> 20, float64(field(g+"/cpu.stat", "usage_usec")) / 1e6
 }
 
 // groups is where the kernel keeps the limits
@@ -135,7 +137,7 @@ func beginLocked(name string, j Job, in inside, says io.Writer) (wait func() err
 		}
 	}()
 	for _, l := range [][2]string{
-		{"memory.max", strconv.Itoa(j.MemoryMB << 20)}, {"memory.oom.group", "1"}, {"pids.max", "256"},
+		{"memory.max", strconv.Itoa((j.MemoryMB + in.pages) << 20)}, {"memory.oom.group", "1"}, {"pids.max", "256"},
 		{"cpu.max", fmt.Sprintf("%d 100000", max(1000, 1000*j.Percent*processors))},
 	} {
 		if err := os.WriteFile(filepath.Join(g, l[0]), []byte(l[1]), 0); err != nil {
@@ -153,6 +155,11 @@ func beginLocked(name string, j Job, in inside, says io.Writer) (wait func() err
 	}
 	if err := syscall.Mount("tmpfs", talk, "tmpfs", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, fmt.Sprintf("mode=700,uid=%d,gid=%d,size=64k,nr_inodes=16", in.User, in.User)); err != nil {
 		return nil, nil, fmt.Errorf("its talk: %w", err)
+	}
+	if in.open != nil {
+		if err := in.open(talk, in.User); err != nil {
+			return nil, nil, fmt.Errorf("its talk: %w", err)
+		}
 	}
 	group, err := os.Open(g)
 	if err != nil {
@@ -191,7 +198,7 @@ func beginLocked(name string, j Job, in inside, says io.Writer) (wait func() err
 			return errors.New("it uses instructions that this processor does not know")
 		}
 		if n := field(g+"/memory.events", "oom_group_kill") + field(g+"/memory.events", "oom_kill"); n > 0 {
-			return fmt.Errorf("it wanted more than %d MB", j.MemoryMB)
+			return fmt.Errorf("it wanted more than %d MB", j.MemoryMB+in.pages)
 		}
 		return err
 	}, clean, nil

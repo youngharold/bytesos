@@ -17,7 +17,7 @@ src, dst = sys.argv[1:]
 want = re.compile(r"""^kernel/(
   drivers/(ata|nvme/host|virtio|usb/host|usb/common|usb/core|hid/usbhid|acpi|thermal/intel)/ |
   drivers/scsi/(sd_mod|virtio_scsi|mpt3sas/|megaraid/|aacraid/|hpsa|vmw_pvscsi|isci/|mvsas/|aic7xxx/aic79xx) | drivers/message/fusion/mpt(sas|spi)\. |
-  drivers/(block/virtio_blk|cpufreq/acpi-cpufreq|net/virtio_net|net/vmxnet3/vmxnet3|pci/controller/vmd)\. |
+  drivers/(block/virtio_blk|block/loop|cpufreq/acpi-cpufreq|net/virtio_net|net/vmxnet3/vmxnet3|pci/controller/vmd)\. |
   drivers/hid/(hid(-generic|-multitouch|-rmi|-apple|-magicmouse|-alps|-asus|-elan|-elo|-ntrig|-lenovo|-logitech|-microsoft|-cherry|-chicony|
     -holtek-kbd|-holtek-mouse|-a4tech|-belkin|-cypress|-ezkey|-kensington|-keytouch|-kye|-monterey|-petalynx|-primax|-samsung|-semitek|-sunplus|-topseed|-corsair|-roccat[a-z0-9-]*|-elecom|-saitek|-ortek|-penmount|-accutouch)?\.) |
   drivers/hid/i2c-hid/i2c-hid(-acpi)?\. | drivers/hid/wacom\. |
@@ -34,11 +34,11 @@ want = re.compile(r"""^kernel/(
   drivers/(hwmon/(coretemp|k10temp|drivetemp)|mmc/core/|mmc/host/sdhci(-pci|-acpi)?\.|mmc/host/cqhci) |
   drivers/usb/storage/(usb-storage|uas)\. |
   drivers/net/usb/(cdc_ncm|cdc_ether|rndis_host|usbnet|r8152|ax88179_178a|asix|smsc[79]5xx)\. |
-  drivers/net/wireless/(ath/(ath5k|ath9k)/|ralink/rt2x00/rt2[45]00(pci|usb)\.|realtek/rtl818x/) | crypto/(ccm|ctr|cmac|gcm)\. |
+  drivers/net/wireless/(ath/(ath5k|ath9k)/|ralink/rt2x00/rt2[45]00(pci|usb)\.|realtek/rtl818x/) | crypto/(ccm|ctr|cmac|gcm|crc32c_generic)\. |
   drivers/net/phy/(realtek|broadcom|bcm|marvell|smsc|micrel|intel) |
   drivers/net/ethernet/(intel/(e100|e1000|e1000e|igb|igc)/?|realtek/(r8169|8139)|broadcom/(tg3|b44|bnx2)\.|atheros/|marvell/sk|nvidia/|sis/|via/|jme\.|dec/tulip/|3com/3c59x|amd/pcnet32|aquantia/) |
   drivers/platform/x86/(dell/dell-wmi-sysman/|hp/hp-bioscfg/|lenovo/think-lmi|think-lmi|firmware_attributes|wmi) |
-  fs/(efivarfs/|exfat/|fat/v?fat\.|nls/nls_(cp437|iso8859-1)\.))""", re.X)
+  fs/(erofs/|efivarfs/|exfat/|fat/v?fat\.|nls/nls_(cp437|iso8859-1)\.))""", re.X)
 # Wi-Fi chips that need a file of their maker. The files are not ours, so they are
 # not in this repo: only who has unpacked them into build/firmware gets these drivers.
 chips, files = re.compile(r"""^kernel/drivers/net/wireless/(

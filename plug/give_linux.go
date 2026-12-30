@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -312,13 +311,13 @@ func (h *hardware) toGive(name string, own Own, shop *workshop, alone map[int]ne
 	if v, err := ai.Version(text("/proc/cpuinfo")); err == nil && shop != nil {
 		if w := shop.running(aiName); w != nil {
 			o.List, o.ModelMB, o.Files = passOn(w.job, v, func(sum string) int64 {
-				if i, err := os.Stat(filepath.Join(shop.dir, "parts", sum)); err == nil {
+				if i, err := os.Stat(shop.file(sum)); err == nil {
 					return i.Size()
 				}
 				return 0
 			})
 			for _, p := range o.Files {
-				part, err := os.Open(filepath.Join(shop.dir, "parts", p.Sum))
+				part, err := os.Open(shop.file(p.Sum))
 				if err != nil {
 					return files, nil, err
 				}

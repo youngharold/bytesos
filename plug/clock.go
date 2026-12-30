@@ -68,13 +68,14 @@ func (t tag) ahead(now time.Time) (time.Duration, bool) {
 	return a, err == nil && now.After(born())
 }
 
-// unnamed takes the name out of a report that may travel further than to its home
+// unnamed takes the names out of a report that may travel further than to its home
 func unnamed(report []byte) []byte {
 	var all map[string]json.RawMessage
-	if json.Unmarshal(report, &all) != nil || all["called"] == nil {
+	if json.Unmarshal(report, &all) != nil || all["called"] == nil && all["pool_missing"] == nil {
 		return report
 	}
 	delete(all, "called")
+	delete(all, "pool_missing")
 	b, _ := json.MarshalIndent(all, "", " ")
 	return b
 }

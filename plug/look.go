@@ -46,6 +46,7 @@ type Report struct {
 	Changed  string   `json:"changed_disk,omitempty"` // since this start
 	Works    []string `json:"-"`                      // the programs of home that run now
 	Asks     bool     `json:"ai,omitempty"`           // its AI does
+	Waits    string   `json:"pool_missing,omitempty"` // for whom its AI waits, see pool.go
 	Writing  bool     `json:"-"`                      // a job is being put on its own disk
 	In       bool     `json:"-"`                      // a person has let its home in
 	Stick    bool     `json:"-"`                      // it was started from a stick that says whose it is

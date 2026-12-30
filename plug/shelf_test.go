@@ -275,6 +275,42 @@ func TestWhileJobsComeBack(t *testing.T) {
 
 // A computer without jobs never unlocks its disk for them, and a list that
 // cannot be read is said
+// Right after a start there is less room than a minute later
+func TestRoomComesLater(t *testing.T) {
+	pretend := func(string, io.Writer) (func() error, func(), error) { return runs() }
+	const size = 2 << 30
+	f, many := bigPaper(t, size), 1<<30
+	s, h := shopOf(t, pretend)
+	onPaper(t, s, f, size, &many)
+	a, _ := partOf(t, h.URL, 3<<20, 1)
+	b, _ := partOf(t, h.URL, 5000, 2)
+	for name, job := range map[string]string{"large": `{"files":{"p":"` + a + `"},"run":["p"],"memory_mb":500,"percent":5,"keep":true}`, "small": `{"files":{"p":"` + b + `"},"run":["p"],"memory_mb":9,"percent":5,"keep":true}`} {
+		if c, a := send(t, "PUT", h.URL+"/work?name="+name, job); c != 200 {
+			t.Fatal(a)
+		}
+	}
+	for _, comes := range []bool{true, false} {
+		s, _ = shopOf(t, pretend)
+		onPaper(t, s, f, size, &many)
+		s.pause = time.Millisecond
+		asked, first := 0, ""
+		s.free = func() int { // s.mu is locked
+			if s.all["small"] != nil && first == "" {
+				first = s.kept["large"]
+			}
+			if asked++; asked > 9 && comes {
+				return 1000
+			}
+			return 400
+		}
+		s.goOn("")
+		if s.running("small") == nil || first != soon || (s.running("large") != nil) != comes || strings.Contains(s.kept["large"], "it wants 500 MB") == comes {
+			t.Fatal(comes, first, s.kept)
+		}
+		s.settled()
+	}
+}
+
 func TestNothingToKeep(t *testing.T) {
 	pretend := func(string, io.Writer) (func() error, func(), error) { return runs() }
 	const size = 2 << 30

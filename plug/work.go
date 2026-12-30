@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,6 +24,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"bytesos/ai"
 )
 
 // A computer that runs BytesOS can work for its home. Home sends a program and
@@ -39,6 +42,11 @@ type Job struct {
 	Percent  int               `json:"percent"`         // of all processors together
 	Again    bool              `json:"again,omitempty"` // start it again when it ends
 	Keep     bool              `json:"keep,omitempty"`  // and after a restart of the computer, see shelf.go
+	// How much of its files on the disk it uses all the time, and has room for. Without a number
+	// that is all of them. See stays.go
+	FilesMB int `json:"files_mb,omitempty"`
+	// other computers that calculate a part of it, see pool.go
+	Members []Member `json:"members,omitempty"`
 }
 
 // Worker is what home hears about it.
@@ -54,6 +62,11 @@ type Worker struct {
 	Says     string    `json:"says,omitempty"`  // the end of what it has written
 	Kept     bool      `json:"kept,omitempty"`  // it lies on the disk
 	Doubt    string    `json:"doubt,omitempty"` // why that is not certain
+	// Of a pool, see pool.go
+	Members []string `json:"members,omitempty"` // who calculates with it
+	Missing string   `json:"missing,omitempty"` // for whom of them it waits, and why
+	Hub     string   `json:"hub,omitempty"`     // for whom this one calculates
+	Linked  bool     `json:"linked,omitempty"`  // and that one is connected now
 }
 
 var (
@@ -80,6 +93,10 @@ type inside struct {
 	User     int               `json:"user"`
 	MemoryMB int               `json:"memory_mb"`
 	Screen   bool              `json:"screen"` // with the screen and the mouse, see face_linux.go
+	// open puts something into the folder that both sides see, before the program starts
+	open func(talk string, user int) error
+	// pages of its files on the disk, in MB, that count as its memory too
+	pages int
 }
 
 type workshop struct {
@@ -97,6 +114,20 @@ type workshop struct {
 	read func(do func(d io.ReaderAt, size, keep int64) error) error
 
 	home string // whose jobs these are
+
+	pause time.Duration // before a program begins again the first time, else a second
+
+	// for files that stay on the disk, see stays.go
+	stays   map[string]*stay                                               // by their sum
+	showing sync.Mutex                                                     // one at a time is read through
+	lay     func(sum string, p lies) (path string, hide func(), err error) // makes one that programs can see
+	forgets func(path string)                                              // drops what the memory still has of a file that nobody uses now
+
+	// for a pool, see pool.go
+	pool     *letIn                                                // who may use the part program here. nil as long as nobody has looked
+	carrying sync.Mutex                                            // one at a time does
+	cut      func()                                                // ends that
+	call     func(ctx context.Context, m Member) (net.Conn, error) // the way to the part program of another computer
 
 	keeping  sync.Mutex // one at a time puts files there. It comes before all others
 	starting sync.Mutex // a job from the disk and a new one with its name do not meet
@@ -127,6 +158,10 @@ func (s *workshop) checked(j Job) error {
 		return errors.New("the program is not one of the files")
 	case j.MemoryMB < 8:
 		return errors.New("how much memory may it take? At least 8 MB")
+	case j.MemoryMB > 1<<20:
+		return errors.New("so much memory?")
+	case j.FilesMB < 0 || j.FilesMB > 1<<20:
+		return errors.New("so much of its files?")
 	case j.Percent < 1 || j.Percent > 100:
 		return errors.New("how much of the processors may it take? 1 to 100 percent")
 	}
@@ -135,11 +170,14 @@ func (s *workshop) checked(j Job) error {
 			return errors.New("a word that cannot be passed on")
 		}
 	}
+	if err := checkedMembers(j.Members); err != nil {
+		return err
+	}
 	for name, sum := range j.Files {
 		if !goodFile.MatchString(name) || !goodSum.MatchString(sum) {
 			return fmt.Errorf("a file that cannot be: %q", plainWord(name))
 		}
-		if _, err := os.Stat(filepath.Join(s.dir, "parts", sum)); err != nil {
+		if _, disk, err := s.find(sum, j.FilesMB > 0); err != nil || disk > 0 && name == j.Run[0] { // no program starts from there
 			return fmt.Errorf("the content of %s is not here yet", name)
 		}
 	}
@@ -180,18 +218,31 @@ func (s *workshop) start(name string, j Job) error {
 	if len(s.all) >= mostWorkers {
 		return errors.New("there are enough of them")
 	}
-	if free := s.left(); j.MemoryMB > free-spareMB {
-		return fmt.Errorf("it wants %d MB, and there are %d to give", j.MemoryMB, max(0, free-spareMB))
+	if j.FilesMB > 0 { // what is on the disk need not be in the memory as well
+		for _, sum := range j.Files {
+			if _, disk, _ := s.find(sum, true); disk > 0 && !s.uses(sum) {
+				os.Remove(filepath.Join(s.dir, "parts", sum))
+			}
+		}
+	}
+	pages := s.pages(j)
+	free := s.left()
+	if j.MemoryMB+pages > free-spareMB { // with less in the memory the kernel says that more is free
+		s.cool()
+		free = s.left()
+	}
+	if j.MemoryMB+pages > free-spareMB {
+		return noRoom(fmt.Sprintf("it wants %d MB, and there are %d to give", j.MemoryMB+pages, max(0, free-spareMB)))
 	}
 	dir := filepath.Join(s.dir, "rooms", name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	in := inside{Dir: dir, Files: map[string]string{}, Run: j.Run, User: slot, MemoryMB: j.MemoryMB}
+	in := inside{Dir: dir, Files: map[string]string{}, Run: j.Run, User: slot, MemoryMB: j.MemoryMB, pages: pages}
 	for n, sum := range j.Files {
-		in.Files[n] = filepath.Join(s.dir, "parts", sum)
+		in.Files[n], _, _ = s.find(sum, j.FilesMB > 0)
 	}
-	w := &work{w: Worker{Name: name}, job: j, in: in, stop: make(chan bool), done: make(chan bool)}
+	w := &work{w: Worker{Name: name, Members: labels(j.Members)}, job: j, in: in, stop: make(chan bool), done: make(chan bool)}
 	first := make(chan error, 1)
 	s.all[name] = w
 	go s.keep(w, first)
@@ -207,15 +258,31 @@ func (s *workshop) start(name string, j Job) error {
 
 func (s *workshop) keep(w *work, first chan<- error) {
 	defer close(w.done)
-	pause := time.Second
+	pause := cmp.Or(s.pause, time.Second)
+	if len(w.job.Members) > 0 { // it waits for them, so nobody waits for its first start
+		first <- nil
+		first = nil
+	}
 	for {
 		began := time.Now()
-		wait, end, err := s.begin(w.w.Name, w.job, w.in, &w.says)
+		pool := s.linksTo(w.job.Members, w.stop)
+		var wait func() error
+		var end func()
+		err := pool.missing()
+		if err == nil {
+			in := w.in
+			in.open = pool.open
+			wait, end, err = s.begin(w.w.Name, w.job, in, &w.says)
+		}
+		if err != nil {
+			pool.close()
+		}
 		s.mu.Lock()
 		if err == nil {
 			w.w.Runs, w.w.Since, w.w.Starts, w.end = true, began.UTC().Truncate(time.Second), w.w.Starts+1, end
+			w.w.Missing = ""
 		} else {
-			w.w.Ended = err.Error()
+			w.failed(err)
 		}
 		s.mu.Unlock()
 		if first != nil {
@@ -233,18 +300,26 @@ func (s *workshop) keep(w *work, first chan<- error) {
 			case <-w.stop:
 				end()
 				err = <-over
+			case <-pool.lost: // without one of them it cannot go on, and often does not notice it
+				end()
+				err = <-over
 			}
 			end() // whatever it has left behind
+			err = cmp.Or(pool.close(), err)
 			s.mu.Lock()
 			w.w.Runs, w.w.Ended = false, "by itself"
 			if err != nil {
-				w.w.Ended = err.Error()
+				w.failed(err)
 			}
 			s.mu.Unlock()
 			s.news()
 		}
-		if time.Since(began) > time.Minute {
-			pause = time.Second
+		ran, fine := time.Since(began), time.Minute
+		if w.job.FilesMB > 0 { // it reads large files for minutes before it is any good
+			fine = 30 * time.Minute
+		}
+		if ran > fine {
+			pause = cmp.Or(s.pause, time.Second)
 		}
 		if !w.job.Again {
 			<-w.stop // what it has said stays until home has read it
@@ -255,7 +330,15 @@ func (s *workshop) keep(w *work, first chan<- error) {
 			return
 		case <-time.After(pause):
 		}
-		pause = min(2*pause, time.Minute)
+		pause = min(2*pause, max(time.Minute, min(ran, 5*time.Minute))) // so it does not read half of the time for nothing
+	}
+}
+
+// failed notes why it does not run. The workshop is locked.
+func (w *work) failed(err error) {
+	w.w.Ended, w.w.Missing = err.Error(), ""
+	if p, ok := err.(poolError); ok {
+		w.w.Missing = string(p)
 	}
 }
 
@@ -296,10 +379,14 @@ func (s *workshop) belongsTo(home string, stays *work) bool {
 		return false
 	}
 	before := s.home
-	s.home, s.kept, s.unread = home, nil, ""
+	s.home, s.kept, s.unread, s.pool = home, nil, "", nil
+	if s.cut != nil {
+		s.cut()
+	}
 	if before != "" {
 		s.endAll(stays)
 		s.clear(stays)
+		s.letGo(0)
 	}
 	return true
 }
@@ -363,18 +450,24 @@ func (s *workshop) fits(j Job, need []piece) error {
 	return nil
 }
 
+// uses says whether a job has this file. s.mu is locked.
+func (s *workshop) uses(sum string) bool {
+	for _, w := range s.all {
+		for _, x := range w.job.Files {
+			if x == sum {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // drop removes files that no job uses
 func (s *workshop) drop(need []piece) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range need {
-		used := false
-		for _, w := range s.all {
-			for _, sum := range w.job.Files {
-				used = used || sum == p.Sum
-			}
-		}
-		if !used {
+		if !s.uses(p.Sum) {
 			os.Remove(filepath.Join(s.dir, "parts", p.Sum))
 		}
 	}
@@ -450,11 +543,18 @@ func (s *workshop) list(says bool) (all []Worker) {
 		x := w.w
 		if x.Runs {
 			x.MemoryMB, x.Seconds = s.used(name)
-			i, err := os.Lstat(filepath.Join(w.in.Dir, "talk", "door.sock"))
+			socket := "door.sock"
+			if name == ai.Part {
+				socket = ai.PartSocket
+			}
+			i, err := os.Lstat(filepath.Join(w.in.Dir, "talk", socket))
 			x.Ready = err == nil && i.Mode().Type() == os.ModeSocket
 		}
 		if says {
 			x.Says = w.says.String()
+		}
+		if name == ai.Part && s.pool != nil {
+			x.Hub, x.Linked = s.pool.Hub, s.cut != nil
 		}
 		x.Doubt, x.Kept = s.kept[name]
 		all = append(all, x)
@@ -494,7 +594,7 @@ func (s *workshop) left() int {
 	for name, w := range s.all {
 		if w.w.Runs || w.w.Starts == 0 || w.job.Again { // also one that is just about to start
 			now, _ := s.used(name)
-			free -= max(0, w.job.MemoryMB-now)
+			free -= max(0, w.job.MemoryMB+w.in.pages-now)
 		}
 	}
 	return free
@@ -514,9 +614,15 @@ func (s *workshop) has(sum string) bool {
 
 // part keeps one file, when every byte is the one that was announced
 func (s *workshop) part(r *http.Request) error {
-	sum := r.URL.Query().Get("sum")
+	sum, stays := r.URL.Query().Get("sum"), r.URL.Query().Get("to") == "disk"
+	if stays && goodSum.MatchString(sum) && r.ContentLength == 0 {
+		return s.settle(sum)
+	}
 	if !goodSum.MatchString(sum) || r.ContentLength < 1 || r.ContentLength > mostPart {
 		return errors.New("which part, and how long is it?")
+	}
+	if stays {
+		return s.receive(sum, r.ContentLength, r.Body)
 	}
 	return s.take(sum, r.ContentLength, r.Body)
 }
@@ -535,7 +641,7 @@ func (s *workshop) take(sum string, size int64, from io.Reader) error {
 	}
 	s.mu.Unlock()
 	if !fits {
-		return fmt.Errorf("it has %d MB, and there is room for %d", size>>20, max(0, free-spareMB))
+		return noRoom(fmt.Sprintf("it has %d MB, and there is room for %d", size>>20, max(0, free-spareMB)))
 	}
 	here := int64(0)
 	defer func() { come(here - size) }()
@@ -558,10 +664,16 @@ func (s *workshop) take(sum string, size int64, from io.Reader) error {
 	return os.Rename(f.Name(), to)
 }
 
+// noRoom is a reason that may go away by itself, see goOn
+type noRoom string
+
+func (e noRoom) Error() string { return string(e) }
+
 // tidy forgets the parts that no worker uses
 func (s *workshop) tidy() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.letGo(stayFor)
 	used := map[string]bool{}
 	for _, w := range s.all {
 		for _, sum := range w.job.Files {
@@ -584,7 +696,11 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 		return err != nil
 	}
 	mux.HandleFunc("GET /part", func(w http.ResponseWriter, r *http.Request) {
-		if !s.has(r.URL.Query().Get("sum")) {
+		sum := r.URL.Query().Get("sum")
+		s.mu.Lock()
+		x := s.staying(sum)
+		s.mu.Unlock()
+		if !s.has(sum) && x == nil {
 			http.Error(w, "not here", http.StatusNotFound)
 			return
 		}
@@ -597,9 +713,14 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 		}
 		defer busy.Unlock()
 		s.tidy()
-		if !fail(w, s.part(r)) {
+		if err := s.part(r); err == errNotHere {
+			http.Error(w, err.Error(), http.StatusNotFound)
+		} else if !fail(w, err) {
 			io.WriteString(w, "here\n")
 		}
+	})
+	mux.HandleFunc("GET /room", func(w http.ResponseWriter, r *http.Request) {
+		fail(w, s.use(w, r.URL.Query().Get("sum"), r.URL.Query().Get("job")))
 	})
 	mux.HandleFunc("GET /work", func(w http.ResponseWriter, r *http.Request) {
 		all := s.list(r.URL.Query().Get("name") != "")
@@ -635,16 +756,20 @@ func (s *workshop) handle(mux *http.ServeMux, busy *sync.Mutex) {
 		if fail(w, err) {
 			return
 		}
+		works := "it works"
+		if len(j.Members) > 0 {
+			works = "it begins as soon as its members are there"
+		}
 		if !j.Keep {
 			if err := s.forget(name); err != nil { // the one with this name that lies there
-				fmt.Fprintf(w, "it works, but the one before comes back when the computer starts again: %v\n", err)
+				fmt.Fprintf(w, "%s, but the one before comes back when the computer starts again: %v\n", works, err)
 				return
 			}
-			io.WriteString(w, "it works\n")
+			io.WriteString(w, works+"\n")
 		} else if err := s.store(name, it); err != nil {
-			fmt.Fprintf(w, "it works, but only until the computer starts again: %v\n", err)
+			fmt.Fprintf(w, "%s, but only until the computer starts again: %v\n", works, err)
 		} else {
-			io.WriteString(w, "it works, also after the computer starts again\n")
+			io.WriteString(w, works+", also after the computer starts again\n")
 		}
 	})
 	mux.HandleFunc("DELETE /work", func(w http.ResponseWriter, r *http.Request) {

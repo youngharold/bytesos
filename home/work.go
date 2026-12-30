@@ -32,6 +32,8 @@ func putWork(ask asker, name string, b []byte, dir string, say io.Writer) error 
 		Percent  int               `json:"percent"`
 		Again    bool              `json:"again,omitempty"`
 		Keep     bool              `json:"keep,omitempty"`
+		Members  []poolMember      `json:"members,omitempty"`
+		FilesMB  int               `json:"files_mb,omitempty"`
 	}
 	d := json.NewDecoder(strings.NewReader(string(b)))
 	d.DisallowUnknownFields()
@@ -42,29 +44,12 @@ func putWork(ask asker, name string, b []byte, dir string, say io.Writer) error 
 		if !filepath.IsAbs(from) {
 			from = filepath.Join(dir, from)
 		}
-		f, err := os.Open(from)
+		stays := j.FilesMB > 0 && len(j.Run) > 0 && in != j.Run[0]
+		sum, _, err := putFile(ask, in, from, stays, say)
 		if err != nil {
 			return err
 		}
-		defer f.Close()
-		h := sha256.New()
-		n, err := io.Copy(h, f)
-		if err != nil {
-			return err
-		}
-		sum := hex.EncodeToString(h.Sum(nil))
 		j.Files[in] = sum
-		if ask("GET", "/part?sum="+sum, nil, 0, io.Discard) == nil {
-			continue
-		}
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		began := time.Now()
-		if err := ask("PUT", "/part?sum="+sum, io.LimitReader(f, n), n, io.Discard); err != nil {
-			return fmt.Errorf("%s: %w", in, err)
-		}
-		fmt.Fprintf(say, "%s: %.1f MB in %.1f s\n", in, float64(n)/1e6, time.Since(began).Seconds())
 	}
 	b, err := json.Marshal(j)
 	if err != nil {
@@ -73,17 +58,60 @@ func putWork(ask asker, name string, b []byte, dir string, say io.Writer) error 
 	return ask("PUT", "/work?name="+url.QueryEscape(name), strings.NewReader(string(b)), int64(len(b)), say)
 }
 
+// putFile sends a file, if the computer does not have it yet. With stays a large one goes onto its
+// disk and not into its memory, see ../plug/stays.go. took is how long that was, 0 if it did not travel.
+func putFile(ask asker, in, from string, stays bool, say io.Writer) (sum string, took time.Duration, err error) {
+	f, err := os.Open(from)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, err
+	}
+	sum = hex.EncodeToString(h.Sum(nil))
+	to := "/part?sum=" + sum
+	if stays && n >= 16<<20 {
+		to += "&to=disk"
+		if err := ask("PUT", to, nil, 0, io.Discard); err == nil { // it lies there, or in the memory
+			return sum, 0, nil
+		} else if !strings.HasPrefix(err.Error(), "404") {
+			return "", 0, fmt.Errorf("%s: %w", in, err)
+		}
+	} else if ask("GET", to, nil, 0, io.Discard) == nil {
+		return sum, 0, nil
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", 0, err
+	}
+	began := time.Now()
+	if err := ask("PUT", to, io.LimitReader(f, n), n, io.Discard); err != nil {
+		return "", 0, fmt.Errorf("%s: %w", in, err)
+	}
+	took = time.Since(began)
+	fmt.Fprintf(say, "%s: %.1f MB in %.1f s\n", in, float64(n)/1e6, took.Seconds())
+	return sum, took, nil
+}
+
 type worker struct {
 	Name, Ended, Says string
 	Runs, Ready, Kept bool
 	Starts            int
 	MemoryMB          int     `json:"memory_mb"`
 	Seconds           float64 `json:"processor_seconds"`
+	Missing, Hub      string  // of a pool, see pool.go
+	Linked            bool
 }
 
-func (w worker) String() string {
+func (w worker) String() string { return w.Name + "  " + w.how() }
+
+func (w worker) how() string {
 	how := "has ended: " + w.Ended
 	switch {
+	case w.Missing != "":
+		how = "waits and asks again and again: " + w.Missing
 	case w.Kept && !w.Runs && w.Starts == 0:
 		how = "does not run: " + cmp.Or(w.Ended, "it begins in a moment")
 	case w.Runs && w.Ready:
@@ -94,10 +122,15 @@ func (w worker) String() string {
 	if w.Starts > 1 {
 		how += fmt.Sprintf(", started %d times", w.Starts)
 	}
+	if w.Hub != "" && w.Linked {
+		how += fmt.Sprintf(", and %.10s uses it now", w.Hub)
+	} else if w.Hub != "" {
+		how += fmt.Sprintf(", for %.10s, which does not use it now", w.Hub)
+	}
 	if w.Kept {
 		how += " (kept on its disk)"
 	}
-	return w.Name + "  " + how
+	return how
 }
 
 func showWork(ask asker, name string, out io.Writer) error {

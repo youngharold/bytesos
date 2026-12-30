@@ -7,7 +7,7 @@ def want(ok, what, more=""):
     global bad; say(("ok   " if ok else "FAIL ") + what + ("" if ok else f": {str(more)[:900]}")); bad |= not ok
 c = Computer(sys.argv[1]); c.on(True); r = c.report(); c.meet(); disk = next(d for d in r["disks"] if d["kind"] != "NVMe SSD")
 r = c.reach("install", disk["name"], f"{w}/image"); assert r[0] == 0, r
-r = c.reach("work"); want(r[0] == 1 and "404" in r[2], "no programs before BytesOS is installed", r); time.sleep(1); c.off()
+r = c.reach("work"); want(r[0] == 1 and ("403" in r[2] or "404" in r[2]), "no programs before BytesOS is installed", r); time.sleep(1); c.off()
 c.on(False); r = c.report(); me = r["model"][:8]; do = lambda *a, **k: c.home("-on", me, *a, **k)
 def job(name, *run, mb=64, percent=50, again=False, files=None, program="worker"):
     f = f"{w}/{name.strip('./')}.json"; json.dump({"files": files or {"worker": "/w/build/plug/worker"}, "run": [program, *run], "memory_mb": mb, "percent": percent, "again": again}, open(f, "w"))

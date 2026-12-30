@@ -74,3 +74,43 @@ func Run(cores int) []string {
 		"-b", "64", // it says after each portion how much it has read, and that costs 1 % of its speed
 		"-t", fmt.Sprint(max(1, cores)), "--cache-ram", "0", "--no-warmup", "--slot-save-path", "/job"}
 }
+
+// Several computers can calculate one model together, see ../docs/pool.md. The hub runs the program
+// above and calculates the first layers. Each member runs a smaller one that calculates some of the
+// others. It comes from the same script
+
+const (
+	Part       = "part"        // the job of a member, and its program
+	PartSocket = "part.sock"   // where that one listens, in its folder
+	PartMB     = 150           // what it may take besides its layers
+	HubMB      = 220           // and the hub, besides the state of its layers
+	Talk       = 4096          // word pieces that one talk can have
+	Members    = 8             // at most
+	atHub      = "part%d.sock" // where the hub's program finds the first, the second and so on
+)
+
+// AtHub is the name of the socket behind which the hub's program finds this member, from 0 on
+func AtHub(member int) string { return fmt.Sprintf(atHub, member+1) }
+
+// RunPart is the program of a member with its words
+func RunPart(cores int) []string {
+	return []string{Part, "-H", "/talk/" + PartSocket, "-t", fmt.Sprint(max(1, cores))}
+}
+
+// RunPool is the program of the hub. layers says how many each member calculates, in the order of the
+// model, and the last of them the ones at its end
+func RunPool(cores int, layers []int) []string {
+	ways, split, all := []string{}, []string{}, 1
+	for i, n := range layers {
+		if all += n; i == len(layers)-1 {
+			n++ // the program counts the last step as one more layer. The weights for it stay here all the same, see -ot
+		}
+		ways, split = append(ways, "/talk/"+AtHub(i)+":1"), append(split, fmt.Sprint(n))
+	}
+	return []string{Program, "-m", "/job/" + Model, "--host", "/talk/door.sock", "-c", fmt.Sprint(Talk), "--parallel", "1",
+		"-b", "64", "-t", fmt.Sprint(max(1, cores)), "--no-warmup",
+		"--rpc", strings.Join(ways, ","), "-ngl", fmt.Sprint(all), "-ts", strings.Join(split, ","), "-fit", "off",
+		"-ot", "^output.*=CPU,^token_embd.*=CPU", // else the list of all candidates comes back for each word, 1 MB
+		"--ctx-checkpoints", "0", "--cache-ram", "0", // else the state of the members comes here for each question
+		"-lm", "mmap", "--no-repack"} // the weights of the hub lie in its memory once, as the file
+}

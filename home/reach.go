@@ -80,6 +80,12 @@ const help = `reach  works on a computer that was started from the plug, through
   reach ai MODEL.gguf         the job "ai": a small AI model, with the program
                               and the limits that fit this very computer
   reach end NAME              end it
+  reach pool MODEL.gguf HUB MEMBER...   several computers calculate one model
+                              together. The hub holds the file, the others hold
+                              some of its layers. All of them are named as with
+                              -on. It says first who gets what, or that it does
+                              not fit
+  reach pool-off HUB MEMBER...   end that
   reach call "Kitchen laptop" give it this name. BytesOS must be installed there
   reach open NAME 127.0.0.1:8091   speak to it through a port of this machine
   reach wifi NAME             BytesOS is installed there and shall join this
@@ -250,6 +256,20 @@ func run(out io.Writer, at, phone, on, file string, do []string) error {
 	}
 	if do[0] == "add" && len(do) == 3 {
 		return addOne(out, key, known, computers, do[1], do[2], 3*time.Second)
+	}
+	if do[0] == "pool" && len(do) >= 4 {
+		me, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		all, err := matesOf(key, known, do[2:])
+		if err != nil {
+			return err
+		}
+		return poolOn(all, do[1], filepath.Dir(me), letters{out}, 15*time.Minute)
+	}
+	if do[0] == "pool-off" && len(do) >= 3 {
+		return poolOff(key, known, do[1:], letters{out})
 	}
 	var card net.HardwareAddr
 	if on != "" {

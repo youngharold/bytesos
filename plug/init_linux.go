@@ -279,7 +279,7 @@ func main() {
 		runs := shop.names()
 		r.Brain, r.Wakes = h.brain.says(aiMB, startedOver(overCable), text("/proc/cpuinfo"), r.MemoryMB, runs)
 		// The AI is the computer's own, whoever has woken it
-		r.Asks = slices.Contains(runs, aiName)
+		r.Asks, r.Waits = slices.Contains(runs, aiName), shop.waitsFor()
 		r.Works = slices.DeleteFunc(runs, func(n string) bool { return n == aiName })
 		if why := shop.ails(aiName, r.Brain == ""); why == soon {
 			r.Brain, r.Wakes = "It starts in a moment", false
@@ -441,7 +441,7 @@ func main() {
 			mayBeWoken.Store(mine && own.Home != "")
 			if mine && works() && shop.belongsTo(own.mark(), h.woken.Load()) {
 				if shop.disk == nil {
-					shop.disk, shop.read = h.shelf, h.shelfRead
+					shop.disk, shop.read, shop.lay, shop.forgets = h.shelf, h.shelfRead, h.lay, forgetPages
 					last := shop.settled
 					beforeLeaving.Store(&last)
 				}
@@ -471,6 +471,7 @@ func main() {
 				l.keep, l.old = h.keep, made == nil || *made != own.Key
 				if works() {
 					l.work = shop
+					shop.callsAs(l.key, dialNear)
 				}
 				l.air, l.join = air, func(n network, proved bool, _ string) (bool, error) { return h.join(air, n, proved, h.belongs) }
 				l.news, l.rest, l.receive, l.obey = fresh, h.rest, d.receive, h.obey
@@ -809,6 +810,7 @@ type hardware struct {
 	base      string
 	mu        sync.Mutex
 	loading   sync.Mutex // a driver may need one that is still on its way in
+	windows   sync.Mutex // one after the other gets a number, see stays_linux.go
 	trying    sync.Mutex // a program that was sent, through whichever door
 	tried     map[string]bool
 	last      time.Time // when something new was seen
